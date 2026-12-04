@@ -5,6 +5,13 @@
 
 #include "XE Common.fx"
 
+float mgeBlendDistanceScale(float3 eyeRay) {
+#ifdef USE_RANGE_FOG
+    return length(eyeRay);
+#else
+    return 1.0;
+#endif
+}
 
 //------------------------------------------------------------
 // Core-mod code is inserted here
@@ -28,15 +35,17 @@ DeferredOut MGEBlendVS(float4 pos : POSITION, float2 tex : TEXCOORD0, float2 ndc
     OUT.tex = float4(tex, 0, 0);
 
     // Eye space reconstruction vector
-    OUT.eye = float3(ndc.x / proj[0][0], ndc.y / proj[1][1], 1);
+    OUT.eye = float3((ndc - proj[2].xy) / float2(proj[0][0], proj[1][1]), 1);
     return OUT;
 }
 
 float4 MGEBlendPS(DeferredOut IN) : COLOR0 {
     const float zone = 512.0, bound = nearViewRange - zone;
+    const float distanceScale = mgeBlendDistanceScale(IN.eye);
+    const float depthBound = bound / distanceScale;
     float v, w = tex2Dlod(sampDepthPoint, IN.tex).r;
 
-    if(w > bound) {
+    if(w > depthBound) {
         // tex2Dlod allows texld to be moved into the branch, as grad calculation is not required
         w = min(w, tex2Dlod(sampDepthPoint, IN.tex + float4(-rcpRes.x, 0, 0, 0)).r);
         w = min(w, tex2Dlod(sampDepthPoint, IN.tex + float4(0, -rcpRes.y, 0, 0)).r);
@@ -44,8 +53,8 @@ float4 MGEBlendPS(DeferredOut IN) : COLOR0 {
         w = min(w, tex2Dlod(sampDepthPoint, IN.tex + float4(0, rcpRes.y, 0, 0)).r);
     }
 
-    //w *= length(IN.eye);   // causes some errors with distant land
-    v = (w - bound) / zone;
+    // Convert the band to view depth so the far sentinel stays in the depth domain.
+    v = (w - depthBound) / (zone / distanceScale);
     clip(v);
 
     return float4(tex2Dlod(sampBaseTex, IN.tex).rgb, saturate(v));

@@ -760,6 +760,7 @@ static bool supportsIndexedSkinningPass(
 }
 
 static const D3DXMACRO macroExpFog = { "USE_EXPFOG", "" };
+static const D3DXMACRO macroRangeFog = { "USE_RANGE_FOG", "" };
 static const D3DXMACRO macroScattering = { "USE_SCATTERING", "" };
 static const D3DXMACRO macroFilterReflection = { "FILTER_WATER_REFLECTION", "" };
 static const D3DXMACRO macroDynamicRipples = { "DYNAMIC_RIPPLES", "" };
@@ -779,6 +780,13 @@ bool DistantLand::initShader() {
     }
 
     // Set shader defines corresponding to required features
+    DWORD rangeFog = FALSE;
+    if (FAILED(device->GetRenderState(D3DRS_RANGEFOGENABLE, &rangeFog))) {
+        rangeFog = Configuration.FogMode == 2;
+    }
+    if (rangeFog) {
+        features.push_back(macroRangeFog);
+    }
     if (Configuration.MGEFlags & EXP_FOG) {
         features.push_back(macroExpFog);
 

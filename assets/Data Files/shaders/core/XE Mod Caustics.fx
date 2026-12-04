@@ -20,6 +20,9 @@ DeferredOut CausticsVS(float4 pos : POSITION, float2 tex : TEXCOORD0, float2 ndc
     OUT.tex = float4(tex, 0, 0);
 
     // World space reconstruction vector
+#ifdef USE_RANGE_FOG
+    ndc -= proj[2].xy;
+#endif
     OUT.eye = float3(view[0][2], view[1][2], view[2][2]);
     OUT.eye += (ndc.x / proj[0][0]) * float3(view[0][0], view[1][0], view[2][0]);
     OUT.eye += (ndc.y / proj[1][1]) * float3(view[0][1], view[1][1], view[2][1]);
@@ -30,9 +33,10 @@ float4 CausticsPS(DeferredOut IN) : COLOR0
 {
     float3 c = tex2Dlod(sampBaseTex, IN.tex).rgb;
     float depth = tex2Dlod(sampDepthPoint, IN.tex).r;
-    float fog = fogMWScalar(depth);
+    float distanceScale = mgeBlendDistanceScale(IN.eye);
 
-    clip(nearViewRange - depth);
+    clip(nearViewRange / distanceScale - depth);
+    float fog = fogMWScalar(depth * distanceScale);
 
     float3 uwpos = eyePos + IN.eye * depth;
     uwpos.z -= waterLevel;
