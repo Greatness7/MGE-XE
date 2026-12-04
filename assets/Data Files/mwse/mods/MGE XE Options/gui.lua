@@ -37,19 +37,61 @@ local horizonId = {
 
 -- Custom components
 local function createPane(menu, id)
-	local p = menu:createBlock{id = id}
-	p.widthProportional = 1.0
-	p.autoHeight = true
-	p.flowDirection = tes3.flowDirection.topToBottom
-	p.visible = false
+	local page = menu:createBlock{id = id}
+	page.widthProportional = 1.0
+	page.heightProportional = 1.0
+	page.flowDirection = tes3.flowDirection.topToBottom
+
+	-- Create the pane while its page is visible and remove the frame before adding rows.
+	-- Otherwise Morrowind can draw those rows over another tab.
+	page.visible = true
+	local scroll = page:createVerticalScrollPane({ id = id .. ":Scroll" })
+	page.visible = false
+	scroll.widthProportional = 1.0
+	scroll.heightProportional = 1.0
+	scroll.contentPath = nil
+	scroll.paddingAllSides = 0
+	scroll.widget.scrollbarVisible = false
+	local rows = scroll:getContentElement()
 
 	-- Propagate update event to children
-	p:registerBefore("update", function(e)
-		for i, child in ipairs(e.source.children) do
+	page:registerBefore("update", function(e)
+		for _, child in ipairs(rows.children) do
 			child:triggerEvent(e)
 		end
 	end)
-	return p
+	return rows
+end
+
+local function fitPageScrollbar(menu)
+	local pages = menu:getContentElement().children
+	for i = 2, #pages - 1 do
+		local page = pages[i]
+		if page.visible then
+			local scroll = page:findChild(page.name .. ":Scroll")
+			local frame = scroll:findChild("PartScrollPane_outer_frame")
+			local overflow = scroll:getContentElement().height > frame.height
+			if scroll.widget.scrollbarVisible ~= overflow then
+				scroll.widget.scrollbarVisible = overflow
+				scroll.widget:contentsChanged()
+				return true
+			end
+
+			return false
+		end
+	end
+	return false
+end
+
+local function fitMenuHeight(menu)
+	local _, viewportHeight = tes3ui.getViewportSize()
+	local maxHeight = math.max(1, viewportHeight - 40)
+	menu.minHeight = math.min(720, maxHeight)
+	menu.height = math.max(menu.minHeight, math.min(menu.height, maxHeight))
+
+	-- Position Y is the top edge in coordinates measured from the viewport center.
+	local halfHeight = math.floor(viewportHeight / 2)
+	menu.positionY = math.max(menu.height - halfHeight, math.min(menu.positionY, halfHeight))
 end
 
 local function showPane(menu, n)
@@ -308,10 +350,13 @@ local function createFfiWorldEdit(parent, id, labelKey, smallDelta, largeDelta)
 		return string.format("%.0f", horizonFfi.MGE_HorizonGetParam(id))
 	end
 
+	-- Leave room for a seven-digit range within the same label and value width as the distance rows.
 	local label = block:createLabel{text = this.i18n(labelKey)}
-	label.minWidth = 240
+	label.minWidth = 216
+	label.maxWidth = 216
+	label.wrapText = true
 
-	local valueLabel = createRightAlignedLabel(block, getter(), 40)
+	local valueLabel = createRightAlignedLabel(block, getter(), 64)
 	valueLabel.borderRight = 10
 
 	local function modify(d)
@@ -405,6 +450,7 @@ function this.run()
 	menu.positionY = 0.5 * menu.height + 20
 	-- Restore menu position
 	menu:loadMenuPosition()
+	fitMenuHeight(menu)
 
 	-- UI creation
 	local element
@@ -457,6 +503,7 @@ function this.run()
 			local x, y = menu.positionX, menu.positionY
 			mge.setUIScale(s)
 			menu.positionX, menu.positionY = x, y
+			fitMenuHeight(menu)
 			menu:updateLayout()
 		end,
 		0.05)
@@ -734,8 +781,6 @@ function this.run()
 
 	section = menu:createBlock()
 	section.widthProportional = 1.0
-	section.heightProportional = 1.0
-	section.childAlignY = 1.0
 	section.autoHeight = true
 
 	-- Bottom bar. Save, load, close.
@@ -754,6 +799,7 @@ function this.run()
 
 		-- On scale change, the menu system partially resets. The menu has to be moved back to where it was after scaling.
 		menu.positionX, menu.positionY = x, y
+		fitMenuHeight(menu)
 		menu:updateLayout()
 	end)
 	element = section:createBlock()
@@ -762,6 +808,25 @@ function this.run()
 	element.childAlignX = 1.0
 	element = element:createButton{text = i18n("Close")}
 	element:register("mouseClick", function(e) menu:destroy() end)
+
+	-- Changing scrollbar visibility needs another layout. The UI may also send an update
+	-- during a scale change after it has destroyed the menu.
+	local fitting = false
+	local destroyed = false
+	menu:registerAfter("destroy", function()
+		destroyed = true
+	end)
+	menu:registerAfter("update", function()
+		if fitting or destroyed then
+			return
+		end
+
+		fitting = true
+		if fitPageScrollbar(menu) then
+			menu:updateLayout()
+		end
+		fitting = false
+	end)
 
 	-- Run layout twice to iron out use of proportional sizing on multiple branches.
 	showPane(menu, 1)
