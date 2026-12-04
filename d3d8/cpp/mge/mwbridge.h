@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bc7format.h"
+#include <optional>
 #include <string>
 
 // Forward declared so the engine layout headers stay out of every translation
@@ -133,8 +134,8 @@ public:
     float getGlobalVarValue(const void* globalVar);
     void* getDialogue(const char *id);
     int getJournalIndex(const void* dialogue);
-    void* findFirstReferenceById(const char *id);
-    unsigned int getRecordFlags(const void* record);
+    bool canReadCellReferences();
+    std::optional<bool> findFirstReferenceEnabled(const char* id);
 
     MWBridge();
 

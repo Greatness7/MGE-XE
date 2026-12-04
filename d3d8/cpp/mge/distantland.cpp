@@ -1034,12 +1034,7 @@ bool DistantLand::selectDistantCell() {
     auto mwBridge = MWBridge::get();
 
     if (Configuration.MGEFlags & USE_DISTANT_LAND) {
-        // Scan dynamic vis on cell change
-        void* playerCell = mwBridge->getPlayerCell();
-        if (playerCell != lastDistantVisCell) {
-            scanDynamicVisGroups();
-            lastDistantVisCell = playerCell;
-        }
+        scanDynamicVisGroups(mwBridge->getPlayerCell());
 
         // Get worldspace key. Interiors are keyed by cell name, which is how generated interior
         // statics and grass are found. An interior without a cell pointer yet has no key at all;
@@ -1097,8 +1092,8 @@ void DistantLand::resolveDynamicVisGroups() {
         // Clear previous pointer
         vis.gameObject = nullptr;
 
-        // Re-use previous result if the id matches
-        if (lastDVG && vis.id == lastDVG->id) {
+        // Re-use previous result if the source and id match
+        if (lastDVG && vis.source == lastDVG->source && vis.id == lastDVG->id) {
             vis.gameObject = lastDVG->gameObject;
             continue;
         }
@@ -1115,60 +1110,71 @@ void DistantLand::resolveDynamicVisGroups() {
             vis.gameObject = mwBridge->getGlobalVar(vis.id.c_str());
             break;
         case DynamicVisGroup::DataSource::UniqueObject:
-            vis.gameObject = mwBridge->findFirstReferenceById(vis.id.c_str());
+            // Cell eviction can destroy these references, so resolve them during the scan.
             break;
         }
     }
 
     // Ensure reloading into the same cell still triggers updates
     lastDistantVisCell = nullptr;
+    nextUniqueVisGroup = dynamicVisGroups.size();
+}
+
+void DistantLand::queueDynamicVisChange(size_t groupIndex, int value) {
+    auto& vis = dynamicVisGroups[groupIndex];
+
+    // Enable if value is inside any range
+    const bool enable = std::any_of(vis.ranges.begin(), vis.ranges.end(), [value](const auto& range) {
+        return range.begin <= value && value < range.end;
+    });
+    if (enable != vis.enabled) {
+        vis.enabled = enable;
+        dynVisFlagsShared.push_back({ static_cast<std::uint16_t>(groupIndex), enable });
+    }
 }
 
 // scanDynamicVisGroups - Scan through game data for visibility changes
-void DistantLand::scanDynamicVisGroups() {
-    auto mwBridge = MWBridge::get();
+void DistantLand::scanDynamicVisGroups(void* playerCell) {
+    const bool cellChanged = playerCell != lastDistantVisCell;
+    if (!cellChanged && nextUniqueVisGroup >= dynamicVisGroups.size()) {
+        return;
+    }
+
+    // A previous frame may still be publishing changes from this vector.
+    if (ipcClient.pollRpcCompletion() != IPC::Complete) {
+        return;
+    }
     dynVisFlagsShared.clear();
 
-    std::uint16_t i = 0;
-    for (auto& vis : dynamicVisGroups) {
-        // The switch below has no default case; an unrecognised DataSource
-        // would otherwise leave this undefined before the range test.
-        int value = 0;
-        auto groupIndex = i++;
+    auto mwBridge = MWBridge::get();
+    if (cellChanged) {
+        lastDistantVisCell = playerCell;
+        nextUniqueVisGroup = 0;
 
-        // Ignore unresolved objects
-        if (!vis.gameObject) {
-            continue;
-        }
-
-        switch (vis.source) {
-        case DynamicVisGroup::DataSource::Journal:
-            value = mwBridge->getJournalIndex(vis.gameObject);
-            break;
-        case DynamicVisGroup::DataSource::Global:
-            value = int(mwBridge->getGlobalVarValue(vis.gameObject));
-            break;
-        case DynamicVisGroup::DataSource::UniqueObject: {
-            const int disabledRecordFlag = 0x800;
-            const int deletedRecordFlag = 0x20;
-            value = (mwBridge->getRecordFlags(vis.gameObject) & (disabledRecordFlag | deletedRecordFlag)) == 0;
-            break;
-        }
-        }
-
-        // Enable if value is inside any range
-        bool enable = false;
-        for (const auto& r : vis.ranges) {
-            if (r.begin <= value && value < r.end) {
-                enable = true;
-                break;
+        for (size_t i = 0; i < dynamicVisGroups.size(); ++i) {
+            const auto& vis = dynamicVisGroups[i];
+            if (!vis.gameObject) {
+                continue;
+            }
+            if (vis.source == DynamicVisGroup::DataSource::Journal) {
+                queueDynamicVisChange(i, mwBridge->getJournalIndex(vis.gameObject));
+            } else if (vis.source == DynamicVisGroup::DataSource::Global) {
+                queueDynamicVisChange(i, int(mwBridge->getGlobalVarValue(vis.gameObject)));
             }
         }
+    }
 
-        // If enable state has changed, propagate to distant land mesh instances
-        if (enable ^ vis.enabled) {
-            vis.enabled = enable;
-            dynVisFlagsShared.push_back({ groupIndex, enable });
+    while (nextUniqueVisGroup < dynamicVisGroups.size() &&
+           dynamicVisGroups[nextUniqueVisGroup].source != DynamicVisGroup::DataSource::UniqueObject) {
+        ++nextUniqueVisGroup;
+    }
+
+    // Limit the engine's cell-list walk to one lookup per frame. A miss keeps the last visibility.
+    if (nextUniqueVisGroup < dynamicVisGroups.size() && mwBridge->canReadCellReferences()) {
+        const size_t groupIndex = nextUniqueVisGroup++;
+        const auto enabled = mwBridge->findFirstReferenceEnabled(dynamicVisGroups[groupIndex].id.c_str());
+        if (enabled.has_value()) {
+            queueDynamicVisChange(groupIndex, *enabled);
         }
     }
 

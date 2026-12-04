@@ -188,6 +188,7 @@ public:
     static IPC::Client ipcClient;
     static std::vector<DynamicVisGroup> dynamicVisGroups;
     static void* lastDistantVisCell;
+    static size_t nextUniqueVisGroup;
     // Cached SetWorldSpace result; invalidated on every host (re)start.
     static std::string lastWorldSpaceKey;
     static bool lastWorldSpaceFound;
@@ -358,7 +359,8 @@ public:
     static bool isDistantCell();
     static void onResolveDuringInit();
     static void resolveDynamicVisGroups();
-    static void scanDynamicVisGroups();
+    static void scanDynamicVisGroups(void* playerCell);
+    static void queueDynamicVisChange(size_t groupIndex, int value);
 
     static void setView(const D3DMATRIX* m);
     static void setProjection(D3DMATRIX* proj);

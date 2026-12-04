@@ -564,10 +564,13 @@ static_assert(offsetof(WorldController, transitionFader) == 0x354, "TES3::WorldC
 struct NonDynamicData {
     char pad_00[0x18];        // 0x00
     GameSetting** GMSTs;      // 0x18
-    char pad_1C[0xB390];      // 0x1C
+    char pad_1C[0xB359];      // 0x1C
+    bool isSavingOrLoading;   // 0xB375
+    char pad_B376[0x36];      // 0xB376
 };
 static_assert(sizeof(NonDynamicData) == 0xB3AC, "TES3::NonDynamicData failed size validation");
 static_assert(offsetof(NonDynamicData, GMSTs) == 0x18, "TES3::NonDynamicData::GMSTs failed offset validation");
+static_assert(offsetof(NonDynamicData, isSavingOrLoading) == 0xB375, "TES3::NonDynamicData::isSavingOrLoading failed offset validation");
 
 struct DataHandler {
     NonDynamicData* nonDynamicData;    // 0x0000
@@ -577,7 +580,11 @@ struct DataHandler {
     Cell* currentInteriorCell;         // 0x00AC
     char pad_00B0[0xB43C];             // 0x00B0
     WaterController* waterController;  // 0xB4EC
-    char pad_B4F0[0x50];               // 0xB4F0
+    char pad_B4F0[0x10];               // 0xB4F0
+    DWORD mainThreadID;                // 0xB500
+    char pad_B504[0xD];                // 0xB504
+    bool backgroundThreadRunning;      // 0xB511
+    char pad_B512[0x2E];               // 0xB512
     Cell* currentCell;                 // 0xB540
     char pad_B544[0x14];               // 0xB544
 
@@ -589,6 +596,8 @@ static_assert(sizeof(DataHandler) == 0xB558, "TES3::DataHandler failed size vali
 static_assert(offsetof(DataHandler, sgFogProperty) == 0x9C, "TES3::DataHandler::sgFogProperty failed offset validation");
 static_assert(offsetof(DataHandler, currentInteriorCell) == 0xAC, "TES3::DataHandler::currentInteriorCell failed offset validation");
 static_assert(offsetof(DataHandler, waterController) == 0xB4EC, "TES3::DataHandler::waterController failed offset validation");
+static_assert(offsetof(DataHandler, mainThreadID) == 0xB500, "TES3::DataHandler::mainThreadID failed offset validation");
+static_assert(offsetof(DataHandler, backgroundThreadRunning) == 0xB511, "TES3::DataHandler::backgroundThreadRunning failed offset validation");
 static_assert(offsetof(DataHandler, currentCell) == 0xB540, "TES3::DataHandler::currentCell failed offset validation");
 
 struct Game;

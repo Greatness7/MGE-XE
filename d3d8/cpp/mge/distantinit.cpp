@@ -82,6 +82,7 @@ VendorSpecificRendering DistantLand::vsr;
 IPC::Client DistantLand::ipcClient;
 std::vector<DistantLand::DynamicVisGroup> DistantLand::dynamicVisGroups;
 void* DistantLand::lastDistantVisCell;
+size_t DistantLand::nextUniqueVisGroup;
 std::string DistantLand::lastWorldSpaceKey;
 bool DistantLand::lastWorldSpaceFound = false;
 bool DistantLand::worldSpaceCacheValid = false;
@@ -2114,6 +2115,7 @@ void DistantLand::release() {
 
     dynamicVisGroups.clear();
     lastDistantVisCell = nullptr;
+    nextUniqueVisGroup = 0;
     isDistantLandLoaded = false;
     staticsUploaded = false;
 

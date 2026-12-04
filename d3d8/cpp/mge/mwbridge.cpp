@@ -1074,14 +1074,23 @@ int MWBridge::getJournalIndex(const void* dialogue) {
     return static_cast<const TES3::Dialogue*>(dialogue)->journalIndex;
 }
 
-// findFirstReferenceById - Find first reference to object
-void* MWBridge::findFirstReferenceById(const char* id) {
+bool MWBridge::canReadCellReferences() {
+    const auto* handler = dataHandler();
+    // The game thread sets the flag before resuming the worker.
+    return handler && handler->nonDynamicData && GetCurrentThreadId() == handler->mainThreadID &&
+        !static_cast<const volatile bool&>(handler->backgroundThreadRunning) &&
+        !handler->nonDynamicData->isSavingOrLoading && !isLoadingBar();
+}
+
+// Call immediately after canReadCellReferences() succeeds.
+std::optional<bool> MWBridge::findFirstReferenceEnabled(const char* id) {
     const auto findFirstReferenceByObjectId = reinterpret_cast<TES3::Reference*(__thiscall*)(TES3::NonDynamicData*, const char*)>(
         TES3::Address::NonDynamicData_findFirstReferenceByObjectId);
 
-    return findFirstReferenceByObjectId(dataHandler()->nonDynamicData, id);
-}
+    const auto* reference = findFirstReferenceByObjectId(dataHandler()->nonDynamicData, id);
+    if (!reference) {
+        return std::nullopt;
+    }
 
-unsigned int MWBridge::getRecordFlags(const void* record) {
-    return static_cast<const TES3::BaseObject*>(record)->objectFlags;
+    return (reference->objectFlags & (TES3::ObjectFlag::Disabled | TES3::ObjectFlag::Delete)) == 0;
 }
