@@ -660,7 +660,7 @@ void PostShaders::shaderTime(MGEShaderUpdateFunc updateVarsFunc, int environment
         ID3DXEffect* effect = s->effect;
         UINT passes;
 
-        if (!s->enabled) {
+        if (!s->enabled || !effect) {
             continue;
         }
         if (s->disableFlags & environmentFlags) {
@@ -739,7 +739,7 @@ const std::vector<std::unique_ptr<MGEShader>>& PostShaders::listShaders() {
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool b) {
     MGEShader* shader = findShader(shaderName);
-    if (!shader) {
+    if (!shader || !shader->effect) {
         return false;
     }
 
@@ -754,7 +754,7 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, int x) {
     MGEShader* shader = findShader(shaderName);
-    if (!shader) {
+    if (!shader || !shader->effect) {
         return false;
     }
 
@@ -769,7 +769,7 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, int 
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float x) {
     MGEShader* shader = findShader(shaderName);
-    if (!shader) {
+    if (!shader || !shader->effect) {
         return false;
     }
 
@@ -784,7 +784,7 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, floa
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float* v) {
     MGEShader* shader = findShader(shaderName);
-    if (!shader) {
+    if (!shader || !shader->effect) {
         return false;
     }
 

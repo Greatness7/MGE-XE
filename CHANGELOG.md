@@ -6,6 +6,7 @@
 
 - Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
 - Fixed distant land preserving references to base objects that were deleted by an active plugin.
+- Fixed a crash when mods changed shader settings after distant land failed to load. ([#25](https://github.com/Greatness7/MGE-XE/issues/25))
 
 ## v0.21.0 beta
 
