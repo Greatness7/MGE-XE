@@ -1,12 +1,13 @@
 //! Static override data model and merge builder for `.ovr` and plugin metadata inputs.
 
 mod parse;
+mod report;
 
 use std::fs;
 use std::io::{self, Cursor};
 use std::path::Path;
 
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use uncased::Uncased;
 
 pub use crate::usage::{DynamicVisData, DynamicVisGroup, DynamicVisKind, StaticOverride, StaticOverrides};
@@ -14,6 +15,8 @@ use distantland_foundation::identity::FileIdentity;
 use tracing::warn;
 
 use parse::parse_override_reader;
+pub use report::OverrideReport;
+use report::OverrideSource;
 
 /// Deduplication key for a dynamic-visibility group: `(kind tag, id, ranges)`.
 type DedupKey = (u8, String, Vec<(i32, i32)>);
@@ -31,7 +34,7 @@ type DedupMap = HashMap<DedupKey, usize>;
 pub struct OverridesBuilder {
     result: StaticOverrides,
     dedup: DedupMap,
-    sources: Vec<String>,
+    sources: Vec<OverrideSource>,
     mesh_sources: HashMap<String, usize>,
     name_sources: HashMap<String, usize>,
     interior_sources: HashMap<Uncased<'static>, usize>,
@@ -43,11 +46,22 @@ impl OverridesBuilder {
     }
 
     pub(crate) fn begin_source(&mut self, label: impl Into<String>) {
-        self.sources.push(label.into());
+        self.sources.push(OverrideSource {
+            label: label.into(),
+            ..OverrideSource::default()
+        });
+    }
+
+    pub(crate) fn begin_plugin_source(&mut self, label: impl Into<String>) {
+        self.sources.push(OverrideSource {
+            label: label.into(),
+            plugin_metadata: true,
+            mesh_keys: HashSet::new(),
+        });
     }
 
     pub(crate) fn current_source_label(&self) -> &str {
-        self.sources.last().map_or("<unknown>", String::as_str)
+        self.source_label(self.current_source_index())
     }
 
     /// Parses one override file and returns the identity of the same bytes supplied to the parser.
@@ -75,11 +89,20 @@ impl OverridesBuilder {
     ///
     /// MGE-XE uses 1-based dynamic-visibility indices, with 0 reserved for ordinary
     /// statics, so indices are assigned here once all sources are merged.
-    pub fn finish(mut self) -> StaticOverrides {
+    pub fn finish(self) -> StaticOverrides {
+        self.finish_with_report().0
+    }
+
+    /// Finalizes the merge and returns the source information for the override log.
+    pub fn finish_with_report(mut self) -> (StaticOverrides, OverrideReport) {
         for (i, group) in self.result.dynamic_vis.groups.iter_mut().enumerate() {
             group.index = (i + 1) as u16;
         }
-        self.result
+        let report = OverrideReport {
+            sources: self.sources,
+            winners: self.mesh_sources,
+        };
+        (self.result, report)
     }
 
     fn current_source_index(&self) -> usize {
@@ -87,7 +110,7 @@ impl OverridesBuilder {
     }
 
     fn source_label(&self, index: usize) -> &str {
-        self.sources.get(index).map_or("<unknown>", String::as_str)
+        self.sources.get(index).map_or("<unknown>", |source| source.label.as_str())
     }
 
     /// Inserts a per-mesh override and warns on conflicting cross-source replacement.
@@ -102,6 +125,9 @@ impl OverridesBuilder {
                 self.source_label(source),
                 self.source_label(prev_source)
             );
+        }
+        if let Some(entry) = self.sources.get_mut(source) {
+            entry.mesh_keys.insert(key.clone());
         }
         self.mesh_sources.insert(key.clone(), source);
         self.result.mesh_overrides.insert(key, value);

@@ -1,8 +1,13 @@
 //! End-to-end integration tests for the `distantland` crate.
 
+use std::{fs, process::Command};
+
 use dedent::dedent;
 use distantland::mge_xe::distant_statics::StaticType;
 use distantland::{DynamicVisKind, parse_overrides_texts};
+use distantland_test_support::{
+    BASELINE_WORLD_V1, build_hermetic_fixture, hermetic_generation_job, write_generation_job_file,
+};
 use uncased::AsUncased;
 
 /// Verifies that all public generation-API symbols are accessible from external crates.
@@ -28,6 +33,46 @@ fn startup_generation_api_is_public() {
     let _reporter = NullProgressReporter;
 
     GenerationJob::default().validate_for_generation().unwrap();
+}
+
+#[test]
+fn generation_logs_the_winning_mesh_override_and_an_unmatched_plugin_key() {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = build_hermetic_fixture(BASELINE_WORLD_V1, &root.path().join("inputs")).unwrap();
+    let mut job = hermetic_generation_job(&fixture, &root.path().join("output"));
+    fs::write(&fixture.override_file, "fixture_opaque.nif = near\n").unwrap();
+    job.settings.override_files = vec![fixture.override_file];
+
+    let plugin = fixture.data_dir.join(&fixture.plugin_names[0]);
+    let metadata = distantland::statics::metadata::plugin_metadata_path(&plugin);
+    fs::write(
+        &metadata,
+        "[tools.mge-xe.distantland.statics]\n'Meshes/FIXTURE_OPAQUE.nif' = {type = 'far'}\n'misspelled.nif' = {type = 'near'}\n",
+    )
+    .unwrap();
+    let job_path = root.path().join("job.toml");
+    write_generation_job_file(&job_path, &job).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_distantland"))
+        .arg("--job")
+        .arg(job_path)
+        .env("RUST_LOG", "distantland_statics=info")
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{log}");
+
+    let matched: Vec<_> = log.lines().filter(|line| line.contains("Matched mesh override")).collect();
+    assert_eq!(matched.len(), 1, "{log}");
+    assert!(matched[0].contains("fixture_opaque.nif"), "{log}");
+    assert!(matched[0].contains("StaticFar"), "{log}");
+    assert!(matched[0].contains("fixture-metadata.toml"), "{log}");
+    assert!(
+        log.lines().any(|line| {
+            line.contains("Mesh override matches no mesh in the load order") && line.contains("misspelled.nif")
+        }),
+        "{log}"
+    );
 }
 
 /// Tests override-parsing edge cases: colon-prefixed comment lines, inline trailing comments,

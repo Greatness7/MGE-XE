@@ -446,7 +446,7 @@ fn run_generation(
             .context("Failed to resolve grass plugins")?;
     crate::logging::debug!("Grass plugins: {grass_plugins:#?}");
 
-    let overrides = run_stage(GenerationStage::ParseOverrides, reporter, || {
+    let (overrides, override_report) = run_stage(GenerationStage::ParseOverrides, reporter, || {
         let stage_span = info_span!(
             "stage.parse_overrides",
             report = true,
@@ -474,7 +474,7 @@ fn run_generation(
                 }
             }
         }
-        Ok(builder.finish())
+        Ok(builder.finish_with_report())
     })?;
 
     let usage_result = run_stage(GenerationStage::ParsePlugins, reporter, || {
@@ -521,6 +521,14 @@ fn run_generation(
         ))
     })?;
     let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, _projections) = usage_result;
+    // The mesh keys borrow from the VFS and survive release_post_fingerprint_fields.
+    let matched_override_meshes = usage_info
+        .objects
+        .values()
+        .map(|object| object.mesh)
+        .filter(|mesh| overrides.mesh_overrides.contains_key(*mesh))
+        .collect();
+
     identities.set_plugins(plugin_identities);
     identities.set_grass_plugins(grass_plugin_identities);
     warnings.extend(grass_warnings.into_iter().map(GenerationWarning::from));
@@ -735,6 +743,12 @@ fn run_generation(
         current: units_are_clean(&diff.report),
         rebuild_cause: rebuild_cause.clone(),
     };
+
+    // A stale startup check is followed by generation, which writes the report.
+    if input_status.current || !matches!(run_mode, RunMode::Inspect) {
+        override_report.log(&overrides, &matched_override_meshes);
+    }
+
     match run_mode {
         RunMode::Inspect => {
             return Ok(GenerationRunResult::Inspected(input_status));

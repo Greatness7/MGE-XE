@@ -56,7 +56,7 @@ pub fn apply_plugin_metadata_with_identity(path: &Path, builder: &mut OverridesB
     match parse_distantland_section(&text) {
         Ok(Some(metadata)) => {
             info!("Applying plugin metadata: {}", path.display());
-            builder.begin_source(path.display().to_string());
+            builder.begin_plugin_source(path.display().to_string());
             metadata.apply(builder);
         }
         Ok(None) => {}
@@ -166,7 +166,7 @@ struct DistantLandMetadata {
 impl DistantLandMetadata {
     /// Merges this section's directives into `builder`.
     ///
-    /// The caller must have attributed the builder to this file via `begin_source`.
+    /// The caller must register the source before applying its directives.
     fn apply(&self, builder: &mut OverridesBuilder) {
         let source = builder.current_source_label().to_owned();
 
