@@ -325,6 +325,8 @@ impl<'a> UsageInfo<'a> {
         };
 
         for object in plugin.objects.iter_mut() {
+            let deleted = object.deleted();
+
             #[rustfmt::skip]
             let (kind, id, mesh, script) = match object {
                 TES3Object::Static(object) => {
@@ -344,6 +346,17 @@ impl<'a> UsageInfo<'a> {
                 }
                 _ => continue,
             };
+
+            // A deletion stub has no mesh, so check for it before mesh resolution skips the record and
+            // leaves the earlier definition in effect. Morrowind keeps a deleted object but never
+            // renders its references, so `merge` removes the earlier definition.
+            if deleted {
+                let mut id = std::mem::take(id);
+                id.make_ascii_lowercase();
+                info.objects.remove(&id);
+                info.deleted_objects.insert(id);
+                continue;
+            }
 
             // Normalize this now so we never have to allocate anywhere else across the pipeline.
             make_normalized(mesh);

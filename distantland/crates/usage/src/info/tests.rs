@@ -1011,6 +1011,74 @@ fn master_overrides_share_the_declared_master_filename_source() {
 }
 
 #[test]
+fn deleted_base_records_drop_the_definition_they_override() {
+    // A plugin can delete a vanilla base object with a stub record that sets the deleted flag and
+    // has no `MODL`. Morrowind then never renders references to the object, so the master's
+    // definition must not survive the merge just because the stub has no mesh to resolve.
+    use crate::vfs::directory_map::build_directory_map;
+    use tes3::esp::{Header, ObjectFlags, Plugin, Static};
+
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(temp.path().join("Meshes/f")).unwrap();
+    std::fs::write(temp.path().join("Meshes/f/tree.nif"), b"").unwrap();
+    let master_path = temp.path().join("Master.esm");
+    let delete_path = temp.path().join("Delete.esp");
+
+    let mut master = Plugin {
+        objects: vec![
+            Header::default().into(),
+            Static {
+                id: "Flora_Tree".to_owned(),
+                mesh: "f\\tree.nif".to_owned(),
+                ..Static::default()
+            }
+            .into(),
+        ],
+    };
+    master.save_path(&master_path).unwrap();
+
+    let mut delete_header = Header::default();
+    delete_header.masters.push(("Master.esm".to_owned(), 0));
+    let mut delete_plugin = Plugin {
+        objects: vec![
+            delete_header.into(),
+            Static {
+                flags: ObjectFlags::DELETED,
+                id: "flora_tree".to_owned(),
+                ..Static::default()
+            }
+            .into(),
+        ],
+    };
+    delete_plugin.save_path(&delete_path).unwrap();
+
+    let vfs = Vfs {
+        ini_path: temp.path().join("Morrowind.ini"),
+        data_dirs: vec![temp.path().to_path_buf()],
+        active_plugins: vec![master_path.clone(), delete_path.clone()],
+        archives: vec![],
+        maps: build_directory_map(&[temp.path().to_path_buf()]).unwrap(),
+    };
+    let args = make_args();
+    let overrides = StaticOverrides::default();
+    let reference_sources = ReferenceSources::from_load_order(vfs.active_plugins());
+    let load = |path| {
+        UsageInfo::from_path_with_identity_and_sources(path, &vfs, &args, &overrides, &reference_sources)
+            .usage_info
+            .unwrap()
+    };
+
+    let mut merged = load(&master_path);
+    assert!(merged.objects.contains_key("flora_tree"));
+    merged.merge(load(&delete_path));
+    assert!(!merged.objects.contains_key("flora_tree"));
+
+    // Deletion is last-record-wins, so a later record for the id revives the object.
+    merged.merge(load(&master_path));
+    assert!(merged.objects.contains_key("flora_tree"));
+}
+
+#[test]
 fn script_match_wins_over_unique_object_match() {
     let args = make_args();
     let mut overrides = StaticOverrides::default();

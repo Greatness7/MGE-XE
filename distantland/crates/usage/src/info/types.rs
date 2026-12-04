@@ -240,6 +240,11 @@ pub struct UsageInfo<'a> {
     pub(super) reference_sources: ReferenceSources,
     /// Base object definitions, keyed by their lowercased IDs.
     pub objects: HashMap<String, ObjectDefinition<'a>>,
+    /// Lowercased ids of base objects this plugin deletes.
+    ///
+    /// Holds one plugin's deletions only. [`UsageInfo::merge`] removes these ids from the earlier
+    /// plugins' definitions and does not copy the set into the merged value.
+    pub(super) deleted_objects: HashSet<String>,
     /// Meshes that must be generated for distant land due to overrides.
     pub forced_meshes: HashSet<&'a str>,
     /// Meshes belonging to door (DOOR) records. Door statics get the configured door-size
@@ -325,6 +330,11 @@ impl<'a> UsageInfo<'a> {
             self.reference_sources.is_same_table(&other.reference_sources),
             "cannot merge usage information from different reference-source tables"
         );
+        // Deletion is last-record-wins like any other override. Morrowind never renders references to
+        // a deleted base object, and a later plugin that redefines the id revives the object.
+        for id in &other.deleted_objects {
+            self.objects.remove(id);
+        }
         self.objects.extend(other.objects);
         self.door_meshes.extend(other.door_meshes);
         self.terrain_cells.extend(other.terrain_cells);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
+- Fixed distant land preserving references to base objects that were deleted by an active plugin.
+
 ## v0.21.0 beta
 
 ### Added
@@ -18,7 +25,6 @@
 
 ### Fixed
 
-- Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
 - Fixed a (MGE XE UF) crash caused by reading one entry past the end of the distant object list.
 - Fixed a memory leak when loading textures that caused out-of-memory crashes on large installs.
 - Fixed malformed assets causing crashes or render incorrectly with `indexed_skinning` enabled.
