@@ -49,7 +49,6 @@ impl GuiApp {
             .collect::<Vec<_>>();
         localization::apply_saved_locale(&mut settings.mge.gui.language);
         let shader_catalog = ShaderCatalog::scan(&root);
-        settings.mge.shaders.chain.retain(|shader| shader_catalog.contains(shader));
 
         // The stored tick is only meaningful when the generated set is usable:
         // without this the tab opens fully enabled over data the runtime will
@@ -315,5 +314,40 @@ impl eframe::App for GuiApp {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         style::APP_BG.to_normalized_gamma_f32()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::*;
+
+    #[test]
+    fn gui_keeps_unlisted_shaders() {
+        let chain = ["Missing First", "Installed", "Missing Last"];
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("mge-gui-chain-{}-{nonce}", std::process::id()));
+        let shader_dir = root.join("Data Files/shaders/XEshaders");
+        fs::create_dir_all(&shader_dir).unwrap();
+        fs::write(shader_dir.join("Installed.fx"), "technique main {}\n").unwrap();
+        fs::write(root.join("Morrowind.ini"), "[General]\n").unwrap();
+        fs::write(root.join(mge_config::FILE_NAME), format!("[shaders]\nchain = {chain:?}\n")).unwrap();
+
+        let context = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = GuiApp::new(&context, root.clone()).unwrap();
+        app.open_shader_setup();
+        assert_eq!(app.ui.shaders.catalog.shaders.len(), 1);
+        assert_eq!(app.ui.shaders.setup.as_ref().unwrap().active, chain);
+
+        // Export uses the same settings serialization as Save without writing the INI.
+        let export = root.join("export.toml");
+        app.store.export_mge(&export, &app.settings).unwrap();
+        let exported = mge_config::ConfigDocument::open(export);
+        assert_eq!(exported.settings().shaders.chain, chain);
+        fs::remove_dir_all(root).unwrap();
     }
 }

@@ -74,10 +74,6 @@ impl ShaderCatalog {
         Self { shaders }
     }
 
-    pub fn contains(&self, name: &str) -> bool {
-        self.shaders.iter().any(|shader| shader.name == name)
-    }
-
     pub fn get(&self, name: &str) -> Option<&ShaderInfo> {
         self.shaders.iter().find(|shader| shader.name == name)
     }
@@ -95,8 +91,7 @@ impl ShaderCatalog {
     /// manual ordering of same-priority entries alone, which the runtime's
     /// `stable_sort` then preserves.
     ///
-    /// Shaders absent from the catalog are ignored; a chain loaded from TOML is
-    /// pruned against the catalog at startup.
+    /// Insertion skips unlisted names. They stay in the chain in case their files return.
     pub fn insert_sorted(&self, active: &mut Vec<String>, name: &str) {
         if active.iter().any(|entry| entry == name) {
             return;
