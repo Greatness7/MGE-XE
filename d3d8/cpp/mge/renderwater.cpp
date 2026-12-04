@@ -6,9 +6,46 @@
 #include "mwbridge.h"
 #include "postshaders.h"
 
+#include <algorithm>
 #include <cmath>
 
 
+
+bool DistantLand::needsWaterReflection() {
+    // Core mods can change where the water pass draws or sample the texture from another pass.
+    if (coreModsActive) {
+        return true;
+    }
+
+    // The stock plane is at water level minus one. Allow for ripple displacement,
+    // the flat shader's depth bias, and rounding near the edge of the view.
+    const double eyeHeight = static_cast<double>(eyePos.z) - (MWBridge::get()->WaterLevel() - 1.0);
+    const double margin = 0.5 * Configuration.DL.WaterWaveHeight + 2.0;
+    if (eyeHeight <= margin) {
+        return true;
+    }
+
+    // Use the projection of the water draw. Retain reflections for projections
+    // outside the game's perspective form, including orthographic views.
+    const auto& proj = mwProj;
+    if (proj._34 != 1.0f || proj._44 != 0.0f || proj._11 == 0.0f || proj._22 == 0.0f
+        || proj._12 != 0.0f || proj._21 != 0.0f || proj._13 != 0.0f || proj._23 != 0.0f
+        || proj._14 != 0.0f || proj._24 != 0.0f || proj._41 != 0.0f || proj._42 != 0.0f) {
+        return true;
+    }
+    const double farDepth = proj._43 / (1.0 - proj._33);
+    if (!std::isfinite(farDepth) || farDepth <= 0.0) {
+        return true;
+    }
+
+    // At view depth one, world Z is linear in the screen coordinates. Pick the
+    // lowest corner ray and include the eye to bound the whole frustum from below.
+    const double x = static_cast<double>(mwView._31) / proj._11;
+    const double y = static_cast<double>(mwView._32) / proj._22;
+    const double lowestRay = mwView._33 - proj._31 * x - proj._32 * y - std::abs(x) - std::abs(y);
+    const double lowest = eyeHeight + farDepth * std::min(lowestRay, 0.0);
+    return !std::isfinite(lowest) || lowest <= margin;
+}
 
 void DistantLand::renderWaterReflection(const D3DXMATRIX* view, const D3DXMATRIX* proj) {
     auto mwBridge = MWBridge::get();

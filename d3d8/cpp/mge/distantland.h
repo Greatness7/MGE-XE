@@ -170,6 +170,7 @@ public:
 
     static bool isRenderCached;
     static bool isPPLActive;
+    static bool coreModsActive;
     static int numWaterVerts, numWaterTris;
 
     static IDirect3DDevice9* device;
@@ -393,6 +394,7 @@ public:
     static void renderGrassInstZ();
     static void renderGrassCommon(ID3DXEffect* e);
 
+    static bool needsWaterReflection();
     static void renderWaterReflection(const D3DXMATRIX* view, const D3DXMATRIX* proj);
     static void renderReflectedSky();
     static void renderReflectedStatics(const D3DXMATRIX* view, const D3DXMATRIX* proj);

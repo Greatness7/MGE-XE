@@ -64,6 +64,7 @@ bool DistantLand::indexedSkinningShaderCheckComplete = false;
 bool DistantLand::indexedSkinningShadersCompatible = false;
 bool DistantLand::isRenderCached = false;
 bool DistantLand::isPPLActive = false;
+bool DistantLand::coreModsActive = false;
 int DistantLand::numWaterVerts, DistantLand::numWaterTris;
 
 IDirect3DDevice9* DistantLand::device;
@@ -668,7 +669,14 @@ static void logShaderError(ID3DXBuffer* errors) {
 // draw count. Fold the uniform-only math back into the shaders.
 static const DWORD coreShaderCompileFlags = D3DXSHADER_OPTIMIZATION_LEVEL3 | D3DXSHADER_NO_PRESHADER;
 
-static bool createCoreEffectWithMods(const char *name, IDirect3DDevice9* device, vector<D3DXMACRO>& features, ID3DXEffectPool *effectPool, ID3DXEffect **pEffect, bool reportMods) {
+static bool createCoreEffectWithMods(
+    const char* name,
+    IDirect3DDevice9* device,
+    vector<D3DXMACRO>& features,
+    ID3DXEffectPool* effectPool,
+    ID3DXEffect** pEffect,
+    bool reportMods,
+    bool& coreModsActive) {
     string path = pathCoreShaders + name;
     ID3DXBuffer* errors;
     CoreModInclude includer;
@@ -678,6 +686,7 @@ static bool createCoreEffectWithMods(const char *name, IDirect3DDevice9* device,
     // offending mod, then fall back to compiling without core mods.
     hr = D3DXCreateEffectFromFile(device, path.c_str(), &*features.begin(), &includer, coreShaderCompileFlags|D3DXFX_LARGEADDRESSAWARE, effectPool, pEffect, &errors);
     if (hr == D3D_OK) {
+        coreModsActive |= !includer.modsFound.empty();
         if (reportMods) {
             for (auto& m : includer.modsFound) {
                 LOG::logline("-- Using core mod %s", m.c_str());
@@ -758,6 +767,8 @@ static const D3DXMACRO macroTerminator = { 0, 0 };
 
 bool DistantLand::initShader() {
     indexedSkinningShadersCompatible = false;
+    coreModsActive = true;
+    bool compiledWithCoreMods = false;
     vector<D3DXMACRO> features;
     HRESULT hr;
     D3DCAPS9 caps = {};
@@ -808,7 +819,7 @@ bool DistantLand::initShader() {
         }
     }
 
-    if (!createCoreEffectWithMods("XE Main.fx", device, features, effectPool, &effect, true)) {
+    if (!createCoreEffectWithMods("XE Main.fx", device, features, effectPool, &effect, true, compiledWithCoreMods)) {
         LOG::logline("%s failed to compile XE Main.fx. Terrain rendering requires the shipped ps_3_0 terrain shader path and tex2Dgrad support.", TerrainShaderLogPrefix);
         LOG::flush();
         return false;
@@ -875,14 +886,15 @@ bool DistantLand::initShader() {
     effect->SetFloatArray(ehRcpRes, rcpres, 2);
     effect->SetFloat(ehShadowRcpRes, 1.0f / Configuration.DL.ShadowResolution);
 
-    if (!createCoreEffectWithMods("XE Shadowmap.fx", device, features, effectPool, &effectShadow, false)) {
+    if (!createCoreEffectWithMods("XE Shadowmap.fx", device, features, effectPool, &effectShadow, false, compiledWithCoreMods)) {
         return false;
     }
-    if (!createCoreEffectWithMods("XE Depth.fx", device, features, effectPool, &effectDepth, false)) {
+    if (!createCoreEffectWithMods("XE Depth.fx", device, features, effectPool, &effectDepth, false, compiledWithCoreMods)) {
         LOG::logline("%s failed to compile XE Depth.fx for the terrain depth path.", TerrainShaderLogPrefix);
         LOG::flush();
         return false;
     }
+    coreModsActive = compiledWithCoreMods;
     ehDepthSrc = effectDepth->GetParameterByName(0, "texDepthSrc");
     ehSourceM33 = effectDepth->GetParameterByName(0, "sourceM33");
     ehSourceM43 = effectDepth->GetParameterByName(0, "sourceM43");

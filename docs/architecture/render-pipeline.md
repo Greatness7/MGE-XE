@@ -104,9 +104,11 @@ and statics are skipped entirely while `IsUnderwater(eyePos.z)`. Distant statics
      alpha-dissolve as they cross into Morrowind's range. Interiors with distant land
      (e.g. Mournhold) use a clip plane to avoid overdraw mismatches.
 5. Sky. With atmospheric scattering, `renderSky` redraws the recorded sky (§2).
-6. Water reflection (`renderWaterReflection`). It mirrors sky (+ optionally terrain and
-   near/distant statics, per `REFLECT_*` flags) about the water plane into `texReflection`,
-   with optional blur.
+6. Water reflection (`renderWaterReflection`). It mirrors terrain, statics, and sky into
+   `texReflection` according to the `REFLECT_*` flags. Stage 0 fills the texture with the
+   cell's reflection colour when `Reflect interiors` is off in an ordinary interior or
+   the stock water plane is outside the view. Underwater views and active core mods
+   keep the pass when reflections are enabled for the cell.
 7. Ripple simulation (`simulateDynamicWaves`, `DYNAMIC_RIPPLES` only). GPU sim steps
    `texRain`/`texRipples`/`texRippleBuffer` for the water shader.
 8. Saves the distant-only frame (`texDistantBlend = PostShaders::borrowBuffer(1)`) for

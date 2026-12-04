@@ -362,7 +362,12 @@ void DistantLand::renderStage0() {
 
             // Update reflection
             if (mwBridge->CellHasWater()) {
-                renderWaterReflection(&mwView, &distProj);
+                const bool reflectInCell = mwBridge->IntLikeExterior(true) || (Configuration.MGEFlags & REFLECT_INTERIOR);
+                if (reflectInCell && needsWaterReflection()) {
+                    renderWaterReflection(&mwView, &distProj);
+                } else {
+                    clearReflection();
+                }
             }
 
             // Close the render frame for the adaptive horizon gate while horizon culling is enabled.
