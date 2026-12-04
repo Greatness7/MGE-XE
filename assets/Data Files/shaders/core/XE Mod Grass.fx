@@ -3,7 +3,6 @@
 // MGE XE 0.16.0
 // Grass rendering. Can be used as a core mod.
 
-
 //------------------------------------------------------------
 // Grass displacement function, based on wind and player proximity
 
@@ -53,12 +52,26 @@ TransformedVert transformGrassVert(StatVertInstIn IN) {
 struct GrassVertOut {
     float4 pos : POSITION;
     half2 texcoords : TEXCOORD0;
-    centroid half4 color : COLOR0;
+    float3 eyevec : TEXCOORD3;
+    float3 normal : TEXCOORD4;
     centroid half4 fog : COLOR1;
 
     float4 shadow0pos : TEXCOORD1;
     float4 shadow1pos : TEXCOORD2;
 };
+
+float4 grassLighting(float lambert) {
+    // Backscatter through thin cover
+    if(lambert < 0) {
+        lambert *= -0.3;
+    }
+
+    // Ignoring vertex colour due to problem with some grass mods
+    float3 color = sunCol * lambert + sunAmb;
+
+    // Non-standard shadow luminance, to create sufficient contrast when ambient is high
+    return float4(color, shadowSunEstimate(lambert));
+}
 
 GrassVertOut GrassInstVS(StatVertInstIn IN) {
     GrassVertOut OUT;
@@ -68,18 +81,8 @@ GrassVertOut GrassInstVS(StatVertInstIn IN) {
     OUT.pos = v.pos;
     OUT.fog = fogMWColour(length(eyevec));
 
-    // Lighting for two-sided rendering, no emissive
-    float lambert = dot(v.normal.xyz, -sunVec) * -sign(dot(eyevec, v.normal.xyz));
-    // Backscatter through thin cover
-    if(lambert < 0) {
-        lambert *= -0.3;
-    }
-
-    // Ignoring vertex colour due to problem with some grass mods
-    OUT.color.rgb = sunCol * lambert + sunAmb;
-
-    // Non-standard shadow luminance, to create sufficient contrast when ambient is high
-    OUT.color.a = shadowSunEstimate(lambert);
+    OUT.eyevec = eyevec;
+    OUT.normal = v.normal.xyz;
 
     // Find position in light space, output light depth
     OUT.shadow0pos = mul(v.worldpos, shadowViewProj[0]);
@@ -93,7 +96,15 @@ GrassVertOut GrassInstVS(StatVertInstIn IN) {
 
 float4 GrassPS(GrassVertOut IN): COLOR0 {
     float4 result = tex2D(sampBaseTex, IN.texcoords);
-    result.rgb *= IN.color.rgb;
+
+    // Use the triangle plane to pick the visible side. Its orientation is stable
+    // across the triangle even when the vertex normals bend away from the face.
+    float3 face = cross(ddx(IN.eyevec), ddy(IN.eyevec));
+    if(dot(face, IN.eyevec) > 0)
+        face = -face;
+    float3 normal = dot(IN.normal, face) < 0 ? -IN.normal : IN.normal;
+    float4 color = grassLighting(dot(normal, -sunVec));
+    result.rgb *= color.rgb;
 
     // Alpha test early
     // Note: clip is not used here because at certain optimization levels,
@@ -106,7 +117,7 @@ float4 GrassPS(GrassVertOut IN): COLOR0 {
     float v = shadowESM(dz);
 
     // Darken shadow area according to existing lighting (slightly towards blue)
-    v *= IN.color.a;
+    v *= color.a;
     result.rgb *= 1 - v * shadecolor;
 
     // Fogging
