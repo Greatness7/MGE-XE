@@ -152,13 +152,6 @@ bool PostShaders::initShaderChainThreaded() {
     return true;
 }
 
-void PostShaders::waitForShaderLoading() {
-    while (isLoading.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-}
-
-
 bool PostShaders::loadNewShader(const char* name) {
     char path[MAX_PATH];
     WIN32_FILE_ATTRIBUTE_DATA fileAttrs;

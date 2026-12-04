@@ -80,9 +80,9 @@ process must remain Win32.
 | --- | --- | --- | --- |
 | `mgeXE.toml` | MGEXEgui (and `MGEAPI::saveConfig`) | d3d8.dll and mgeHost64 through `mge-config`; distantland loader for the owned job table | Versioned MGE XE settings plus the independently versioned `[generation]` job. Parseable documents load known values tolerantly and normalize on save; malformed TOML remains read-only. Every existing save also completes the owned schema: entries the file omits are inserted from the embedded template with its comments, existing entries keep their comments, values, and order, and `[generation]` plus unknown root tables are untouched. Opening a document never writes. Restore Defaults preserves the raw generation table; exported copies omit it. The old `MGE3\MGE.ini` is ignored and never migrated, overwritten, or deleted. |
 | `MGE3\MGE XE Default Statics Classifiers.toml` | shipped assets | generator | Default global distant-land overrides, enabled in new generation jobs and written as a commented example of the mod-metadata schema. External GUI localization files are intentionally not supported in this schema revision. |
-| `Data Files\distantland\…` | MGEXEgui, or mgeHost64 startup generation (journaled in-place, one exclusive writer) | d3d8.dll + mgeHost64 host | Generated distant-land data set. See [distantland-data.md](docs/architecture/distantland-data.md). |
+| `Data Files\distantland\…` | MGEXEgui, or mgeHost64 startup generation (committed in place under an exclusive writer lock) | d3d8.dll + mgeHost64 host | Generated distant-land data set. See [distantland-data.md](docs/architecture/distantland-data.md). |
 | `Data Files\shaders\core` / `core-mods` / `XEshaders` | shipped assets / users | d3d8.dll | Core HLSL effects, core shader-mod overlays, and user post-process shaders. Compiled at runtime, not into the DLL. |
-| `mgeXE.log`, `mgeHost64*.log` | runtime / host | users, MGEXEgui log viewer | Diagnostics. |
+| `mgeXE.log`, `mgeHost64.log` | runtime / host | users, MGEXEgui log viewer | Each logger moves its previous file to a `.1` backup. If the move fails, it appends to the current file. |
 
 ---
 
@@ -411,7 +411,7 @@ Key contracts:
   metadata. Loaded by the 32-bit client for dynamic-vis groups and by the 64-bit host for
   placements/quadtrees.
 - Mod authors influence generation via per-plugin `-metadata.toml` files
-  ([guide](mod-metadata-guide.md)) and legacy `.ovr` classifier files.
+  ([guide](docs/mod-metadata-guide.md)) and legacy `.ovr` classifier files.
 
 Generation runs through `distantland::ensure_generated`, called in-process by
 `MGEXEgui.exe`'s generator window or by `mgeHost64.exe`'s startup-generation worker. Output commits
@@ -525,6 +525,10 @@ Every doc in the repository. The runtime deep-dives are also linked from the top
 | --- | --- |
 | [`mge-toml.md`](docs/configuration/mge-toml.md) | Persistent configuration schema, ownership, load/write behavior, and legacy-key inventory. |
 | [`localization.md`](docs/gui/localization.md) | Embedded GUI catalogs, locale resolution, key contract, and contributor workflow. |
+
+### Mod authors
+
+- [Mod metadata guide](docs/mod-metadata-guide.md) covers per-plugin distant-land generation rules.
 
 ### Distant-land generator ([`distantland/`](distantland/))
 

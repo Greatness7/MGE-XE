@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <unordered_map>
 #include <memory>
 
@@ -216,9 +217,10 @@ static IDirect3DTexture9* loadBC7TextureFromFile(IDirect3DDevice9* dev, const ch
     return loadBC7TextureFromMemory(dev, data.get(), size);
 }
 
-// Note: loadedTextures would ideally store weakRefs, but COM doesn't support those.
 static unordered_map<__int64, CacheEntry> cacheMap;
-static unordered_map<__int64, IDirect3DTexture9*> loadedTextures;
+
+// The cache holds its own reference. Different paths can have the same BSA hash.
+static unordered_map<std::string, IDirect3DTexture9*> loadedTextures;
 
 
 
@@ -316,14 +318,22 @@ static EntryData BSALoadFile(BSAHash3 hash) {
     }
 }
 
+static IDirect3DTexture9* cacheTexture(const std::string& key, IDirect3DTexture9* tex) {
+    loadedTextures.emplace(key, tex);
+    if (tex) {
+        tex->AddRef();
+    }
+    return tex;
+}
+
 static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* filename) {
     char pathbuf[MAX_PATH];
-    BSAHash3 hash = hashString(filename);
+    const std::string key(filename);
     IDirect3DTexture9* tex = nullptr;
 
     // First check if the texture is already loaded. A cached entry may be null, as failed loads
     // are cached too; pass that through so callers can fall back to another extension.
-    auto it = loadedTextures.find(hash.LValue);
+    auto it = loadedTextures.find(key);
     if (it != loadedTextures.end()) {
         if (it->second) {
             it->second->AddRef();
@@ -342,9 +352,7 @@ static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* fi
                                                       D3DX_FILTER_NONE, 0, 0, 0, &tex);
 
         if (hr == D3D_OK) {
-            // Cache failures too, so a missing or undecodable asset is not retried every draw.
-            loadedTextures[hash.LValue] = tex;
-            return tex;
+            return cacheTexture(key, tex);
         }
     }
 
@@ -357,12 +365,11 @@ static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* fi
                                                       D3DX_FILTER_NONE, 0, 0, 0, &tex);
 
         if (hr == D3D_OK) {
-            loadedTextures[hash.LValue] = tex;
-            return tex;
+            return cacheTexture(key, tex);
         }
     }
 
-    EntryData ed = BSALoadFile(hash);
+    EntryData ed = BSALoadFile(hashString(filename));
     if (ed.valid()) {
         tex = loadBC7TextureFromMemory(dev, ed.data.get(), ed.size);
 
@@ -374,8 +381,7 @@ static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* fi
                                                 D3DX_DEFAULT, 0, 0, 0, &tex);
         }
 
-        loadedTextures[hash.LValue] = tex;
-        return tex;
+        return cacheTexture(key, tex);
     }
 
     return nullptr;

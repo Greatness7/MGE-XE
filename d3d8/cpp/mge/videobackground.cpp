@@ -127,7 +127,6 @@ void VideoPatch::start(IDirect3DDevice9* device) {
         d = device;
         if (v.init()) {
             state = VideoState::WaitForMain;
-            MWPatches::redirectMenuBackground(VideoPatch::patch);
         }
         else {
             state = VideoState::Done;
@@ -143,6 +142,7 @@ void VideoPatch::monitor(IDirect3DDevice9* device) {
         if (!mwBridge->isLoadingBar()) {
             if (v.begin(device)) {
                 state = VideoState::Playing;
+                MWPatches::redirectMenuBackground(VideoPatch::patch);
             }
             else {
                 state = VideoState::Done;

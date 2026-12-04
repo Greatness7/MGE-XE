@@ -1,5 +1,5 @@
-use std::fs::File;
-use std::io::{self, BufWriter, IsTerminal};
+use std::fs::{self, OpenOptions};
+use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::sync::Once;
 
@@ -15,9 +15,18 @@ static PANIC_HOOK: Once = Once::new();
 
 /// The guard must outlive logging so queued records can flush.
 pub fn init_logger(path: impl AsRef<Path>) -> Result<WorkerGuard, HostError> {
-    let file = File::create(path).map_err(HostError::io)?;
+    let path = path.as_ref();
+    let mut previous = path.as_os_str().to_owned();
+    previous.push(".1");
+    let rotation = fs::rename(path, previous);
 
-    let (writer, guard) = tracing_appender::non_blocking(BufWriter::new(file));
+    // Appending preserves the old log if it could not be moved.
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(HostError::io)?;
+    let (writer, guard) = tracing_appender::non_blocking(file);
 
     let filter = EnvFilter::builder()
         .with_default_directive(Level::INFO.into())
@@ -53,6 +62,12 @@ pub fn init_logger(path: impl AsRef<Path>) -> Result<WorkerGuard, HostError> {
 
     if let Err(e) = registry.try_init() {
         return Err(HostError::init(format!("Failed to initialize logger: {e:?}")));
+    }
+
+    if let Err(error) = rotation
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, "Could not rotate the previous host log; appending to it");
     }
 
     install_panic_hook();

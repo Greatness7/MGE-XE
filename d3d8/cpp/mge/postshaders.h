@@ -61,7 +61,6 @@ public:
     static bool initBuffers();
     static void release();
     static bool initShaderChainThreaded();
-    static void waitForShaderLoading();
     static bool chainWantsPointLights();
 
     static MGEShader* findShader(const char* shaderName);

@@ -323,7 +323,6 @@ public:
     static bool initDepth();
     static bool initWater();
     static bool initDynamicWaves();
-    static bool initLandscapeClient();
     static bool initLandscape();
     static bool initShadow();
     static bool initGrass();

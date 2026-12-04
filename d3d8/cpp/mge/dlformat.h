@@ -661,83 +661,6 @@ namespace TerrainBin {
     static_assert(sizeof(TerrainFileHeader) == SerializedHeaderSize, "Terrain header ABI drifted");
     static_assert(sizeof(TerrainMeshHeader) == 48, "Terrain mesh header ABI drifted");
 
-    class Reader {
-        const std::uint8_t* begin;
-        const std::uint8_t* cursor;
-        const std::uint8_t* end;
-
-    public:
-        Reader(const void* data, std::size_t size)
-            : begin(static_cast<const std::uint8_t*>(data)),
-              cursor(begin),
-              end(begin + size) {
-        }
-
-        std::size_t offset() const {
-            return static_cast<std::size_t>(cursor - begin);
-        }
-
-        std::size_t remaining() const {
-            return static_cast<std::size_t>(end - cursor);
-        }
-
-        bool readBytes(void* dest, std::size_t size) {
-            if (remaining() < size) {
-                return false;
-            }
-
-            std::memcpy(dest, cursor, size);
-            cursor += size;
-            return true;
-        }
-
-        bool skip(std::size_t size) {
-            if (remaining() < size) {
-                return false;
-            }
-
-            cursor += size;
-            return true;
-        }
-
-        bool readU32(std::uint32_t& value) {
-            std::uint8_t raw[4];
-            if (!readBytes(raw, sizeof(raw))) {
-                return false;
-            }
-
-            value = static_cast<std::uint32_t>(raw[0])
-                | (static_cast<std::uint32_t>(raw[1]) << 8)
-                | (static_cast<std::uint32_t>(raw[2]) << 16)
-                | (static_cast<std::uint32_t>(raw[3]) << 24);
-            return true;
-        }
-
-        bool readI32(std::int32_t& value) {
-            std::uint32_t raw = 0;
-            if (!readU32(raw)) {
-                return false;
-            }
-
-            value = static_cast<std::int32_t>(raw);
-            return true;
-        }
-
-        bool readF32(float& value) {
-            std::uint32_t raw = 0;
-            if (!readU32(raw)) {
-                return false;
-            }
-
-            std::memcpy(&value, &raw, sizeof(value));
-            return true;
-        }
-
-        bool readVec3(D3DXVECTOR3& value) {
-            return readF32(value.x) && readF32(value.y) && readF32(value.z);
-        }
-    };
-
     enum class HeaderValidation {
         Ok,
         InvalidMagic,
@@ -791,46 +714,6 @@ namespace TerrainBin {
         const std::uint64_t bytesPerTriangle =
             MeshUsesU16Indices(vertexCount) ? (sizeof(std::uint16_t) * 3u) : (sizeof(std::uint32_t) * 3u);
         return TryMultiply(static_cast<std::uint64_t>(triangleCount), bytesPerTriangle, result);
-    }
-
-    inline bool ReadTerrainFileHeader(Reader& reader, TerrainFileHeader& header) {
-        return reader.readBytes(header.magic, sizeof(header.magic))
-            && reader.readU32(header.version)
-            && reader.readF32(header.cellSize)
-            && reader.readF32(header.patchSize)
-            && reader.readI32(header.originCell[0])
-            && reader.readI32(header.originCell[1])
-            && reader.readU32(header.cellSizeXY[0])
-            && reader.readU32(header.cellSizeXY[1])
-            && reader.readF32(header.worldOrigin[0])
-            && reader.readF32(header.worldOrigin[1])
-            && reader.readF32(header.worldSize[0])
-            && reader.readF32(header.worldSize[1])
-            && reader.readU32(header.atlasSize)
-            && reader.readU32(header.logicalTileSize)
-            && reader.readU32(header.gutterSize)
-            && reader.readU32(header.physicalTileSize)
-            && reader.readU32(header.tilesPerRow)
-            && reader.readU32(header.atlasMaxLod)
-            && reader.readU32(header.materialSizeXY[0])
-            && reader.readU32(header.materialSizeXY[1])
-            && reader.readU32(header.patternCount)
-            && reader.readU32(header.patternTileSize)
-            && reader.readU32(header.patternGutterSize)
-            && reader.readU32(header.patternPhysicalSize)
-            && reader.readU32(header.patternsPerRow)
-            && reader.readU32(header.vertexStride)
-            && reader.readU32(header.fileIndexFormat)
-            && reader.readU32(header.meshCount);
-    }
-
-    inline bool ReadTerrainMeshHeader(Reader& reader, TerrainMeshHeader& header) {
-        return reader.readF32(header.sphereRadius)
-            && reader.readVec3(header.sphereCenter)
-            && reader.readVec3(header.boxMin)
-            && reader.readVec3(header.boxMax)
-            && reader.readU32(header.vertexCount)
-            && reader.readU32(header.triangleCount);
     }
 
     inline HeaderValidation ValidateHeader(const TerrainFileHeader& header) {
@@ -993,45 +876,6 @@ namespace TerrainBin {
         default:
             return ValidationMessage(validation);
         }
-    }
-
-    inline bool ReadTerrainMeshLayout(Reader& reader, TerrainMeshLayout& layout) {
-        if (!ReadTerrainMeshHeader(reader, layout.header)) {
-            return false;
-        }
-        if (!TryGetVertexDataBytes(layout.header.vertexCount, layout.vertexDataBytes)
-            || !TryGetIndexDataBytes(layout.header.vertexCount, layout.header.triangleCount, layout.indexDataBytes)) {
-            return false;
-        }
-
-        if (layout.vertexDataBytes > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())
-            || layout.indexDataBytes > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-            return false;
-        }
-
-        layout.vertexDataOffset = static_cast<std::uint64_t>(reader.offset());
-        if (!reader.skip(static_cast<std::size_t>(layout.vertexDataBytes))) {
-            return false;
-        }
-
-        layout.indexDataOffset = static_cast<std::uint64_t>(reader.offset());
-        return reader.skip(static_cast<std::size_t>(layout.indexDataBytes));
-    }
-
-    inline bool ReadTerrainFileLayouts(Reader& reader, const TerrainFileHeader& header, std::vector<TerrainMeshLayout>& layouts) {
-        layouts.clear();
-        if (header.meshCount > reader.remaining() / sizeof(TerrainMeshHeader)) {
-            return false;
-        }
-        layouts.reserve(header.meshCount);
-        for (std::uint32_t i = 0; i < header.meshCount; ++i) {
-            TerrainMeshLayout layout = {};
-            if (!ReadTerrainMeshLayout(reader, layout)) {
-                return false;
-            }
-            layouts.push_back(layout);
-        }
-        return true;
     }
 
     template <class ReadAt>

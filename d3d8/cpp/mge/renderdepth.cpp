@@ -245,6 +245,10 @@ void DistantLand::renderDepthRecorded() {
     // Recorded renders
     const auto& recordMW_const = recordMW;
     for (const auto& i : recordMW_const) {
+        if (i.alphaTestRejectsAll()) {
+            continue;
+        }
+
         // Set variables in main effect; variables are shared via effect pool
 
         // Fragment colour routing

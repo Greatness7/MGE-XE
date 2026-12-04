@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 #include <cstdio>
+#include <string>
 
 
 namespace LOG {
@@ -15,7 +16,11 @@ namespace LOG {
 
     bool open(const char* filename) {
         close();
-        handle = CreateFile(filename, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+
+        const std::string previous = std::string(filename) + ".1";
+        MoveFileExA(filename, previous.c_str(), MOVEFILE_REPLACE_EXISTING);
+        // If rotation fails, append so the last run's diagnostics are still available.
+        handle = CreateFile(filename, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
         if (handle == INVALID_HANDLE_VALUE) {
             char errormsg[512] = "\0";
@@ -76,7 +81,8 @@ namespace LOG {
 
         if (fmt) {
             result = std::vsnprintf(buf, sizeof(buf) - 4, fmt, args);
-            std::strcat(buf + result, "\r\n");
+            // The return value can exceed the buffer length when the message is truncated.
+            std::strcat(buf, "\r\n");
         } else {
             result = 4;
             std::strcpy(buf, "LOG::log(null)\r\n");
@@ -116,21 +122,22 @@ namespace LOG {
 
     std::size_t logbinary(void* addr, std::size_t sz) {
         char buf[128];
-        BYTE* ptr = (BYTE*)addr;
+        const auto* bytes = static_cast<const BYTE*>(addr);
 
-        for (std::size_t y = 0; y < sz; y += 16, ptr += 16) {
+        for (std::size_t y = 0; y < sz; y += 16) {
+            const BYTE* row = bytes + y;
             std::size_t n = (sz - y < 16) ? (sz - y) : 16;
             char* s = buf;
 
             s += std::sprintf(s, "  ");
             for (std::size_t x = 0; x < n; ++x) {
-                s += std::sprintf(s, "%02X ", (unsigned int)ptr[n]);
+                s += std::sprintf(s, "%02X ", (unsigned int)row[x]);
             }
 
             s += std::sprintf(s, "    ");
             for (std::size_t x = 0; x < n; ++x) {
-                if (std::isprint(ptr[n])) {
-                    *s++ = (char)ptr[n];
+                if (std::isprint(row[x])) {
+                    *s++ = (char)row[x];
                 } else {
                     *s++ = '.';
                 }

@@ -245,6 +245,18 @@ fn run(cmd: &mut Command) {
     }
 }
 
+fn remap_config(root: &Path, target: &str) -> String {
+    let mut flags = Vec::new();
+    if let Ok(profile) = env::var("USERPROFILE") {
+        flags.push(format!("--remap-path-prefix={profile}=~"));
+    }
+    // Rustc uses the last matching prefix, so prefer the workspace inside the user directory.
+    flags.push(format!("--remap-path-prefix={}=mge-xe", root.display()));
+    let flags = serde_json::to_string(&flags).expect("path remap flags must serialize");
+    // Cargo appends these to the existing target rustflags.
+    format!("target.{target}.rustflags={flags}")
+}
+
 fn cmd_build(root: &Path, mode: BuildMode) {
     let dll_profile = mode.dll_profile();
     let exe_profile = mode.exe_profile();
@@ -252,12 +264,14 @@ fn cmd_build(root: &Path, mode: BuildMode) {
     let mut dll_cmd = cargo();
     dll_cmd
         .arg("build")
+        .arg("--config")
+        .arg(remap_config(root, WIN32_TARGET))
         .arg("-p")
         .arg("d3d8")
         .arg("-p")
         .arg("dinput8")
         .arg("--target")
-        .arg("i686-pc-windows-msvc")
+        .arg(WIN32_TARGET)
         .arg("--profile")
         .arg(dll_profile);
     if matches!(mode, BuildMode::MaxPerf) {
@@ -271,12 +285,14 @@ fn cmd_build(root: &Path, mode: BuildMode) {
     let mut exe_cmd = cargo();
     exe_cmd
         .arg("build")
+        .arg("--config")
+        .arg(remap_config(root, WINDOWS_HOST))
         .arg("-p")
         .arg("MGEXEgui")
         .arg("-p")
         .arg("mgeHost64")
         .arg("--target")
-        .arg("x86_64-pc-windows-msvc")
+        .arg(WINDOWS_HOST)
         .arg("--profile")
         .arg(exe_profile)
         .current_dir(root);

@@ -760,7 +760,7 @@ function this.run()
 	element.widthProportional = 1.0
 	element.autoHeight = true
 	element.childAlignX = 1.0
-	element:createButton{text = i18n("Close")}
+	element = element:createButton{text = i18n("Close")}
 	element:register("mouseClick", function(e) menu:destroy() end)
 
 	-- Run layout twice to iron out use of proportional sizing on multiple branches.

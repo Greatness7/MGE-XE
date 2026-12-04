@@ -158,4 +158,7 @@ statics = {
     'f\act_bm_stone_tree_01.nif' = { type = "far", ignore_script = true },
     'f\act_bm_stone_water_01.nif' = { type = "far", ignore_script = true },
     'f\act_bm_stone_wind_01.nif' = { type = "far", ignore_script = true },
+
+    # Tamriel Data. Use the same tier for the Imperial highway bridge column and its spans.
+    'pc\x\pc_ex_imp_hway_bx_02.nif' = { type = "very_far" },
 }

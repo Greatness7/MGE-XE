@@ -947,16 +947,6 @@ const D3DVERTEXELEMENT9 TerrainElem[] = {
 
 }
 
-bool DistantLand::initLandscapeClient() {
-    TerrainFileView terrainFile;
-    const auto parseStart = DistantLoadInstrumentation::counter_now();
-    if (!readTerrainFile(terrainFile)) {
-        return false;
-    }
-
-    return initLandscapeClientFromTerrainFile(terrainFile, DistantLoadInstrumentation::elapsed_ms(parseStart), 0);
-}
-
 bool DistantLand::initLandscape() {
     if (!resolveRuntimeOutputPaths()) {
         return false;

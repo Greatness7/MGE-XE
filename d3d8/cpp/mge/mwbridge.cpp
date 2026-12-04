@@ -49,7 +49,7 @@ void writeFrustumFOV(NI::Frustum& frustum, float fovtan, float fovtanaspect) {
 
 //-----------------------------------------------------------------------------
 
-MWBridge::MWBridge() : m_loaded(false), eShadowFOV(0) {
+MWBridge::MWBridge() : m_loaded(false) {
 }
 
 //-----------------------------------------------------------------------------
@@ -94,19 +94,6 @@ DWORD MWBridge::GetShadowRealAddr() {
     assert(m_loaded);
     auto shadowManager = worldController()->shadowManager;
     return shadowManager ? reinterpret_cast<DWORD>(&shadowManager->maxShadows) : 0;
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::GetShadowFovAddr() {
-    assert(m_loaded);
-
-    eShadowFOV = 0;
-    auto shadowManager = worldController()->shadowManager;
-    if (shadowManager && shadowManager->sgShadowCamera) {
-        eShadowFOV = reinterpret_cast<DWORD>(&shadowManager->sgShadowCamera->viewFrustum);
-    }
-    return eShadowFOV;
 }
 
 //-----------------------------------------------------------------------------
@@ -347,13 +334,6 @@ bool MWBridge::IsUnderwater(float eyeZ) {
 
 //-----------------------------------------------------------------------------
 
-bool MWBridge::WaterReflects(float eyeZ) {
-    assert(m_loaded);
-    return (CellHasWater() && (eyeZ > WaterLevel() - 1.0f));
-}
-
-//-----------------------------------------------------------------------------
-
 // simulationTime - Total real time elapsed this session, does not advance in menus
 float MWBridge::simulationTime() {
     assert(m_loaded);
@@ -380,7 +360,8 @@ float* MWBridge::getMouseSensitivityYX() {
 
 float MWBridge::GetViewDistance() {
     assert(m_loaded);
-    return worldController()->worldCamera.cameraData.farPlaneDistance;
+    const auto& cameraData = worldController()->worldCamera.cameraData;
+    return cameraData.camera ? cameraData.camera->viewFrustum.farPlane : cameraData.farPlaneDistance;
 }
 
 //-----------------------------------------------------------------------------
@@ -416,24 +397,28 @@ void MWBridge::SetFOV(float screenFOV) {
     assert(m_loaded);
 
     auto wc = worldController();
-    NI::Frustum& worldFrustum = wc->worldCamera.cameraData.camera->viewFrustum;
+    auto worldCamera = wc->worldCamera.cameraData.camera;
+    if (!worldCamera) {
+        return;
+    }
 
     // Recalculate FOV values
-    float fovtan = std::tan(screenFOV * D3DX_PI / 360.0f);
+    const auto& worldFrustum = worldCamera->viewFrustum;
+    const float fovtan = std::tan(screenFOV * D3DX_PI / 360.0f);
+    const float aspect = worldFrustum.right / worldFrustum.top;
+    const float fovtanaspect = fovtan / aspect;
 
-    if (std::fabs(worldFrustum.left + fovtan) > 0.001f) {
-        float aspect = worldFrustum.right / worldFrustum.top;
-        float fovtanaspect = fovtan / aspect;
-
-        writeFrustumFOV(worldFrustum, fovtan, fovtanaspect);
-        // The first person arms camera, which MGE historically called eSkyFOV.
-        writeFrustumFOV(wc->armCamera.cameraData.camera->viewFrustum, fovtan, fovtanaspect);
-
-        if (!eShadowFOV) {
-            GetShadowFovAddr();
-        }
-        if (eShadowFOV) {
-            writeFrustumFOV(*reinterpret_cast<NI::Frustum*>(eShadowFOV), fovtan, fovtanaspect);
+    // Shadow cameras can appear after the world and first-person arms cameras are already set.
+    const auto shadowManager = wc->shadowManager;
+    NI::Camera* const cameras[] = {
+        worldCamera,
+        wc->armCamera.cameraData.camera,
+        wc->shadowCamera.cameraData.camera,
+        shadowManager ? shadowManager->sgShadowCamera : nullptr,
+    };
+    for (auto camera : cameras) {
+        if (camera && std::fabs(camera->viewFrustum.left + fovtan) > 0.001f) {
+            writeFrustumFOV(camera->viewFrustum, fovtan, fovtanaspect);
         }
     }
 }

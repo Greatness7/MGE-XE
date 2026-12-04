@@ -11,7 +11,7 @@
 
 
 void DistantLand::cullGrass(const D3DXMATRIX* view, const D3DXMATRIX* proj) {
-    D3DXMATRIX ds_proj = *proj, ds_viewproj;
+    D3DXMATRIX ds_proj = *proj;
     float zn = 4.0f, zf = nearViewRange;
 
     // Don't draw beyond fully fogged distance; early out if frustum is empty
@@ -24,10 +24,9 @@ void DistantLand::cullGrass(const D3DXMATRIX* view, const D3DXMATRIX* proj) {
 
     // Create a clipping frustum for visibility determination
     editProjectionZ(&ds_proj, zn, zf);
-    ds_viewproj = (*view) * ds_proj;
 
     // Cull and sort
-    ViewFrustum range_frustum(&ds_viewproj);
+    ViewFrustum range_frustum(&ds_proj, view);
 
     visGrassShared.RemoveAll();
     ipcClient.getVisibleMeshesCoarse(visGrassSharedId, range_frustum, VIS_GRASS, VisibleSetSort::ByState);

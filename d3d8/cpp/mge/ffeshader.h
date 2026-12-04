@@ -32,10 +32,15 @@ struct RenderedState {
     D3DCOLORVALUE diffuseMaterial;
     BYTE blendEnable, srcBlend, destBlend;
     BYTE alphaTest, alphaFunc, alphaRef;
+
     BYTE useLighting, useFog, matSrcDiffuse, matSrcEmissive;
 
     D3DPRIMITIVETYPE primType;
     UINT baseIndex, minIndex, vertCount, startIndex, primCount;
+
+    bool alphaTestRejectsAll() const {
+        return alphaTest && (alphaFunc == D3DCMP_NEVER || (alphaFunc == D3DCMP_GREATER && alphaRef == 255));
+    }
 };
 
 struct FragmentState {

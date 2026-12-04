@@ -57,7 +57,8 @@ impl ShaderCatalog {
                     continue;
                 }
                 let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_owned();
-                let source = fs::read_to_string(&path).unwrap_or_default();
+                let bytes = fs::read(&path).unwrap_or_default();
+                let source = String::from_utf8_lossy(&bytes);
                 let (category, adjust) = parse_annotations(&source);
                 let category = category.unwrap_or_else(|| UNCATEGORIZED.to_owned());
                 let priority = category_priority(&category) + adjust;

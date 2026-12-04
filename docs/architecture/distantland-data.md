@@ -7,7 +7,7 @@ the formats involved. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §
 
 | File | Format | Producer | Consumers |
 | --- | --- | --- | --- |
-| `version` | 1 byte; must equal 16. Every other value is rejected | generator | d3d8.dll (`dlshare.cpp`), host (`loading.rs`), MGEXEgui |
+| `version` | 1 byte equal to `MGE_DL_VERSION` | generator | d3d8.dll (`dlshare.cpp`), host (`loading.rs`), MGEXEgui |
 | `generation_state.bin` | complete-or-absent state and required-artifact inventory | generator | Rust host (`open_output_snapshot`) |
 | `generation_report.toml` | advisory metrics, warnings, contract results, and bounded stage timings | generator | users and profiling tools only |
 | `terrain.bin` | `XELAND02`, see [`terrain-bin.md`](terrain-bin.md) | generator | d3d8.dll (geometry upload), host (quadtree metadata) |
@@ -35,7 +35,7 @@ runtime metadata crosses IPC as `DistantStatic` / `DistantSubset` in
 asset-specific interlock.
 
 The Rust host validates `generation_state.bin` and its inventory under a shared session pin. The
-client reads the `version` byte, refuses anything but 16, and opens `terrain.bin` plus the 128 fixed
+client checks the `version` byte against `MGE_DL_VERSION` and opens `terrain.bin` plus the 128 fixed
 shard names directly. The host uses the same terrain path for quadtree metadata. MGEXEgui
 checks the current version, state, all fixed shards, and the required files only; it is
 not a storage parser.
@@ -83,7 +83,7 @@ then key bytes within a shard. `usage.data` indexes this logical concatenation.
 
 Header fields through offset 108 keep the v4 meanings: record sizes, vertex/index
 strides, counts, table offsets/sizes, texture blob, geometry blob, `grass_vertex_stride`,
-and reserved bytes. v5 appends:
+and reserved bytes. v5 added the component fields and v6 added the palette fields.
 
 | Offset | Field | Meaning |
 | --- | --- | --- |
@@ -91,12 +91,17 @@ and reserved bytes. v5 appends:
 | 120 | `component_table_size: u64` | `component_count * component_record_size`. |
 | 128 | `component_record_size: u32` | Always 16. |
 | 132 | `component_count: u32` | Total component records across all subsets. |
+| 136 | `palette_table_offset: u64` | File-absolute start of the UV-bound palette table. |
+| 144 | `palette_table_size: u64` | `palette_count * palette_record_size`. |
+| 152 | `palette_record_size: u32` | Always 16. |
+| 156 | `palette_count: u32` | Total palette records across all subsets. |
 
 `SubsetRecord` still carries bounds, texture path offset, flags
 `hasAlpha`/`hasUVController`, vertex/face counts, geometry offsets, and the 56-byte
 `HorizonFootprint` at offset 80. v5 appends `first_component_index: u32` at offset 136
 and `component_count: u32` at offset 140. A component-less subset is valid and means all
-tiers draw the full subset.
+tiers draw the full subset. v6 adds `first_palette_index: u32` at offset 144 and
+`palette_count: u32` at offset 148. Each subset can carry up to 128 palette entries.
 
 `ComponentRecord` is 16 bytes:
 
@@ -151,13 +156,28 @@ u32   total used-static count            (client reads; host skips)
 u32   dynamic vis group count
        └─ 130-byte records: u8 source (Journal|Global|UniqueObject),
           char[64] id, u8 rangeCount, 8 × {i32 begin, i32 end}
-worldspace blocks, repeated:
-   u32 usedCount        (block 0 = the exterior, empty name;
-   char[64] cellName     name present only for later, interior blocks;
-   usedCount × UsageRecord                a 0 count after block 0 terminates)
-       └─ {u32 staticIndex, u16 visIndex, vec3 pos, vec3 rot, f32 scale}
-trailing metadata (GUI reads the last 4 bytes as the generated "near size" float)
+u32   exterior placement count
+      exterior placements
+interior blocks, repeated:
+   u32 usedCount         (nonzero)
+   char[64] cellName
+   usedCount placements
+u32   zero               (terminates the interior blocks)
+f32   min_static_size    (generated minimum, used by the GUI)
 ```
+
+Each placement is 36 bytes. The layout below uses byte offsets.
+
+| Offset | Field |
+| --- | --- |
+| 0 | `u32 staticIndex` |
+| 4 | `u16 visIndex` |
+| 6 | `u16` padding |
+| 8 | `vec3 pos` |
+| 20 | `vec3 rot` |
+| 32 | `f32 scale` |
+
+The GUI's full-file reader rejects bytes after `min_static_size`.
 
 - Both `char[64]` fields hold the engine's own single-byte name bytes, not UTF-8: on a
   localized install they are that install's codepage. They are NUL-padded when shorter and
@@ -188,12 +208,12 @@ the strict version-3 job in the generator-owned `[generation]` table of game-roo
 `mgeXE.toml` and surfaces invalid existing data instead of silently overwriting it.
 
 At `Direct3DCreate8` time, `d3d8.dll` attempts to launch `mgeHost64.exe` when MGE is enabled,
-proxy-only mode is disabled, distant land is enabled, and the executable exists. This attempt
-is not gated on whether automatic generation is configured; the host policy
-(`mgeHost64/src/startup_generation.rs`) checks the saved job against the install, inspects the
-current output status, and regenerates if needed. A per-install named mutex
-serializes regeneration, the host logs progress to `mgeHost64.log`, and a session fallback
-disables distant land in-memory if generation fails.
+proxy-only mode is disabled, distant land is enabled, and the executable exists. When
+`distant_land.automatic_rebuild` is true, the host checks the saved job against the install,
+inspects the current output, and regenerates if needed. A per-install named mutex serializes
+startup regeneration. With the default value of false, the host opens the existing output.
+The host logs progress to `mgeHost64.log`. Distant land stays disabled for the session if no
+valid output is available.
 After a successful GUI run, MGEXEgui re-reads the outputs and auto-enables the distant-land
 checkboxes. Its live-session probe is advisory and bounded; an active game session surfaces the
 shared "close Morrowind first" message instead of attempting generation, and the exclusive
@@ -203,7 +223,7 @@ writer lock inside `ensure_generated` remains the authority either way.
 
 - Per-plugin `-metadata.toml` files shipped next to `.esp`/`.esm` files configure
   generation (statics classification etc.). See
-  [`mod-metadata-guide.md`](../../mod-metadata-guide.md).
+  [`mod-metadata-guide.md`](../mod-metadata-guide.md).
 - Explicit override-source files (`.ovr`, `.txt`, or TOML using the mod-metadata schema)
   provide ordered global classification rules. New jobs enable
   `MGE3\MGE XE Default Statics Classifiers.toml` by default.
@@ -215,7 +235,7 @@ The complete state machine and overlap rules are in
 
 1. The client waits asynchronously for the host and its session-pinned output
    snapshot, then allocates the long-lived shared vectors.
-2. Upload start reads the one-byte version and fails closed unless it is 16.
+2. Upload start validates the one-byte version against `MGE_DL_VERSION`.
 3. `Landscape` uploads terrain and starts `InitLandscape`; the host
    parses the same file, builds the land quadtree, and loads the horizon
    occluder asset (degrading to an inactive field if it is missing or invalid).

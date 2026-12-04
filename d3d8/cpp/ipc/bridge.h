@@ -46,7 +46,7 @@ struct ViewFrustum {
     D3DXPLANE frustum[6];
     enum Containment { INSIDE, OUTSIDE, INTERSECTS };
 
-    ViewFrustum(const D3DXMATRIX* viewProj);
+    ViewFrustum(const D3DXMATRIX* projection, const D3DXMATRIX* view = nullptr);
 
     Containment ContainsSphere(const BoundingSphere& sphere) const;
     Containment ContainsBox(const BoundingBox& box) const;

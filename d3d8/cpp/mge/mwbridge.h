@@ -29,7 +29,6 @@ public:
 
     DWORD GetShadowToggleAddr();
     DWORD GetShadowRealAddr();
-    DWORD GetShadowFovAddr();
     DWORD GetCrosshair2();
     void SetCrosshairEnabled(bool enabled);
     void ToggleCrosshair();
@@ -57,7 +56,6 @@ public:
     void SetWthrString(int wthr, int offset, char str[]);
     bool CellHasWater();
     bool IsUnderwater(float eyeZ);
-    bool WaterReflects(float eyeZ);
     float simulationTime();
     float frameTime();
 
@@ -153,11 +151,6 @@ protected:
     // engine patching and DistantLand::init() off `!IsLoaded() && CanLoad()`,
     // which only ever fires while the two disagree.
     bool m_loaded;
-
-    // Cached shadow-camera frustum. Resolved lazily because the shadow manager
-    // does not exist until shadows are first enabled, and MGE writes FOV into it
-    // every time the player FOV changes.
-    DWORD eShadowFOV;
 };
 
 //-----------------------------------------------------------------------------

@@ -359,17 +359,17 @@ map_resolution = 2048
 The GUI puts both on the Distant Land tab under "Lighting and shadows": a "Dynamic solar
 shadows" checkbox and a resolution dropdown offering Medium (1024) and High (2048).
 
-Three runtime controls exist for the toggle, and none for the resolution:
+Two runtime controls exist for the toggle.
 
 - `MacroFunctions::ToggleShadows` flips `USE_SHADOWS` and prints a status message. Keybind
   function code 37.
 - `MGEAPIv1` exposes `RenderFeature::Shadows` to MWSE, reading and writing the same flag.
-- `getDistantLandRenderConfig()` hands out a pointer to `Configuration.DL`, so
-  `ShadowResolution` is writable in memory, but writing it does nothing useful.
 
 `initShadow` runs once from `init`, and `ehShadowRcpRes` is set once in `initShader`.
-Changing `map_resolution` at runtime leaves the textures, the depth surface, and the shader
-constant at their old values. It needs a renderer restart.
+MWSE's Lua API omits `ShadowResolution`. A native write through
+`getDistantLandRenderConfig()` changes the per-frame viewport and clip-space quantization
+while leaving the textures, depth surface, and shader constant at their old values.
+Apply resolution changes with a renderer restart.
 
 ## Core mods
 
@@ -446,8 +446,6 @@ Uncomment to use it. There is no config flag.
   `shadowFarRadius = 4000`, both in `rendershadow.cpp`.
 - Cascade count 2 lives in `DistantLand::kShadowCascades` and in `shadowCascades` in
   `XE Mod Shadow Data.fx`. Nothing checks that they agree, and the second is user-replaceable.
-- Resolution changes need a renderer restart. Writing `ShadowResolution` through the MWSE
-  config pointer does nothing until then.
 - `texShadow` holds the horizontal blur intermediate, not the final map. Receivers want
   `texSoftShadow`.
 - `hasAlpha` is shared across every effect in the pool. Any pass that reads it must set it,

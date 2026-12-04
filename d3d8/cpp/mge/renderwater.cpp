@@ -201,7 +201,7 @@ void DistantLand::renderReflectedSky() {
 
 void DistantLand::renderReflectedStatics(const D3DXMATRIX* view, const D3DXMATRIX* proj) {
     // Select appropriate static clipping distance
-    D3DXMATRIX ds_proj = *proj, ds_viewproj;
+    D3DXMATRIX ds_proj = *proj;
     const float nearStaticEnd = Configuration.DL.NearStaticEnd * kCellSize;
     const float farStaticEnd = Configuration.DL.FarStaticEnd * kCellSize;
     float zn = 4.0f, zf = nearStaticEnd;
@@ -214,10 +214,9 @@ void DistantLand::renderReflectedStatics(const D3DXMATRIX* view, const D3DXMATRI
 
     // Create a clipping frustum for visibility determination
     editProjectionZ(&ds_proj, zn, zf);
-    ds_viewproj = (*view) * ds_proj;
 
     // Cull sort and draw
-    ViewFrustum range_frustum(&ds_viewproj);
+    ViewFrustum range_frustum(&ds_proj, view);
     // Keep the real camera eye here: the gate combines main and reflected queries, and a mirrored
     // eye would corrupt its movement and resume-probe signals.
     // zf clips view-space z, but the host tests the sphere radially. Scale by the frustum corner

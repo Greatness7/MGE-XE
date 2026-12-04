@@ -229,13 +229,13 @@ pub fn duplicate_to_process(source: HANDLE, target_process: HANDLE) -> Result<HA
 
 /// Errors are ignored during best-effort remote cleanup.
 pub fn close_remote_handle(target_process: HANDLE, remote: u32) {
-    let mut dummy = null_mut();
     unsafe {
+        // A null target process closes the source without creating a replacement.
         DuplicateHandle(
             target_process,
             remote as usize as HANDLE,
-            target_process,
-            &raw mut dummy,
+            null_mut(),
+            null_mut(),
             0,
             FALSE,
             DUPLICATE_CLOSE_SOURCE,

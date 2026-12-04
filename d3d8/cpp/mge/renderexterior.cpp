@@ -158,10 +158,10 @@ void DistantLand::renderSky() {
 }
 
 void DistantLand::renderDistantLand(ID3DXEffect* e, const D3DXMATRIX* view, const D3DXMATRIX* proj) {
-    D3DXMATRIX world, viewproj = (*view) * (*proj);
+    D3DXMATRIX world;
 
     // Cull and draw
-    ViewFrustum frustum(&viewproj);
+    ViewFrustum frustum(proj, view);
 
     D3DXMatrixIdentity(&world);
     effect->SetMatrix(ehWorld, &world);
@@ -212,7 +212,7 @@ void DistantLand::cullDistantStatics(const D3DXMATRIX* view, const D3DXMATRIX* p
         g_horizonDirty = false;
     }
 
-    D3DXMATRIX ds_proj = *proj, ds_viewproj;
+    D3DXMATRIX ds_proj = *proj;
     D3DXVECTOR4 viewsphere(eyePos.x, eyePos.y, eyePos.z, 0);
     const float nearStaticHandoff = nearViewRange - 768.0f;
     // Length of the frustum corner ray per unit of view-space depth. The near and far
@@ -233,8 +233,7 @@ void DistantLand::cullDistantStatics(const D3DXMATRIX* view, const D3DXMATRIX* p
     zf = std::min(nearStaticEnd, cullDist);
     if (zn < zf) {
         editProjectionZ(&ds_proj, zn, zf);
-        ds_viewproj = (*view) * ds_proj;
-        ViewFrustum range_frustum(&ds_viewproj);
+        ViewFrustum range_frustum(&ds_proj, view);
         // Multiplied, so the host's radial view-sphere never clips inside the frustum.
         viewsphere.w = zf * cornerRay;
         ipcClient.getVisibleMeshes(visDistantSharedId, range_frustum, viewsphere, VIS_NEAR, nearStaticEnd, farStaticEnd);
@@ -243,8 +242,7 @@ void DistantLand::cullDistantStatics(const D3DXMATRIX* view, const D3DXMATRIX* p
     zf = std::min(farStaticEnd, cullDist);
     if (zn < zf) {
         editProjectionZ(&ds_proj, zn, zf);
-        ds_viewproj = (*view) * ds_proj;
-        ViewFrustum range_frustum(&ds_viewproj);
+        ViewFrustum range_frustum(&ds_proj, view);
         viewsphere.w = zf * cornerRay;
         ipcClient.getVisibleMeshes(visDistantSharedId, range_frustum, viewsphere, VIS_FAR, nearStaticEnd, farStaticEnd);
     }
@@ -252,8 +250,7 @@ void DistantLand::cullDistantStatics(const D3DXMATRIX* view, const D3DXMATRIX* p
     zf = std::min(veryFarStaticEnd, cullDist);
     if (zn < zf) {
         editProjectionZ(&ds_proj, zn, zf);
-        ds_viewproj = (*view) * ds_proj;
-        ViewFrustum range_frustum(&ds_viewproj);
+        ViewFrustum range_frustum(&ds_proj, view);
         viewsphere.w = zf * cornerRay;
         ipcClient.getVisibleMeshes(visDistantSharedId, range_frustum, viewsphere, VIS_VERY_FAR, nearStaticEnd, farStaticEnd);
     }

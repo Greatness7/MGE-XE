@@ -1275,8 +1275,9 @@ bool DistantLand::inspectIndexedPrimitive(int sceneCount, const RenderedState* r
             );
         }
 
-        // Unify alpha test operator/reference to be equivalent to GREATEREQUAL
-        if (rs->alphaFunc == D3DCMP_GREATER) {
+        // Match GREATER with GREATEREQUAL at the next reference value, when one exists.
+        if (rs->alphaFunc == D3DCMP_GREATER && rs->alphaRef < 255) {
+            recorded.alphaFunc = D3DCMP_GREATEREQUAL;
             recorded.alphaRef++;
         }
     }

@@ -36,40 +36,54 @@ bool IPC::initImports() {
     return success;
 }
 
-ViewFrustum::ViewFrustum(const D3DXMATRIX* viewProj) {
-    frustum[0].a = viewProj->_13;
-    frustum[0].b = viewProj->_23;
-    frustum[0].c = viewProj->_33;
-    frustum[0].d = viewProj->_43;
+ViewFrustum::ViewFrustum(const D3DXMATRIX* projection, const D3DXMATRIX* view) {
+    frustum[0].a = projection->_13;
+    frustum[0].b = projection->_23;
+    frustum[0].c = projection->_33;
+    frustum[0].d = projection->_43;
 
-    frustum[1].a = viewProj->_14 - viewProj->_13;
-    frustum[1].b = viewProj->_24 - viewProj->_23;
-    frustum[1].c = viewProj->_34 - viewProj->_33;
-    frustum[1].d = viewProj->_44 - viewProj->_43;
+    frustum[1].a = projection->_14 - projection->_13;
+    frustum[1].b = projection->_24 - projection->_23;
+    frustum[1].c = projection->_34 - projection->_33;
+    frustum[1].d = projection->_44 - projection->_43;
 
-    frustum[2].a = viewProj->_14 + viewProj->_11;
-    frustum[2].b = viewProj->_24 + viewProj->_21;
-    frustum[2].c = viewProj->_34 + viewProj->_31;
-    frustum[2].d = viewProj->_44 + viewProj->_41;
+    frustum[2].a = projection->_14 + projection->_11;
+    frustum[2].b = projection->_24 + projection->_21;
+    frustum[2].c = projection->_34 + projection->_31;
+    frustum[2].d = projection->_44 + projection->_41;
 
-    frustum[3].a = viewProj->_14 - viewProj->_11;
-    frustum[3].b = viewProj->_24 - viewProj->_21;
-    frustum[3].c = viewProj->_34 - viewProj->_31;
-    frustum[3].d = viewProj->_44 - viewProj->_41;
+    frustum[3].a = projection->_14 - projection->_11;
+    frustum[3].b = projection->_24 - projection->_21;
+    frustum[3].c = projection->_34 - projection->_31;
+    frustum[3].d = projection->_44 - projection->_41;
 
-    frustum[4].a = viewProj->_14 - viewProj->_12;
-    frustum[4].b = viewProj->_24 - viewProj->_22;
-    frustum[4].c = viewProj->_34 - viewProj->_32;
-    frustum[4].d = viewProj->_44 - viewProj->_42;
+    frustum[4].a = projection->_14 - projection->_12;
+    frustum[4].b = projection->_24 - projection->_22;
+    frustum[4].c = projection->_34 - projection->_32;
+    frustum[4].d = projection->_44 - projection->_42;
 
-    frustum[5].a = viewProj->_14 + viewProj->_12;
-    frustum[5].b = viewProj->_24 + viewProj->_22;
-    frustum[5].c = viewProj->_34 + viewProj->_32;
-    frustum[5].d = viewProj->_44 + viewProj->_42;
+    frustum[5].a = projection->_14 + projection->_12;
+    frustum[5].b = projection->_24 + projection->_22;
+    frustum[5].c = projection->_34 + projection->_32;
+    frustum[5].d = projection->_44 + projection->_42;
 
-    for (size_t f = 0; f < 6; ++f) {
-        D3DXPLANE temp(frustum[f]);
-        D3DXPlaneNormalize(&frustum[f], &temp);
+    // Extract the planes before introducing the view translation. Subtracting the
+    // far-plane columns after view * projection loses precision far from the origin.
+    if (view) {
+        // The plane coefficients transform by the transpose of world-to-view.
+        D3DXMATRIX transposedView;
+        D3DXMatrixTranspose(&transposedView, view);
+        for (auto& plane : frustum) {
+            const D3DXVECTOR4 viewPlane(plane.a, plane.b, plane.c, plane.d);
+            D3DXVECTOR4 worldPlane;
+            D3DXVec4Transform(&worldPlane, &viewPlane, &transposedView);
+            plane = D3DXPLANE(worldPlane.x, worldPlane.y, worldPlane.z, worldPlane.w);
+        }
+    }
+
+    for (auto& plane : frustum) {
+        const D3DXPLANE unnormalized = plane;
+        D3DXPlaneNormalize(&plane, &unnormalized);
     }
 }
 
