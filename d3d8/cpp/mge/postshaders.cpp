@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <thread>
 #include <atomic>
 
@@ -28,8 +29,6 @@ static_assert(
     effectVariableCount <= sizeof(((MGEShader*)nullptr)->ehVars) / sizeof(D3DXHANDLE),
     "Post-shader variable handles exhausted");
 const char* compatibleShader = "MGE XE 0";
-std::thread PostShaders::shaderLoadThread;
-std::atomic<bool> PostShaders::isLoading{ false };
 
 const DWORD fvfPost = D3DFVF_XYZRHW | D3DFVF_TEX2;  // XYZRHW -> skips vertex shader
 const DWORD fvfBlend = D3DFVF_XYZW | D3DFVF_TEX2;
@@ -56,9 +55,7 @@ bool PostShaders::init(IDirect3DDevice9* realDevice) {
 
     if (shaders.empty()) {
         // Read shader config on first load
-        if (!initShaderChainThreaded()) {
-            return false;
-        }
+        startChainCompile();
     }
     else {
         // Reload existing shader list after renderer restart
@@ -72,157 +69,287 @@ bool PostShaders::init(IDirect3DDevice9* realDevice) {
 static const D3DXMACRO macroExpFog = { "USE_EXPFOG", "" };
 static const D3DXMACRO macroTerminator = { 0, 0 };
 
-bool PostShaders::initShaderChainThreaded() {
-    if (isLoading.load()) {
-        return true; // Already loading
+// The initial chain load. Its worker only produces bytecode, which it appends to compiledChain
+// and owns until the render thread joins it. The render thread makes every effect, texture,
+// flag and patch.
+struct CompiledShader {
+    std::string name;
+    DWORD timestamp;
+    ID3DXBuffer* bytecode;
+};
+
+// The render thread joins this thread in finishChainLoad() or release(). Morrowind calls
+// ExitProcess() when the user declines to continue past an error, which skips release() but still
+// runs this DLL's static destructors. A joinable std::thread would call std::terminate there, so
+// the holder detaches it instead.
+struct ChainCompileThread {
+    std::thread thread;
+
+    ~ChainCompileThread() {
+        if (thread.joinable()) {
+            thread.detach();
+        }
+    }
+};
+
+static ChainCompileThread chainCompileThread;
+static std::vector<CompiledShader> compiledChain;
+static std::atomic<bool> chainCompiled{ false };
+static std::atomic<bool> cancelChainCompile{ false };
+
+static void shaderPath(char (&path)[MAX_PATH], const char* name) {
+    std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", name);
+}
+
+static void logShaderErrors(const char* path, ID3DXBuffer* errors) {
+    LOG::logline("!! Post shader %s failed to load/compile", path);
+    if (errors) {
+        LOG::write("!! Shader compile errors:\n");
+        LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
+        LOG::write("\n");
+    }
+    LOG::flush();
+}
+
+// Effects precompiled with fxc /T fx_2_0 start with this tag. Mods ship them under the .fx name
+// when compiling the source at startup is too slow, and D3DX accepts them in place of source.
+static const DWORD precompiledEffectTag = 0xFEFF0901;
+
+static ID3DXBuffer* compileEffectSource(const char* path, const D3DXMACRO* defines) {
+    ID3DXEffectCompiler* compiler = nullptr;
+    ID3DXBuffer* bytecode = nullptr;
+    ID3DXBuffer* errors = nullptr;
+
+    HRESULT hr = D3DXCreateEffectCompilerFromFile(path, defines, nullptr, 0, &compiler, &errors);
+    if (SUCCEEDED(hr)) {
+        if (errors) {
+            errors->Release();
+            errors = nullptr;
+        }
+        hr = compiler->CompileEffect(0, &bytecode, &errors);
+        compiler->Release();
     }
 
-    isLoading.store(true);
+    if (FAILED(hr)) {
+        logShaderErrors(path, errors);
+        if (bytecode) {
+            bytecode->Release();
+            bytecode = nullptr;
+        }
+    }
+    if (errors) {
+        errors->Release();
+    }
+    return bytecode;
+}
 
-    // Start loading shaders in background thread
-    shaderLoadThread = std::thread([]() {
+// Returns the effect's bytecode, which is either the precompiled file itself or its compiled
+// source. It needs no device, so the initial chain load runs it off the render thread. Returns
+// null after logging any errors. Precompiled effects ignore the defines.
+static ID3DXBuffer* loadEffectBytecode(const char* path, const D3DXMACRO* defines) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const std::streamsize size = file.tellg();
+    file.seekg(0);
+
+    DWORD tag = 0;
+    if (!file.read(reinterpret_cast<char*>(&tag), sizeof(tag)) || tag != precompiledEffectTag) {
+        // A compile can take seconds, and this handle would block an editor that saves by
+        // replacing the file
+        file.close();
+        return compileEffectSource(path, defines);
+    }
+
+    ID3DXBuffer* bytecode = nullptr;
+    if (size <= MAXDWORD && SUCCEEDED(D3DXCreateBuffer(DWORD(size), &bytecode))) {
+        file.seekg(0);
+        if (file.read(static_cast<char*>(bytecode->GetBufferPointer()), size)) {
+            return bytecode;
+        }
+        bytecode->Release();
+    }
+
+    LOG::logline("!! Post shader %s failed to load", path);
+    LOG::flush();
+    return nullptr;
+}
+
+// Creates the device effect for the bytecode and releases the bytecode. A null bytecode, from a
+// failed load, gives a null effect.
+ID3DXEffect* PostShaders::createEffect(const char* path, ID3DXBuffer* bytecode) {
+    if (!bytecode) {
+        return nullptr;
+    }
+
+    ID3DXEffect* effect = nullptr;
+    ID3DXBuffer* errors = nullptr;
+    HRESULT hr = D3DXCreateEffect(device, bytecode->GetBufferPointer(), bytecode->GetBufferSize(),
+        nullptr, nullptr, D3DXFX_LARGEADDRESSAWARE, nullptr, &effect, &errors);
+    bytecode->Release();
+
+    if (FAILED(hr)) {
+        logShaderErrors(path, errors);
+        effect = nullptr;
+    }
+    if (errors) {
+        errors->Release();
+    }
+    return effect;
+}
+
+// Wraps a new effect as a chain entry, or releases it if it was not written for MGE XE.
+std::unique_ptr<MGEShader> PostShaders::createShader(ID3DXEffect* effect, const char* name, DWORD timestamp, const char* path) {
+    if (!checkShaderVersion(effect)) {
+        effect->Release();
+        LOG::logline("## Post shader %s is not version compatible, not loaded", path);
+        return nullptr;
+    }
+
+    auto shader = std::make_unique<MGEShader>();
+    shader->effect = effect;
+    shader->name = name;
+    shader->timestamp = timestamp;
+    shader->enabled = true;
+
+    initShader(&*shader);
+    loadShaderDependencies(&*shader);
+
+    LOG::logline("-- Post shader %s loaded", path);
+    return shader;
+}
+
+void PostShaders::startChainCompile() {
+    if (chainCompileThread.thread.joinable()) {
+        return; // Already compiling
+    }
+
+    // Set shader defines
+    features.clear();
+    if (Configuration.MGEFlags & EXP_FOG) {
+        features.push_back(macroExpFog);
+    }
+    features.push_back(macroTerminator);
+
+    std::vector<std::string> names;
+    for (const char* p = Configuration.ShaderChain; *p; p += strlen(p) + 1) {
+        names.emplace_back(p);
+    }
+
+    chainCompiled = false;
+    cancelChainCompile = false;
+
+    // Compile in the background so the shader compiler does not hold up startup
+    chainCompileThread.thread = std::thread([names = std::move(names), defines = features]() {
         char path[MAX_PATH];
 
-        // Set shader defines
-        features.clear();
-        if (Configuration.MGEFlags & EXP_FOG) {
-            features.push_back(macroExpFog);
-        }
-        features.push_back(macroTerminator);
+        for (const auto& name : names) {
+            if (cancelChainCompile) {
+                break;
+            }
 
-        for (const char* p = Configuration.ShaderChain; *p; p += strlen(p) + 1) {
             WIN32_FILE_ATTRIBUTE_DATA fileAttrs;
-            ID3DXEffect* newEffect;
-            ID3DXBuffer* errors;
-
-            std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", p);
+            shaderPath(path, name.c_str());
             if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fileAttrs)) {
                 LOG::logline("!! Post shader %s missing", path);
                 continue;
             }
 
-            HRESULT hr = D3DXCreateEffectFromFile(device, path, &*features.begin(), 0,
-                D3DXFX_LARGEADDRESSAWARE, 0, &newEffect, &errors);
-
-            if (hr == D3D_OK) {
-                if (checkShaderVersion(newEffect)) {
-                    auto shader = std::make_unique<MGEShader>();
-                    shader->effect = newEffect;
-                    shader->name = p;
-                    shader->timestamp = fileAttrs.ftLastWriteTime.dwLowDateTime;
-                    shader->enabled = true;
-
-                    initShader(&*shader);
-                    loadShaderDependencies(&*shader);
-
-                    shaders.push_back(std::move(shader));
-                    LOG::logline("-- Post shader %s loaded", path);
-                }
-                else {
-                    newEffect->Release();
-                    LOG::logline("## Post shader %s is not version compatible, not loaded", path);
-                }
-            }
-            else {
-                LOG::logline("!! Post shader %s failed to load/compile", path);
-                if (errors) {
-                    LOG::write("!! Shader compile errors:\n");
-                    LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-                    LOG::write("\n");
-                    errors->Release();
-                }
-                LOG::flush();
+            ID3DXBuffer* bytecode = loadEffectBytecode(path, defines.data());
+            if (bytecode) {
+                compiledChain.push_back({ name, fileAttrs.ftLastWriteTime.dwLowDateTime, bytecode });
             }
         }
 
-        orderShaders();
+        chainCompiled = true;
+    });
+}
 
-        LOG::logline("-- Shader chain indicates HDR %s", (Configuration.MGEFlags & USE_HDR) ? "On" : "Off");
+// Installs the configured chain once its compile has finished. Without wait, it returns false
+// while the compile is still running, so per-frame callers can skip post-processing. Callers
+// that read or edit the shader list wait instead, so they never see a partial chain.
+bool PostShaders::finishChainLoad(bool wait) {
+    if (!chainCompileThread.thread.joinable()) {
+        return true;
+    }
+    if (!wait && !chainCompiled) {
+        return false;
+    }
 
-        if (Configuration.MGEFlags & NO_MW_SUNGLARE) {
-            MWPatches::disableSunglare();
-            LOG::logline("-- Shader chain replaces standard Morrowind sun glare");
+    chainCompileThread.thread.join();
+
+    char path[MAX_PATH];
+    for (auto& compiled : compiledChain) {
+        shaderPath(path, compiled.name.c_str());
+        if (ID3DXEffect* effect = createEffect(path, compiled.bytecode)) {
+            if (auto shader = createShader(effect, compiled.name.c_str(), compiled.timestamp, path)) {
+                shaders.push_back(std::move(shader));
+            }
         }
+    }
+    compiledChain.clear();
 
-        isLoading.store(false);
-        LOG::logline("-- Post-shader loading completed");
-        });
+    orderShaders();
 
-    shaderLoadThread.detach(); // Let it run in background
+    LOG::logline("-- Shader chain indicates HDR %s", (Configuration.MGEFlags & USE_HDR) ? "On" : "Off");
+
+    if (Configuration.MGEFlags & NO_MW_SUNGLARE) {
+        MWPatches::disableSunglare();
+        LOG::logline("-- Shader chain replaces standard Morrowind sun glare");
+    }
+
+    LOG::logline("-- Post-shader loading completed");
     return true;
 }
 
 bool PostShaders::loadNewShader(const char* name) {
+    finishChainLoad(true);
+
     char path[MAX_PATH];
     WIN32_FILE_ATTRIBUTE_DATA fileAttrs;
-    ID3DXEffect* newEffect;
-    ID3DXBuffer* errors;
 
-    std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", name);
+    shaderPath(path, name);
     if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fileAttrs)) {
         LOG::logline("!! Post shader %s missing", path);
         return false;
     }
 
-    HRESULT hr = D3DXCreateEffectFromFile(device, path, &*features.begin(), 0, D3DXFX_LARGEADDRESSAWARE, 0, &newEffect, &errors);
-
-    if (hr == D3D_OK) {
-        if (checkShaderVersion(newEffect)) {
-            auto shader = std::make_unique<MGEShader>();
-            shader->effect = newEffect;
-            shader->name = name;
-            shader->timestamp = fileAttrs.ftLastWriteTime.dwLowDateTime;
-            shader->enabled = true;
-
-            initShader(&*shader);
-            loadShaderDependencies(&*shader);
-
-            // Insert shader at sorted position
-            auto p = shader->priority;
-            auto it = std::find_if(shaders.begin(), shaders.end(),
-                                   [=](const auto& s) {
-                                       return p < s->priority;
-                                   });
-            shaders.insert(it, std::move(shader));
-
-            LOG::logline("-- Post shader %s loaded", path);
-            return true;
-        } else {
-            newEffect->Release();
-            LOG::logline("## Post shader %s is not version compatible, not loaded", path);
-        }
-    } else {
-        LOG::logline("!! Post shader %s failed to load/compile", path);
-        if (errors) {
-            LOG::write("!! Shader compile errors:\n");
-            LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-            LOG::write("\n");
-            errors->Release();
-        }
-        LOG::flush();
+    ID3DXEffect* effect = createEffect(path, loadEffectBytecode(path, features.data()));
+    if (!effect) {
+        return false;
     }
 
-    return false;
+    auto shader = createShader(effect, name, fileAttrs.ftLastWriteTime.dwLowDateTime, path);
+    if (!shader) {
+        return false;
+    }
+
+    // Insert shader at sorted position
+    auto p = shader->priority;
+    auto it = std::find_if(shaders.begin(), shaders.end(),
+                           [=](const auto& s) {
+                               return p < s->priority;
+                           });
+    shaders.insert(it, std::move(shader));
+    return true;
 }
 
 bool PostShaders::updateShaderChain() {
+    finishChainLoad(true);
+
     char path[MAX_PATH];
     bool updated = false;
 
     for (auto& s : shaders) {
         WIN32_FILE_ATTRIBUTE_DATA fileAttrs;
-        ID3DXEffect* newEffect;
-        ID3DXBuffer* errors;
 
-        std::snprintf(path, sizeof(path), "Data Files\\shaders\\XEshaders\\%s.fx", s->name.c_str());
+        shaderPath(path, s->name.c_str());
         if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fileAttrs)) {
             continue;
         }
 
         if (s->effect == nullptr || s->timestamp != fileAttrs.ftLastWriteTime.dwLowDateTime) {
-            HRESULT hr = D3DXCreateEffectFromFile(device, path, &*features.begin(), 0, D3DXFX_LARGEADDRESSAWARE, 0, &newEffect, &errors);
+            ID3DXEffect* newEffect = createEffect(path, loadEffectBytecode(path, features.data()));
 
-            if (hr == D3D_OK) {
+            if (newEffect) {
                 if (s->effect) {
                     s->effect->Release();
                 }
@@ -233,15 +360,6 @@ bool PostShaders::updateShaderChain() {
                 loadShaderDependencies(&*s);
                 LOG::logline("-- Post shader %s reloaded", path);
                 updated = true;
-            } else {
-                LOG::logline("!! Post shader %s failed to load/compile", path);
-                if (errors) {
-                    LOG::write("!! Shader compile errors:\n");
-                    LOG::write(reinterpret_cast<const char*>(errors->GetBufferPointer()));
-                    LOG::write("\n");
-                    errors->Release();
-                }
-                LOG::flush();
             }
         }
     }
@@ -485,6 +603,16 @@ bool PostShaders::initBuffers() {
 void PostShaders::release() {
     auto safeRelease = [](auto*& p) { if (p) { p->Release(); p = nullptr; } };
 
+    // Drop an initial chain that was never installed. The next init() compiles it again.
+    if (chainCompileThread.thread.joinable()) {
+        cancelChainCompile = true;
+        chainCompileThread.thread.join();
+        for (auto& compiled : compiledChain) {
+            compiled.bytecode->Release();
+        }
+        compiledChain.clear();
+    }
+
     // Release effects, but keep shader vector to preserve API handles, runtime loaded shaders, etc.
     for (auto& s : shaders) {
         safeRelease(s->effect);
@@ -589,7 +717,7 @@ void PostShaders::evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, 
 }
 
 bool PostShaders::chainWantsPointLights() {
-    if (isLoading.load()) {
+    if (!finishChainLoad(false)) {
         return false;
     }
 
@@ -605,7 +733,7 @@ bool PostShaders::chainWantsPointLights() {
 // shaderTime - Applies all post processing shaders for the current frame
 void PostShaders::shaderTime(MGEShaderUpdateFunc updateVarsFunc, int environmentFlags, float frameTime) {
 
-    if (isLoading.load()) {
+    if (!finishChainLoad(false)) {
         return; // Skip rendering this frame if still loading
     }
 
@@ -718,6 +846,8 @@ void PostShaders::applyBlend() {
 
 // Scripting interface for shaders
 MGEShader* PostShaders::findShader(const char* shaderName) {
+    finishChainLoad(true);
+
     for (auto& s : shaders) {
         if (s->name == shaderName) {
             return &*s;
@@ -727,6 +857,7 @@ MGEShader* PostShaders::findShader(const char* shaderName) {
 }
 
 const std::vector<std::unique_ptr<MGEShader>>& PostShaders::listShaders() {
+    finishChainLoad(true);
     return shaders;
 }
 

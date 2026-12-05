@@ -304,7 +304,10 @@ Three shader systems coexist:
   `Data Files/shaders/XEshaders/`): double-buffered fullscreen passes ordered by priority,
   with standard variables (`EV_*`: depth frame, eye/sun vectors, fog, time, HDR, and an
   optional frame-local list of up to 32 world-space point lights) bound per frame, async
-  initial load, and live reload support via the API.
+  initial load, and live reload support via the API. A shader file may hold source or an effect
+  precompiled with `fxc /T fx_2_0`. The initial-load worker only produces bytecode. The render
+  thread creates the effects and installs the chain, and shader-list API calls wait for that
+  install rather than see a partial chain.
 
 ### 4.8 MWSE integration and the public API
 
