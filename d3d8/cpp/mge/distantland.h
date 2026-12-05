@@ -375,7 +375,8 @@ public:
     static void finalizePostLights();
     static bool inspectIndexedPrimitive(int sceneCount, const RenderedState* rs, const FragmentState* frs, LightState* lightrs);
 
-    static void renderSky();
+    // reflected draws the sky into the water reflection, mirrored in height and with opposite culling
+    static void renderSky(bool reflected);
     static void renderStage0();
     static void renderStage1();
     static void renderStage2();
@@ -397,7 +398,6 @@ public:
 
     static bool needsWaterReflection();
     static void renderWaterReflection(const D3DXMATRIX* view, const D3DXMATRIX* proj);
-    static void renderReflectedSky();
     static void renderReflectedStatics(const D3DXMATRIX* view, const D3DXMATRIX* proj);
     static void clearReflection();
     static void simulateDynamicWaves();

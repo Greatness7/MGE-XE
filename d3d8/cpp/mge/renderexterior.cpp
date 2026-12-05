@@ -83,7 +83,12 @@ namespace {
 
 
 
-void DistantLand::renderSky() {
+void DistantLand::renderSky(bool reflected) {
+    // Sky objects are not correctly positioned at infinity, so a reflection requires correction
+    const float adjustZ = -2.0f * eyePos.z;
+    D3DXMATRIX skyScale, worldTransform;
+    D3DXMatrixScaling(&skyScale, 1e6, 1e6, 1e6);
+
     // Recorded renders
     const auto& recordSky_const = recordSky;
     const int standardCloudVerts = 65, standardCloudTris = 112;
@@ -91,10 +96,24 @@ void DistantLand::renderSky() {
 
     // Render sky without clouds first
     effect->BeginPass(PASS_RENDERSKY);
+    if (reflected) {
+        device->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+    }
+
     for (const auto& i : recordSky_const) {
         // Skip clouds
         if (i.texture && i.vertCount == standardCloudVerts && i.primCount == standardCloudTris) {
             continue;
+        }
+
+        // Adjust a reflected world transform, as skydome objects are positioned relative to the viewer
+        worldTransform = i.worldTransform;
+        if (reflected) {
+            worldTransform._43 += adjustZ;
+            if (i.texture == nullptr) {
+                // Inflate sky mesh towards infinity, makes skypos in shader calculate correctly
+                D3DXMatrixMultiply(&worldTransform, &skyScale, &worldTransform);
+            }
         }
 
         // Set variables in main effect; variables are shared via effect pool
@@ -122,7 +141,7 @@ void DistantLand::renderSky() {
             device->SetRenderState(D3DRS_ALPHATESTENABLE, 0);
         }
 
-        effect->SetMatrix(ehWorld, &i.worldTransform);
+        effect->SetMatrix(ehWorld, &worldTransform);
         effect->CommitChanges();
 
         device->SetStreamSource(0, i.vb, i.vbOffset, i.vbStride);
@@ -134,10 +153,19 @@ void DistantLand::renderSky() {
 
     // Render clouds with a separate shader
     effect->BeginPass(PASS_RENDERCLOUDS);
+    if (reflected) {
+        device->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+    }
+
     for (const auto& i : recordSky_const) {
         // Clouds only
         if (!(i.texture && i.vertCount == standardCloudVerts && i.primCount == standardCloudTris)) {
             continue;
+        }
+
+        worldTransform = i.worldTransform;
+        if (reflected) {
+            worldTransform._43 += adjustZ;
         }
 
         effect->SetTexture(ehTex0, i.texture);
@@ -146,7 +174,7 @@ void DistantLand::renderSky() {
         device->SetRenderState(D3DRS_SRCBLEND, i.srcBlend);
         device->SetRenderState(D3DRS_DESTBLEND, i.destBlend);
         device->SetRenderState(D3DRS_ALPHATESTENABLE, 1);
-        effect->SetMatrix(ehWorld, &i.worldTransform);
+        effect->SetMatrix(ehWorld, &worldTransform);
         effect->CommitChanges();
 
         device->SetStreamSource(0, i.vb, i.vbOffset, i.vbStride);

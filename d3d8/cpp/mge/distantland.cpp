@@ -357,7 +357,7 @@ void DistantLand::renderStage0() {
 
             // Sky scattering and sky objects (should be drawn late as possible)
             if ((Configuration.MGEFlags & USE_ATM_SCATTER) && mwBridge->IntLikeExterior(true)) {
-                renderSky();
+                renderSky(false);
             }
 
             // Update reflection
