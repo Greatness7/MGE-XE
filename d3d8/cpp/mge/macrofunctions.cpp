@@ -7,7 +7,7 @@
 #include "statusoverlay.h"
 #include "distantland.h"
 #include "postshaders.h"
-#include "support/pngsave.h"
+#include "screenshot.h"
 
 #include <cctype>
 #include <cstdio>
@@ -39,8 +39,7 @@ void MacroFunctions::TakeScreenshot() {
 }
 
 static void saveScreenshot(IDirect3DSurface9* surface) {
-    const char* strImageExtensions[] = { ".bmp", ".jpg", ".dds", ".png", ".tga" };
-    const D3DXIMAGE_FILEFORMAT formats[] = { D3DXIFF_BMP, D3DXIFF_JPG, D3DXIFF_DDS, D3DXIFF_PNG, D3DXIFF_TGA };
+    const ScreenshotFormat& format = screenshotFormats[Configuration.SSFormat];
 
     char filename[MAX_PATH], path[MAX_PATH];
     const char* dir = "./screenshots";
@@ -113,7 +112,7 @@ static void saveScreenshot(IDirect3DSurface9* surface) {
     break;
     }
 
-    str_sz = std::snprintf(path, sizeof(path), "%s\\%s%s", dir, filename, strImageExtensions[Configuration.SSFormat]);
+    str_sz = std::snprintf(path, sizeof(path), "%s\\%s%s", dir, filename, format.extension);
     if (str_sz >= sizeof(path)) {
         StatusOverlay::setStatus("Screenshot failed - Path too long");
         return;
@@ -125,29 +124,12 @@ static void saveScreenshot(IDirect3DSurface9* surface) {
         return;
     }
 
-    if (Configuration.SSFormat == D3DXIFF_PNG) {
-        // D3DX PNG support does full compression which takes >1 sec to save an image
-        // Use a non-compressing PNG encoder for reasonable screenshot times
-        bool success = false;
-        D3DSURFACE_DESC desc;
-        D3DLOCKED_RECT rect;
-        surface->GetDesc(&desc);
-
-        if (surface->LockRect(&rect, NULL, D3DLOCK_READONLY) == D3D_OK) {
-            success = pngSaveBGRA(path, rect.pBits, desc.Width, desc.Height, rect.Pitch);
-            surface->UnlockRect();
-        }
-
-        StatusOverlay::setStatus(success ? filename : "Screenshot failed");
-    }
-    else {
-        HRESULT hr = D3DXSaveSurfaceToFile(path, formats[Configuration.SSFormat], surface, NULL, NULL);
-        if (SUCCEEDED(hr)) {
-            StatusOverlay::setStatus(filename);
-        } else {
-            std::snprintf(filename, sizeof(filename), "Screenshot failed - D3DX Error %lx", hr);
-            StatusOverlay::setStatus(filename);
-        }
+    HRESULT hr = saveScreenshotSurface(surface, path, format.fileFormat);
+    if (SUCCEEDED(hr)) {
+        StatusOverlay::setStatus(filename);
+    } else {
+        std::snprintf(filename, sizeof(filename), "Screenshot failed - error %lx", hr);
+        StatusOverlay::setStatus(filename);
     }
 }
 

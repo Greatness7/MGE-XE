@@ -6,10 +6,10 @@
 #include "mmefunctiondefs.h"
 #include "mgeversion.h"
 #include "postshaders.h"
+#include "screenshot.h"
 #include "userhud.h"
 #include "mwbridge.h"
 #include "support/log.h"
-#include "support/pngsave.h"
 
 #include <array>
 
@@ -866,8 +866,6 @@ namespace api {
     }
 
     static void saveScreenshotCallback(IDirect3DSurface9* surface) {
-        const std::array strImageExtensions{ ".bmp", ".jpg", ".dds", ".png", ".tga" };
-        const std::array formats{ D3DXIFF_BMP, D3DXIFF_JPG, D3DXIFF_DDS, D3DXIFF_PNG, D3DXIFF_TGA };
         const char* path = saveScreenshotPath.c_str();
         D3DXIMAGE_FILEFORMAT outputFormat = D3DXIFF_PNG;
 
@@ -885,36 +883,17 @@ namespace api {
         // Detect format from extension
         if (saveScreenshotPath.length() > 4) {
             auto ext = saveScreenshotPath.substr(saveScreenshotPath.length() - 4, 4);
-            for (int i = 0; i < formats.size(); ++i) {
-                if (ext == strImageExtensions[i]) {
-                    outputFormat = formats[i];
+            for (const auto& format : screenshotFormats) {
+                if (ext == format.extension) {
+                    outputFormat = format.fileFormat;
                     break;
                 }
             }
         }
 
-        // Save screenshot to desired format
-        if (outputFormat == D3DXIFF_PNG) {
-            // D3DX PNG support does full compression which takes >1 sec to save an image
-            // Use a non-compressing PNG encoder for reasonable screenshot times
-            bool success = false;
-            D3DSURFACE_DESC desc;
-            D3DLOCKED_RECT rect;
-            surface->GetDesc(&desc);
-
-            if (surface->LockRect(&rect, NULL, D3DLOCK_READONLY) == D3D_OK) {
-                success = pngSaveBGRA(path, rect.pBits, desc.Width, desc.Height, rect.Pitch);
-                surface->UnlockRect();
-            }
-            if (!success) {
-                LOG::logline("mge.saveScreenshot failed - pngSave error");
-            }
-        }
-        else {
-            HRESULT hr = D3DXSaveSurfaceToFile(path, outputFormat, surface, NULL, NULL);
-            if (FAILED(hr)) {
-                LOG::logline("mge.saveScreenshot failed - D3DX Error %lx", hr);
-            }
+        HRESULT hr = saveScreenshotSurface(surface, path, outputFormat);
+        if (FAILED(hr)) {
+            LOG::logline("mge.saveScreenshot failed - error %lx", hr);
         }
     }
 
