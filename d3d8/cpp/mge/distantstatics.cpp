@@ -1468,12 +1468,13 @@ bool DistantLand::finishStaticsPhase() {
         auto staticsId = IPC::InvalidVector;
         auto subsetsId = IPC::InvalidVector;
         {
-            auto maybeStatics = ipcClient.allocVecBlocking<DistantStatic>(1, 500000, 1);
+            // Exact counts, so no load order outgrows a fixed maximum.
+            auto maybeStatics = ipcClient.allocVecBlocking<DistantStatic>(1, L.distantStatics.size(), 1);
             if (!maybeStatics.has_value()) {
                 return false;
             }
 
-            auto maybeSubsets = ipcClient.allocVecBlocking<DistantSubset>(1, 500000, 1);
+            auto maybeSubsets = ipcClient.allocVecBlocking<DistantSubset>(1, L.distantSubsets.size(), 1);
             if (!maybeSubsets.has_value()) {
                 return false;
             }

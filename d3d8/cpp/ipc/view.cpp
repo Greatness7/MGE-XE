@@ -148,6 +148,11 @@ namespace IPC {
 
 	template<typename T>
 	bool VecView<T>::slide_window(std::uint32_t i, bool isAppend) {
+		// A failed slide leaves no window mapped, and a window past the reservation can't be mapped.
+		// Refusing both keeps the current window intact and turns an overflow into a failed push.
+		if (m_buffer == nullptr || i >= m_reservedBytes / m_windowBytes)
+			return false;
+
 		if (i == m_currentWindow && m_shared->committedBytes > 0)
 			return true;
 
@@ -157,8 +162,9 @@ namespace IPC {
 		}
 
 		auto offset = i * m_windowBytes + m_headerBytes;
-		auto newEnd = offset + m_windowBytes;
-		while (m_shared->committedBytes < newEnd) {
+		// committedBytes counts element storage only, so the end of window i excludes the header.
+		auto committedEnd = (i + 1) * m_windowBytes;
+		while (m_shared->committedBytes < committedEnd) {
 			auto nextOffset = static_cast<ULONG64>(m_shared->committedBytes + m_headerBytes);
 			if (MapViewOfFile3(m_shared->sharedMem32, NULL, m_buffer, nextOffset, m_windowBytes, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0) == NULL) {
 				LOG::winerror("View of vector %u failed to map next window at offset %llu for commit (%u bytes reserved, index %u)", m_id, nextOffset, m_reservedBytes, i);

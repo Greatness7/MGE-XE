@@ -506,7 +506,8 @@ bool DistantLand::initIpcVectors() {
     visExtraSharedId = extraVec.id();
     visExtraShared.SetVector((IpcClientVector(extraVec)));
 
-    auto maybeDynVisVec = ipcClient.allocVecBlocking<IPC::DynVisFlag>(1, 1000, 1);
+    // Room for every group the statics format allows, so one scan's changes always fit.
+    auto maybeDynVisVec = ipcClient.allocVecBlocking<IPC::DynVisFlag>(1, std::numeric_limits<std::uint16_t>::max(), 1);
     if (!maybeDynVisVec.has_value()) return false;
     auto& dynVisVec = maybeDynVisVec.value();
     dynVisFlagsSharedId = dynVisVec.id();

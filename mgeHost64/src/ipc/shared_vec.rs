@@ -26,36 +26,42 @@ pub struct SharedVecLayout {
 }
 
 impl SharedVecLayout {
-    pub fn from_request(max_elements: u32, window_elements: u32, element_bytes: u32) -> Self {
+    /// Rounds a request up to whole windows of allocation granularity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the header and the reserved windows don't fit in a 32-bit mapping.
+    pub fn from_request(max_elements: u32, window_elements: u32, element_bytes: u32) -> Result<Self, HostError> {
+        let too_large = || {
+            HostError::init(format!(
+                "A vector of {max_elements} elements of {element_bytes} bytes doesn't fit in a 32-bit mapping"
+            ))
+        };
         let granularity = allocation_granularity();
-        let mut window_bytes = element_bytes.wrapping_mul(window_elements.max(1));
-        let bytes_over = window_bytes % granularity;
-        if bytes_over > 0 {
-            window_bytes += granularity - bytes_over;
-        }
-        let window_size = (window_bytes / element_bytes).max(1);
+        let window_bytes = element_bytes
+            .checked_mul(window_elements.max(1))
+            .and_then(|bytes| bytes.checked_next_multiple_of(granularity))
+            .ok_or_else(too_large)?;
+        let window_size = window_bytes / element_bytes;
+        let max_size = max_elements
+            .max(1)
+            .checked_next_multiple_of(window_size)
+            .ok_or_else(too_large)?;
+        let header_bytes = (size_of::<VecShare>() as u32).next_multiple_of(granularity);
 
-        let mut max_size = max_elements.max(1);
-        let elements_over = max_size % window_size;
-        if elements_over > 0 {
-            max_size += window_size - elements_over;
-        }
-
-        let mut header_bytes = size_of::<VecShare>() as u32;
-        let header_over = header_bytes % granularity;
-        if header_over > 0 {
-            header_bytes += granularity - header_over;
-        }
-
-        let reserved_bytes = max_size.wrapping_mul(window_bytes);
-        Self {
+        // The client derives its maximum element count back from these bytes.
+        let reserved_bytes = (max_size / window_size)
+            .checked_mul(window_bytes)
+            .filter(|bytes| bytes.checked_add(header_bytes).is_some())
+            .ok_or_else(too_large)?;
+        Ok(Self {
             header_bytes,
             window_size,
             window_bytes,
             max_size,
             reserved_bytes,
             element_bytes,
-        }
+        })
     }
 }
 
@@ -165,8 +171,8 @@ impl SharedVec {
             params.max_capacity_in_elements,
             params.window_size_in_elements,
             params.element_size,
-        );
-        let total_bytes = layout.header_bytes.wrapping_add(layout.reserved_bytes);
+        )?;
+        let total_bytes = layout.header_bytes + layout.reserved_bytes;
         let mapping = OwnedHandle(create_reserved_mapping(total_bytes)?);
         let header_ptr = map_view(mapping.raw(), 0, size_of::<VecShare>())?;
         let mut header_view = MappedView::new(header_ptr, size_of::<VecShare>())?;
@@ -527,20 +533,29 @@ mod tests {
 
     #[test]
     fn layout_rounding_matches_cpp_rules() {
-        let layout = SharedVecLayout::from_request(200_000, 1, 84);
+        let layout = SharedVecLayout::from_request(200_000, 1, 84).unwrap();
         assert_eq!(layout.window_bytes % allocation_granularity(), 0);
         assert_eq!(layout.header_bytes % allocation_granularity(), 0);
         assert_eq!(layout.max_size % layout.window_size, 0);
     }
 
     #[test]
-    fn layout_wraps_like_cpp_u32_math() {
-        let layout = SharedVecLayout::from_request(200_000, 1, 88);
+    fn layout_reserves_whole_windows() {
+        let layout = SharedVecLayout::from_request(200_000, 1, 88).unwrap();
         assert_eq!(layout.window_bytes, 65_536);
         assert_eq!(layout.window_size, 744);
         assert_eq!(layout.max_size, 200_136);
-        assert_eq!(layout.reserved_bytes, 231_211_008);
-        assert_eq!(layout.header_bytes.wrapping_add(layout.reserved_bytes), 231_276_544);
+        assert_eq!(layout.reserved_bytes, 269 * 65_536);
+
+        // Elements times window bytes is exactly 2^32 here, so a reservation computed that way wraps to zero.
+        let layout = SharedVecLayout::from_request(50_000, 1, 4).unwrap();
+        assert_eq!(layout.max_size, 65_536);
+        assert_eq!(layout.reserved_bytes, 4 * 65_536);
+    }
+
+    #[test]
+    fn layout_rejects_a_mapping_beyond_32_bits() {
+        assert!(SharedVecLayout::from_request(1 << 30, 1, 64).is_err());
     }
 
     #[test]
