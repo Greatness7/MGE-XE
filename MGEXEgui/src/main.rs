@@ -20,7 +20,10 @@ mod shaders;
 mod style;
 mod ui;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+};
 
 use app::GuiApp;
 use eframe::egui::{IconData, ViewportBuilder};
@@ -112,14 +115,22 @@ fn arguments() -> Result<(PathBuf, bool), String> {
     Ok((root, no_mutex))
 }
 
+/// The application icon, decoded on the first call. Each open dialog rebuilds
+/// its viewport builder on every frame, and egui sets the window icon again
+/// whenever the builder's `Arc` is a different one, so every call returns the
+/// same `Arc`.
 pub(crate) fn load_icon() -> Option<Arc<IconData>> {
-    let image_bytes: &[u8] = include_bytes!("../AppIcon.ico");
-    let image = image::load_from_memory_with_format(image_bytes, image::ImageFormat::Ico)
-        .ok()?
-        .into_rgba8();
+    static ICON: LazyLock<Option<Arc<IconData>>> = LazyLock::new(|| {
+        let image_bytes: &[u8] = include_bytes!("../AppIcon.ico");
+        let image = image::load_from_memory_with_format(image_bytes, image::ImageFormat::Ico)
+            .ok()?
+            .into_rgba8();
 
-    let (width, height) = image.dimensions();
-    let rgba = image.into_raw();
+        let (width, height) = image.dimensions();
+        let rgba = image.into_raw();
 
-    Some(Arc::new(IconData { rgba, width, height }))
+        Some(Arc::new(IconData { rgba, width, height }))
+    });
+
+    ICON.clone()
 }
