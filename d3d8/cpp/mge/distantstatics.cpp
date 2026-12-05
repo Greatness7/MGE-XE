@@ -69,74 +69,6 @@ namespace {
         }
     };
 
-    const char* d3dFormatName(D3DFORMAT format) {
-        switch (format) {
-        case D3DFMT_A8B8G8R8:
-            return "A8B8G8R8";
-        case D3DFMT_A8R8G8B8:
-            return "A8R8G8B8";
-        case D3DFMT_X8R8G8B8:
-            return "X8R8G8B8";
-        case D3DFMT_DXT1:
-            return "DXT1";
-        case D3DFMT_DXT3:
-            return "DXT3";
-        case D3DFMT_DXT5:
-            return "DXT5";
-        default:
-            return nullptr;
-        }
-    }
-
-    bool textureLevelBytes(const D3DSURFACE_DESC& desc, std::uint64_t& bytes) {
-        if (desc.Format == D3DFMT_DXT1) {
-            bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
-                * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 8u;
-            return true;
-        }
-        if (desc.Format == D3DFMT_DXT3 || desc.Format == D3DFMT_DXT5) {
-            bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
-                * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 16u;
-            return true;
-        }
-
-        switch (desc.Format) {
-        case D3DFMT_A8B8G8R8:
-        case D3DFMT_A8R8G8B8:
-        case D3DFMT_X8R8G8B8:
-            bytes = static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    bool inspectTextureFootprint(
-        IDirect3DTexture9* texture,
-        D3DSURFACE_DESC& topLevel,
-        UINT& levelCount,
-        std::uint64_t& bytes
-    ) {
-        bytes = 0;
-        levelCount = texture->GetLevelCount();
-        for (UINT level = 0; level < levelCount; ++level) {
-            D3DSURFACE_DESC desc = {};
-            if (texture->GetLevelDesc(level, &desc) != D3D_OK) {
-                return false;
-            }
-            if (level == 0) {
-                topLevel = desc;
-            }
-
-            std::uint64_t levelBytes = 0;
-            if (!textureLevelBytes(desc, levelBytes)) {
-                return false;
-            }
-            bytes += levelBytes;
-        }
-        return true;
-    }
-
     vector<StaticResource> staticResourceCatalog;
 
     // Per-subset UV-bound palettes, keyed on the subset's vertex buffer.
@@ -574,14 +506,6 @@ namespace {
         return path;
     }
 
-    bool tryConvertUploadBytes(std::uint64_t bytes, UINT& result) {
-        if (bytes > std::numeric_limits<UINT>::max()) {
-            return false;
-        }
-
-        result = static_cast<UINT>(bytes);
-        return true;
-    }
     bool tryConvertCount(std::uint32_t value, int& result) {
         if (value > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
             return false;
@@ -1159,8 +1083,8 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
             int runtimeTriangleCount = 0;
             int runtimeFarFaceCount = 0;
             int runtimeVeryFarFaceCount = 0;
-            if (!tryConvertUploadBytes(vertexBytes, vertexUploadBytes)
-                || !tryConvertUploadBytes(indexBytes, indexUploadBytes)
+            if (!TryConvertUploadBytes(vertexBytes, vertexUploadBytes)
+                || !TryConvertUploadBytes(indexBytes, indexUploadBytes)
                 || !tryConvertCount(subsetRecord.vertex_count, runtimeVertexCount)
                 || !tryConvertCount(subsetRecord.triangle_count, runtimeTriangleCount)
                 || !tryConvertCount(farFaceCount, runtimeFarFaceCount)
@@ -1596,12 +1520,12 @@ bool DistantLand::finishStaticsPhase() {
         D3DSURFACE_DESC desc = {};
         UINT levelCount = 0;
         std::uint64_t bytes = 0;
-        if (!inspectTextureFootprint(atlasPages[pageIndex], desc, levelCount, bytes)) {
+        if (!InspectTextureFootprint(atlasPages[pageIndex], desc, levelCount, bytes)) {
             LOG::logline("!! Could not measure distant static texture page %zu", pageIndex);
             continue;
         }
 
-        const char* formatName = d3dFormatName(desc.Format);
+        const char* formatName = D3dFormatName(desc.Format);
         LOG::logline(
             "-- Distant static texture page: page=%zu width=%lu height=%lu format=%s format_raw=0x%08lx mip_levels=%lu bytes=%llu",
             pageIndex,

@@ -70,15 +70,6 @@ namespace {
         std::vector<TerrainBin::TerrainMeshLayout> layouts;
     };
 
-    bool tryConvertUploadBytes(std::uint64_t bytes, UINT& result) {
-        if (bytes > std::numeric_limits<UINT>::max()) {
-            return false;
-        }
-
-        result = static_cast<UINT>(bytes);
-        return true;
-    }
-
     bool readTerrainFile(TerrainFileView& terrainFile) {
         HANDLE terrainHandle = INVALID_HANDLE_VALUE;
         {
@@ -258,74 +249,6 @@ namespace {
         }
     }
 
-    const char* d3dFormatName(D3DFORMAT format) {
-        switch (format) {
-        case D3DFMT_A8B8G8R8:
-            return "A8B8G8R8";
-        case D3DFMT_A8R8G8B8:
-            return "A8R8G8B8";
-        case D3DFMT_X8R8G8B8:
-            return "X8R8G8B8";
-        case D3DFMT_DXT1:
-            return "DXT1";
-        case D3DFMT_DXT3:
-            return "DXT3";
-        case D3DFMT_DXT5:
-            return "DXT5";
-        default:
-            return nullptr;
-        }
-    }
-
-    bool textureLevelBytes(const D3DSURFACE_DESC& desc, std::uint64_t& bytes) {
-        if (desc.Format == D3DFMT_DXT1) {
-            bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
-                * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 8u;
-            return true;
-        }
-        if (desc.Format == D3DFMT_DXT3 || desc.Format == D3DFMT_DXT5) {
-            bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
-                * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 16u;
-            return true;
-        }
-
-        switch (desc.Format) {
-        case D3DFMT_A8B8G8R8:
-        case D3DFMT_A8R8G8B8:
-        case D3DFMT_X8R8G8B8:
-            bytes = static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    bool inspectTextureFootprint(
-        IDirect3DTexture9* texture,
-        D3DSURFACE_DESC& topLevel,
-        UINT& levelCount,
-        std::uint64_t& bytes
-    ) {
-        bytes = 0;
-        levelCount = texture->GetLevelCount();
-        for (UINT level = 0; level < levelCount; ++level) {
-            D3DSURFACE_DESC desc = {};
-            if (texture->GetLevelDesc(level, &desc) != D3D_OK) {
-                return false;
-            }
-            if (level == 0) {
-                topLevel = desc;
-            }
-
-            std::uint64_t levelBytes = 0;
-            if (!textureLevelBytes(desc, levelBytes)) {
-                return false;
-            }
-            bytes += levelBytes;
-        }
-        return true;
-    }
-
     const char* samplerStateName(D3DSAMPLERSTATETYPE state) {
         switch (state) {
         case D3DSAMP_ADDRESSU:
@@ -399,8 +322,8 @@ namespace {
                 formatMatch = true;
             }
             if (!formatMatch) {
-                const char* actualName = d3dFormatName(desc.Format);
-                const char* expectedName = d3dFormatName(expectedFormat);
+                const char* actualName = D3dFormatName(desc.Format);
+                const char* expectedName = D3dFormatName(expectedFormat);
                 LOG::logline(
                     "%s %s must use %s (got %s, raw format=0x%08lx) - %s",
                     TerrainInitLogPrefix,
@@ -662,8 +585,8 @@ namespace {
         D3DSURFACE_DESC desc = {};
         UINT levelCount = 0;
         std::uint64_t bytes = 0;
-        if (inspectTextureFootprint(*texture, desc, levelCount, bytes)) {
-            const char* formatName = d3dFormatName(desc.Format);
+        if (InspectTextureFootprint(*texture, desc, levelCount, bytes)) {
+            const char* formatName = D3dFormatName(desc.Format);
             LOG::logline(
                 "-- Terrain texture: name=%s width=%lu height=%lu format=%s format_raw=0x%08lx mip_levels=%lu bytes=%llu",
                 textureName,
@@ -779,7 +702,7 @@ namespace {
                 totalTriangles += layout.header.triangleCount;
 
                 UINT vertexUploadBytes = 0;
-                if (!tryConvertUploadBytes(layout.vertexDataBytes, vertexUploadBytes)) {
+                if (!TryConvertUploadBytes(layout.vertexDataBytes, vertexUploadBytes)) {
                     abandonUpload(nullptr, nullptr);
                     LOG::logline("!! terrain.bin shared mesh %zu vertex payload exceeds the Direct3D upload limit", meshIndex);
                     LOG::flush();
@@ -827,7 +750,7 @@ namespace {
 
                 const std::uint64_t uploadedIndexBytes = static_cast<std::uint64_t>(layout.header.triangleCount) * 3u * (useIndex16 ? sizeof(std::uint16_t) : sizeof(std::uint32_t));
                 UINT indexUploadBytes = 0;
-                if (!tryConvertUploadBytes(uploadedIndexBytes, indexUploadBytes)) {
+                if (!TryConvertUploadBytes(uploadedIndexBytes, indexUploadBytes)) {
                     abandonUpload(vb, nullptr);
                     LOG::logline("!! terrain.bin shared mesh %zu index payload exceeds the Direct3D upload limit", meshIndex);
                     LOG::flush();

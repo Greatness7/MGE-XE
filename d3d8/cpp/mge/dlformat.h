@@ -59,8 +59,8 @@ struct DistantStatic {
 };
 #pragma pack(pop)
 
-// Overflow-checked arithmetic and magic printing shared by both formats. TryAdd and TryMultiply
-// return false on overflow without writing result.
+// Overflow-checked arithmetic and magic printing shared by both formats. TryAdd, TryMultiply and
+// TryConvertUploadBytes return false on overflow without writing result.
 inline bool TryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
     if (a > std::numeric_limits<std::uint64_t>::max() - b) {
         return false;
@@ -79,6 +79,16 @@ inline bool TryMultiply(std::uint64_t a, std::uint64_t b, std::uint64_t& result)
     return true;
 }
 
+// Narrows a buffer size to the UINT that Direct3D's create calls take.
+inline bool TryConvertUploadBytes(std::uint64_t bytes, UINT& result) {
+    if (bytes > std::numeric_limits<UINT>::max()) {
+        return false;
+    }
+
+    result = static_cast<UINT>(bytes);
+    return true;
+}
+
 inline std::string PrintableMagic(const std::uint8_t magic[8]) {
     std::string result;
     result.reserve(8);
@@ -87,6 +97,76 @@ inline std::string PrintableMagic(const std::uint8_t magic[8]) {
         result.push_back((byte >= 32 && byte <= 126) ? static_cast<char>(byte) : '.');
     }
     return result;
+}
+
+// Texture footprint measurement for both loaders' memory logs. Terrain validation errors also
+// use D3dFormatName to name a rejected format.
+inline const char* D3dFormatName(D3DFORMAT format) {
+    switch (format) {
+    case D3DFMT_A8B8G8R8:
+        return "A8B8G8R8";
+    case D3DFMT_A8R8G8B8:
+        return "A8R8G8B8";
+    case D3DFMT_X8R8G8B8:
+        return "X8R8G8B8";
+    case D3DFMT_DXT1:
+        return "DXT1";
+    case D3DFMT_DXT3:
+        return "DXT3";
+    case D3DFMT_DXT5:
+        return "DXT5";
+    default:
+        return nullptr;
+    }
+}
+
+inline bool TextureLevelBytes(const D3DSURFACE_DESC& desc, std::uint64_t& bytes) {
+    if (desc.Format == D3DFMT_DXT1) {
+        bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
+            * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 8u;
+        return true;
+    }
+    if (desc.Format == D3DFMT_DXT3 || desc.Format == D3DFMT_DXT5) {
+        bytes = static_cast<std::uint64_t>((desc.Width + 3u) / 4u)
+            * static_cast<std::uint64_t>((desc.Height + 3u) / 4u) * 16u;
+        return true;
+    }
+
+    switch (desc.Format) {
+    case D3DFMT_A8B8G8R8:
+    case D3DFMT_A8R8G8B8:
+    case D3DFMT_X8R8G8B8:
+        bytes = static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
+        return true;
+    default:
+        return false;
+    }
+}
+
+inline bool InspectTextureFootprint(
+    IDirect3DTexture9* texture,
+    D3DSURFACE_DESC& topLevel,
+    UINT& levelCount,
+    std::uint64_t& bytes
+) {
+    bytes = 0;
+    levelCount = texture->GetLevelCount();
+    for (UINT level = 0; level < levelCount; ++level) {
+        D3DSURFACE_DESC desc = {};
+        if (texture->GetLevelDesc(level, &desc) != D3D_OK) {
+            return false;
+        }
+        if (level == 0) {
+            topLevel = desc;
+        }
+
+        std::uint64_t levelBytes = 0;
+        if (!TextureLevelBytes(desc, levelBytes)) {
+            return false;
+        }
+        bytes += levelBytes;
+    }
+    return true;
 }
 
 namespace StaticMeshesBin {
