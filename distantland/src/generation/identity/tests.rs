@@ -49,8 +49,7 @@ fn load_order_identity_has_declared_order_and_content_semantics() {
         &[override_a.clone(), override_b.clone()],
         std::slice::from_ref(&metadata),
         &[grass_a.clone(), grass_b.clone()],
-    )
-    .unwrap();
+    );
     assert_eq!(
         baseline,
         load_order_identity(
@@ -59,7 +58,6 @@ fn load_order_identity_has_declared_order_and_content_semantics() {
             std::slice::from_ref(&metadata),
             &[grass_b.clone(), grass_a.clone()],
         )
-        .unwrap()
     );
     assert_ne!(
         baseline,
@@ -69,7 +67,6 @@ fn load_order_identity_has_declared_order_and_content_semantics() {
             std::slice::from_ref(&metadata),
             &[grass_a.clone(), grass_b.clone()],
         )
-        .unwrap()
     );
     assert_ne!(
         baseline,
@@ -79,14 +76,13 @@ fn load_order_identity_has_declared_order_and_content_semantics() {
             std::slice::from_ref(&metadata),
             &[grass_a.clone(), grass_b.clone()],
         )
-        .unwrap()
     );
     let edited = file("A-edited.esp", b"plugin-c");
     assert_ne!(
         baseline,
-        load_order_identity(&[edited, plugin_b], &[], &[], &[grass_a, grass_b],).unwrap()
+        load_order_identity(&[edited, plugin_b], &[], &[], &[grass_a, grass_b],)
     );
-    assert_ne!(baseline, load_order_identity(&[plugin_a], &[], &[], &[]).unwrap());
+    assert_ne!(baseline, load_order_identity(&[plugin_a], &[], &[], &[]));
 }
 
 #[test]
@@ -111,8 +107,8 @@ fn collector_supplies_each_identity_kind_to_its_own_slot() {
     collector.record_metadata(metadata.clone());
 
     assert_eq!(
-        collected_load_order_identity(&collector).unwrap(),
-        load_order_identity(&[plugin], &[override_file], &[metadata], &[grass]).unwrap()
+        collected_load_order_identity(&collector),
+        load_order_identity(&[plugin], &[override_file], &[metadata], &[grass])
     );
 }
 
@@ -126,7 +122,7 @@ fn load_order_identity_ignores_path_spelling() {
     let mixed = PathBuf::from(path.to_string_lossy().replace('\\', "/").to_ascii_uppercase());
 
     assert_eq!(
-        load_order_identity(&[], &[FileIdentity::from_bytes(&path, b"override")], &[], &[]).unwrap(),
-        load_order_identity(&[], &[FileIdentity::from_bytes(&mixed, b"override")], &[], &[]).unwrap()
+        load_order_identity(&[], &[FileIdentity::from_bytes(&path, b"override")], &[], &[]),
+        load_order_identity(&[], &[FileIdentity::from_bytes(&mixed, b"override")], &[], &[])
     );
 }

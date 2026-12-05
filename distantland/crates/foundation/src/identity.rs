@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use crate::IndexMap;
 use crate::units::CanonicalWriter;
-use anyhow::Result;
 use itertools::Itertools;
 
 /// BLAKE3 identity of a consumed source byte buffer.
@@ -186,7 +185,7 @@ fn normalized_file(identity: &FileIdentity, grass: bool) -> NormalizedFileIdenti
     NormalizedFileIdentity { path, hash: hash.0 }
 }
 
-fn write_file_identities(writer: &mut CanonicalWriter, identities: &[NormalizedFileIdentity]) {
+fn write_file_identities(writer: &mut CanonicalWriter, identities: impl ExactSizeIterator<Item = NormalizedFileIdentity>) {
     writer.write_u64(identities.len() as u64);
     for identity in identities {
         writer.write_str(&identity.path);
@@ -200,30 +199,24 @@ pub fn load_order_identity(
     overrides: &[FileIdentity],
     metadata: &[FileIdentity],
     grass_plugins: &[FileIdentity],
-) -> Result<String> {
-    let plugins = plugins.iter().map(|identity| normalized_file(identity, false)).collect_vec();
-    let overrides = overrides
-        .iter()
-        .map(|identity| normalized_file(identity, false))
-        .collect_vec();
-    let metadata = metadata.iter().map(|identity| normalized_file(identity, false)).collect_vec();
+) -> String {
+    let normalized = |identity: &FileIdentity| normalized_file(identity, false);
     let grass_plugins = grass_plugins
         .iter()
         .map(|identity| normalized_file(identity, true))
-        .sorted_unstable_by(|left, right| left.path.cmp(&right.path).then_with(|| left.hash.cmp(&right.hash)))
-        .collect_vec();
+        .sorted_unstable_by(|left, right| left.path.cmp(&right.path).then_with(|| left.hash.cmp(&right.hash)));
     let mut writer = CanonicalWriter::new();
     writer.write_str("load_order_identity_v1");
     writer.write_u32(1);
-    write_file_identities(&mut writer, &plugins);
-    write_file_identities(&mut writer, &overrides);
-    write_file_identities(&mut writer, &metadata);
-    write_file_identities(&mut writer, &grass_plugins);
-    Ok(blake3::Hash::from(writer.finish()).to_hex().to_string())
+    write_file_identities(&mut writer, plugins.iter().map(normalized));
+    write_file_identities(&mut writer, overrides.iter().map(normalized));
+    write_file_identities(&mut writer, metadata.iter().map(normalized));
+    write_file_identities(&mut writer, grass_plugins);
+    blake3::Hash::from(writer.finish()).to_hex().to_string()
 }
 
 /// Builds a load-order identity from identities captured during generation.
-pub fn collected_load_order_identity(collector: &ContentIdentityCollector) -> Result<String> {
+pub fn collected_load_order_identity(collector: &ContentIdentityCollector) -> String {
     load_order_identity(
         collector.plugins(),
         collector.overrides(),

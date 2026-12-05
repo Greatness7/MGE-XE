@@ -891,8 +891,7 @@ fn run_generation(
     } = commit_plan;
     let atlas_carried_paths = atlas.carried_relative_paths();
 
-    let load_order_identity =
-        identity::collected_load_order_identity(&identities).context("Failed to compute load-order identity")?;
+    let load_order_identity = identity::collected_load_order_identity(&identities);
 
     if no_op {
         mark_noop_write_decisions(&mut cache, job.settings.generate_terrain);
