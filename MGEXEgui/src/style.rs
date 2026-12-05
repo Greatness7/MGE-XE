@@ -178,7 +178,7 @@ const CARD_BODY_MARGIN: i8 = 5;
 /// depths, which reads as a misalignment rather than as two independent groups.
 /// egui lays a column out before it can know how tall its neighbour will be, so
 /// the caller carries the tallest height across frames; see
-/// [`crate::ui::generate::widgets::columns_equal_height`]. The unpadded height
+/// `columns_equal_height` in `ui/generate/widgets.rs`. The unpadded height
 /// is what lets that cached value shrink again when a wrapped hint unwraps.
 pub fn card_sized<R>(
     ui: &mut egui::Ui,

@@ -53,10 +53,10 @@ pub fn is_grass_plugin(path: &Path, data_dirs: &[PathBuf]) -> bool {
 /// Three gates, ordered so the expensive ones see as few files as possible:
 ///
 /// - **Gate 0** counts records outside `TES3`/`STAT`/`CELL` and rejects past
-///   [`GRASS_PLUGIN_FOREIGN_RECORD_TOLERANCE`], streaming and without decoding.
+///   `GRASS_PLUGIN_FOREIGN_RECORD_TOLERANCE`, streaming and without decoding.
 /// - **Gate A** requires a grass static to be available: defined by the plugin, or by one of its
 ///   masters. Groundcover written against a landmass mod commonly defines none of its own.
-/// - **Gate B** requires more than [`GRASS_PLUGIN_INSTANCE_THRESHOLD`] surviving placements of
+/// - **Gate B** requires more than `GRASS_PLUGIN_INSTANCE_THRESHOLD` surviving placements of
 ///   one, in exterior and interior cells alike, so groundcover written for interiors is suggested
 ///   for the same list.
 ///

@@ -82,7 +82,7 @@ The phases have the following contracts:
 | Phase | Work |
 | --- | --- |
 | `HostWait` | Launch the host if necessary and poll its bootstrap event without blocking the game thread. |
-| `OutputWait` | Issue and poll `QueryOutputReady`. The host's startup-generation worker publishes `Pending`, `Ready`, or `Failed`. |
+| `OutputWait` | Issue and poll `QueryOutputStatus`. The host's startup-generation worker publishes `Pending`, `Ready`, or `Failed`. |
 | `IpcSetup` | Allocate the five long-lived shared vectors used for visibility and dynamic-visibility updates. |
 | `Landscape` | Validate and upload terrain resources, then leave `InitLandscape` in flight while the host builds its land quadtree. |
 | `Statics` | Preflight all 128 static shards and advance the resumable `StaticsLoader` in budgeted slices. Before sending static metadata, collect the landscape RPC result. |

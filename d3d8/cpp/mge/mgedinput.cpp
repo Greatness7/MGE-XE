@@ -386,8 +386,6 @@ public:
 
 class MGEProxyMouse : public ProxyInputDevice {
 public:
-    DWORD deviceType;
-
     MGEProxyMouse(IDirectInputDevice8* device) : ProxyInputDevice(device) {}
 
     HRESULT _stdcall GetDeviceState(DWORD a, LPVOID b) {

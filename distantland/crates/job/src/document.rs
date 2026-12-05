@@ -289,7 +289,10 @@ pub fn serialize_generation_job_document(job: &GenerationJob) -> Result<String> 
 
 /// One-line explanations emitted above each key of the `[generation]` table.
 const GENERATION_KEY_COMMENTS: &[(&str, &str)] = &[
-    ("version", "Job schema version. A mismatch is rejected, never migrated."),
+    (
+        "version",
+        "Job schema version. A mismatch warns and is normalized on the next save.",
+    ),
     (
         "morrowind_ini",
         "Path to Morrowind.ini. Omit to discover the default install.",
