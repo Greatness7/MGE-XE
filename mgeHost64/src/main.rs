@@ -69,7 +69,7 @@ fn run() -> Result<(), error::HostError> {
             if let Ok(mut output) = worker_output_state.lock() {
                 output.failed = snapshot.is_none();
                 output.snapshot = snapshot;
-                output.configuration = Some(generation_configuration);
+                output.distant_land_disabled = !generation_configuration.distant_land_enabled();
             }
             Ok::<(), ()>(())
         }));
@@ -78,7 +78,6 @@ fn run() -> Result<(), error::HostError> {
             error!("Distant-land startup generation worker failed");
             if let Ok(mut output) = worker_output_state.lock() {
                 output.failed = true;
-                output.configuration = Some(configuration);
             }
         }
     });

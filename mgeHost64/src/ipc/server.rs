@@ -21,7 +21,9 @@ use distantland::output_index::OutputSnapshot;
 #[derive(Default)]
 pub struct OutputState {
     pub snapshot: Option<OutputSnapshot>,
-    pub configuration: Option<Configuration>,
+    /// Distant land is off for this session, either in the configuration or because startup
+    /// generation left no valid output.
+    pub distant_land_disabled: bool,
     pub failed: bool,
 }
 
@@ -355,16 +357,14 @@ impl Server {
     }
 
     fn query_output_status(&mut self) {
-        let (status, configuration) = match self.output_state.lock() {
-            Ok(output) if output.snapshot.is_some() => (1, output.configuration),
-            Ok(output) if output.failed => (2, output.configuration),
-            Ok(output) => (0, output.configuration),
-            Err(_) => (2, None),
+        let (status, distant_land_disabled) = match self.output_state.lock() {
+            Ok(output) if output.snapshot.is_some() => (1, output.distant_land_disabled),
+            Ok(output) if output.failed => (2, output.distant_land_disabled),
+            Ok(output) => (0, output.distant_land_disabled),
+            Err(_) => (2, false),
         };
-        if let Some(configuration) = configuration {
-            // Startup generation may only mutate the session distant-land enable bit.
-            // Keep live horizon-derived state intact rather than replacing the full snapshot.
-            self.distant_land.configuration.mge_flags = configuration.mge_flags;
+        if distant_land_disabled {
+            self.distant_land.configuration.disable_distant_land();
         }
         self.params_mut().params.output_status_params.status = status;
     }
