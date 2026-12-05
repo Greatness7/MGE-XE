@@ -73,6 +73,14 @@ struct Reference : Object {
 static_assert(sizeof(Reference) == 0x50, "TES3::Reference failed size validation");
 static_assert(offsetof(Reference, position) == 0x38, "TES3::Reference::position failed offset validation");
 
+namespace GMST {
+    // The bounds of MWSE's TES3::GMST enum, which names every id in the engine's GMST table
+    enum GMST : long {
+        FirstGMST = 0,
+        LastGMST = 1520,
+    };
+}
+
 struct GameSetting : BaseObject {
     union {
         long asLong;

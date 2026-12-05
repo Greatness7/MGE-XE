@@ -6,14 +6,17 @@
 
 MWSEINSTRUCTION_DECLARE_VTABLE(mwseGetGS)
 
-// GetGS <long gmst_id> -> returns <long/float value>
+// GetGS <long gmst_id> -> returns <long/float value>, or 0 for an id outside the GMST table
 bool mwseGetGS::execute(mwseInstruction* _this) {
     VMLONG Arg1;
-    VMREGTYPE ret;
+    VMREGTYPE ret = 0;
 
     if (!_this->vmPop(&Arg1)) { return false; }
 
-    ret = *(VMREGTYPE*)MWBridge::get()->getGMSTPointer(Arg1);
+    void* gmst = MWBridge::get()->getGMSTPointer(Arg1);
+    if (gmst) {
+        ret = *(VMREGTYPE*)gmst;
+    }
 
     return _this->vmPush(ret);
 }
@@ -21,7 +24,7 @@ bool mwseGetGS::execute(mwseInstruction* _this) {
 
 MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetGS)
 
-// SetGS <long gmst_id> <long/float value>
+// SetGS <long gmst_id> <long/float value>, which skips an id outside the GMST table
 bool mwseSetGS::execute(mwseInstruction* _this) {
     VMLONG Arg1;
     VMLONG Arg2;
@@ -30,7 +33,9 @@ bool mwseSetGS::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&Arg2)) { return false; }
 
     void* gmst = MWBridge::get()->getGMSTPointer(Arg1);
-    *(VMLONG*)gmst = Arg2;
+    if (gmst) {
+        *(VMLONG*)gmst = Arg2;
+    }
 
     return true;
 }

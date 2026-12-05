@@ -1008,8 +1008,13 @@ void MWBridge::setUIScale(float scale) {
 
 //-----------------------------------------------------------------------------
 
-// getGMSTPointer - Gets a pointer directly to the data of a GMST (of any type)
+// getGMSTPointer - Gets a pointer directly to the data of a GMST (of any type), or null for an id outside the table
 void* MWBridge::getGMSTPointer(DWORD id) {
+    // A negative script id wraps to a large DWORD, so one comparison rejects both ends
+    if (id > TES3::GMST::LastGMST) {
+        return nullptr;
+    }
+
     TES3::GameSetting* setting = dataHandler()->nonDynamicData->GMSTs[id];
     return &setting->value;
 }
