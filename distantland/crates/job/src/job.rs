@@ -506,8 +506,8 @@ impl Default for GenerationJob {
 /// list as written, so two orderings of the same install read as two different requests and the two
 /// processes would regenerate over each other on alternating launches.
 ///
-/// `data_dirs` mirrors [`GenerationJob::data_dirs`]: `Some` uses the configured layers verbatim,
-/// `None` derives base `Data Files` from `ini_path`. An empty slice is not the same as `None`; it
+/// [`GenerationJob::data_dirs`] picks the layers. `Some` uses the configured layers verbatim, and
+/// `None` derives base `Data Files` from `ini_path`. An empty list is not the same as `None`. It
 /// would resolve no plugins at all.
 ///
 /// Order is the parser's, which is Morrowind's own rule (masters first, then by mtime). Grass
@@ -518,9 +518,9 @@ impl Default for GenerationJob {
 /// Returns an error if `ini_path` cannot be read or its data directories cannot be derived. There
 /// is no fallback: a caller that cannot see the load order must abort rather than generate from a
 /// silently empty or stale selection.
-pub fn sync_plugins_from_load_order(job: &mut GenerationJob, ini_path: &Path, data_dirs: Option<&[PathBuf]>) -> Result<()> {
-    let dirs = match data_dirs {
-        Some(dirs) => dirs.to_vec(),
+pub fn sync_plugins_from_load_order(job: &mut GenerationJob, ini_path: &Path) -> Result<()> {
+    let dirs = match &job.data_dirs {
+        Some(dirs) => dirs.clone(),
         None => morrowind_data_dirs(ini_path)?,
     };
     let load_order = parse_morrowind_game_files_with_data_dirs(ini_path, &dirs)

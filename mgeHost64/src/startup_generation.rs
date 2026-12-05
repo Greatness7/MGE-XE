@@ -157,8 +157,7 @@ fn load_startup_job(path: &Path, morrowind_root: &Path) -> Result<GenerationJob,
     job.morrowind_ini = Some(morrowind_ini.clone());
 
     if job.auto_sync_plugins {
-        let data_dirs = job.data_dirs.clone();
-        sync_plugins_from_load_order(&mut job, &morrowind_ini, data_dirs.as_deref()).map_err(|err| format!("{err:#}"))?;
+        sync_plugins_from_load_order(&mut job, &morrowind_ini).map_err(|err| format!("{err:#}"))?;
         info!(
             plugins = job.plugins.as_ref().map_or(0, Vec::len),
             "Synced the distant-land plugin list from the live load order"

@@ -185,9 +185,9 @@ impl GeneratorState {
     /// Deriving it here rather than in `begin_generation` is also what keeps
     /// Save-and-close from persisting a stale list.
     ///
-    /// `data_dirs` is read back off the job rather than recomputed, so the layers
-    /// fed to the helper are exactly the ones just written to the file, the same
-    /// value the host will load.
+    /// The helper reads `data_dirs` back off the job rather than recomputing them,
+    /// so the layers it resolves are exactly the ones just written to the file, the
+    /// same value the host will load.
     ///
     /// # Errors
     ///
@@ -198,8 +198,7 @@ impl GeneratorState {
     fn commit_plugins(&mut self, root: &Path) -> Result<()> {
         self.universe.write_into(&mut self.job);
         if self.job.auto_sync_plugins {
-            let data_dirs = self.job.data_dirs.clone();
-            sync_plugins_from_load_order(&mut self.job, &root.join("Morrowind.ini"), data_dirs.as_deref())?;
+            sync_plugins_from_load_order(&mut self.job, &root.join("Morrowind.ini"))?;
         }
         Ok(())
     }

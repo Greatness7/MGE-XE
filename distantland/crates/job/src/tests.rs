@@ -879,7 +879,7 @@ fn sync_drops_grass_by_filename_case_insensitively_without_reordering() {
         grass_plugins: Some(vec![PathBuf::from("rem_gl.ESP")]),
         ..GenerationJob::default()
     };
-    sync_plugins_from_load_order(&mut job, &ini, None).unwrap();
+    sync_plugins_from_load_order(&mut job, &ini).unwrap();
 
     let data_files = dir.path().join("Data Files");
     // Masters first, then the parser's order. This helper does not re-sort them.
@@ -896,12 +896,15 @@ fn sync_derives_base_data_files_from_the_ini_when_no_dirs_are_configured() {
     let data_files = dir.path().join("Data Files");
 
     let mut derived = GenerationJob::default();
-    sync_plugins_from_load_order(&mut derived, &ini, None).unwrap();
+    sync_plugins_from_load_order(&mut derived, &ini).unwrap();
 
-    let mut explicit = GenerationJob::default();
-    sync_plugins_from_load_order(&mut explicit, &ini, Some(std::slice::from_ref(&data_files))).unwrap();
+    let mut explicit = GenerationJob {
+        data_dirs: Some(vec![data_files.clone()]),
+        ..GenerationJob::default()
+    };
+    sync_plugins_from_load_order(&mut explicit, &ini).unwrap();
 
-    // `None` must mean "derive the base layer", never "no layers": an empty slice
+    // `None` must mean "derive the base layer", never "no layers": an empty list
     // resolves nothing, and the two callers have to agree on the same list.
     assert_eq!(derived.plugins, Some(vec![data_files.join("Morrowind.esm")]));
     assert_eq!(derived.plugins, explicit.plugins);
@@ -917,7 +920,7 @@ fn sync_propagates_an_unreadable_ini_instead_of_emptying_the_selection() {
         plugins: Some(vec![PathBuf::from("Morrowind.esm")]),
         ..GenerationJob::default()
     };
-    assert!(sync_plugins_from_load_order(&mut job, &missing, None).is_err());
+    assert!(sync_plugins_from_load_order(&mut job, &missing).is_err());
     // The caller aborts on that error, so the job it still holds is untouched.
     assert_eq!(job.plugins, Some(vec![PathBuf::from("Morrowind.esm")]));
 }
