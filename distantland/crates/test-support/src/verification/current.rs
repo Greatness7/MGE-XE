@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use distantland_foundation::storage::path::resolve_relative;
 use image_dds::ddsfile::{D3DFormat, Dds};
 
 use crate::mge_xe::distant_statics::{PackedDistantStatic, load_static_meshes};
@@ -71,10 +72,15 @@ pub(super) fn load_static_output(output_root: &Path) -> Result<DecodedStaticOutp
         usage_data.num_meshes,
         static_meshes.len()
     );
-    let static_atlas_pages = if snapshot.atlas_pages().is_empty() {
+    let atlas_pages: Vec<PathBuf> = snapshot
+        .committed_state()
+        .atlas_relative_paths()
+        .map(|relative| resolve_relative(&paths.distantland_dir, relative))
+        .collect();
+    let static_atlas_pages = if atlas_pages.is_empty() {
         load_static_atlas_pages(&paths.atlas_texture_dir)?
     } else {
-        load_selected_static_atlas_pages(snapshot.atlas_pages())?
+        load_selected_static_atlas_pages(&atlas_pages)?
     };
 
     Ok(DecodedStaticOutput {

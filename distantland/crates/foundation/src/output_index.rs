@@ -7,12 +7,11 @@
 use std::fmt;
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::output::{MGE_DL_VERSION, OutputPaths};
 use crate::storage::lock::{LockFile, SharedLockGuard};
-use crate::storage::path;
 use crate::storage::state::{self, CommittedState, StateError};
 
 /// Filesystem validation cost requested by an output reader.
@@ -56,7 +55,6 @@ pub struct OutputSnapshot {
     state: CommittedState,
     paths: OutputPaths,
     terrain_available: bool,
-    atlas_pages: Vec<PathBuf>,
     _guard: SharedLockGuard,
 }
 
@@ -67,7 +65,6 @@ impl fmt::Debug for OutputSnapshot {
             .field("version", &MGE_DL_VERSION)
             .field("paths", &self.paths)
             .field("terrain_available", &self.terrain_available)
-            .field("atlas_pages", &self.atlas_pages)
             .field("artifact_count", &self.state.artifacts.len())
             .finish_non_exhaustive()
     }
@@ -95,11 +92,6 @@ impl OutputSnapshot {
     /// Returns whether a terrain payload belongs to the selected output.
     pub fn terrain_available(&self) -> bool {
         self.terrain_available
-    }
-
-    /// Returns the atlas pages recorded in the committed inventory.
-    pub fn atlas_pages(&self) -> &[PathBuf] {
-        &self.atlas_pages
     }
 }
 
@@ -156,16 +148,11 @@ fn open_state_snapshot(
     let terrain_available = state
         .terrain_enabled()
         .map_err(|error| OutputIndexError::new("corrupt_state", error.to_string()))?;
-    let atlas_pages = state
-        .atlas_relative_paths()
-        .map(|relative| path::resolve_relative(&paths.distantland_dir, relative))
-        .collect();
 
     Ok(OutputSnapshot {
         state,
         paths,
         terrain_available,
-        atlas_pages,
         _guard: guard,
     })
 }
