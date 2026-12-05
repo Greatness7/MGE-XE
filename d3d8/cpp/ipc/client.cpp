@@ -153,34 +153,6 @@ namespace IPC {
 		return false;
 	}
 
-	bool Client::startServer(const char* executable, const char* workingDirectory) {
-		if (!launchServer(executable, workingDirectory)) {
-			return false;
-		}
-
-		// wait for the server to finish bootstrapping; this may include final startup generation coordination
-		if (waitForBootstrapReady() == WakeReason::Complete) {
-			markRuntimeActive();
-			return true;
-		}
-
-		LOG::logline("Failed waiting for 64-bit host process to initialize");
-		return false;
-	}
-
-	WakeReason Client::waitForBootstrapReady() {
-		if (!isServerActive()) {
-			return WakeReason::ServerLost;
-		}
-
-		auto result = waitForBootstrapCompletion();
-		if (result != WakeReason::Complete) {
-			stopServer();
-		}
-
-		return result;
-	}
-
 	WakeReason Client::pollBootstrapReady() {
 		if (!isServerActive()) {
 			return WakeReason::ServerLost;
@@ -348,27 +320,6 @@ namespace IPC {
 		return beginRpc(Command::QueryOutputStatus);
 	}
 
-	bool Client::waitForOutputReady() {
-		while (true) {
-			if (!queryOutputStatus()) {
-				return false;
-			}
-			if (waitForCompletion() != WakeReason::Complete) {
-				return false;
-			}
-			switch (outputStatus()) {
-			case OutputReady:
-				return true;
-			case OutputFailed:
-				return false;
-			case OutputPending:
-			default:
-				Sleep(10);
-				break;
-			}
-		}
-	}
-
 	bool Client::setWorldSpaceBlocking(const std::string& cellname) {
 		if (!m_ipcParameters) {
 			return false;
@@ -474,29 +425,6 @@ namespace IPC {
 				return WakeReason::Complete;
 			default:
 				return WakeReason::Error;
-			}
-		}
-	}
-
-	WakeReason Client::waitForBootstrapCompletion() {
-		const DWORD waitChunkMs = 5000;
-		const DWORD logEveryMs = 30000;
-		DWORD elapsed = 0;
-		DWORD nextLog = logEveryMs;
-
-		while (true) {
-			auto reason = waitForCompletion(waitChunkMs);
-			if (reason != WakeReason::Timeout) {
-				if (reason == WakeReason::Complete && elapsed >= waitChunkMs) {
-					LOG::logline("64-bit host process initialized after %u seconds", elapsed / 1000);
-				}
-				return reason;
-			}
-
-			elapsed += waitChunkMs;
-			if (elapsed >= nextLog) {
-				LOG::logline("Still waiting for 64-bit host process to initialize (%u seconds elapsed)", elapsed / 1000);
-				nextLog += logEveryMs;
 			}
 		}
 	}

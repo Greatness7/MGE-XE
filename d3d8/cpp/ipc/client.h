@@ -26,8 +26,9 @@ namespace IPC {
 	* API deals with controlling settings related to visible distant meshes and searching the QuadTrees for currently
 	* visible meshes.
 	* 
-	* The server process must be started by the client via the startServer method. This method blocks until the server
-	* signals that it has finished initializing and is ready to accept RPCs.
+	* The client starts the server process with launchServer, which returns without waiting for it. pollBootstrapReady
+	* reports Complete once the server has finished initializing and can accept RPCs, and markRuntimeActive records
+	* that.
 	* 
 	* To provide opportunities for parallelism, all RPC methods are asynchronous except the ones that contain the word
 	* "blocking". For asynchronous calls that return a value, there will be a corresponding `await` method that will
@@ -64,7 +65,6 @@ namespace IPC {
 		LaunchState m_launchState;
 
 		bool beginRpc(Command command);
-		WakeReason waitForBootstrapCompletion();
 		WakeReason tryWaitForCompletion(DWORD ms = MaxWait);
 
 	public:
@@ -74,9 +74,7 @@ namespace IPC {
 		Client& operator=(const Client&) = delete;
 
 		bool launchServer(const char* executable, const char* workingDirectory = nullptr);
-		bool startServer(const char* executable, const char* workingDirectory = nullptr);
 		void stopServer();
-		WakeReason waitForBootstrapReady();
 		WakeReason pollBootstrapReady();
 		WakeReason pollRpcCompletion();
 		bool isServerActive();
@@ -218,7 +216,6 @@ namespace IPC {
 		*/
 		bool initLandscape(VecId landscapeBuffers);
 		bool queryOutputStatus();
-		bool waitForOutputReady();
 		OutputStatus outputStatus() const { assert(m_ipcParameters->command == Command::QueryOutputStatus); return static_cast<OutputStatus>(m_ipcParameters->params.outputStatusParams.status); }
 		bool lastInitLandscapeSucceeded() const { assert(m_ipcParameters->command == Command::InitLandscape); return m_ipcParameters->params.initLandscapeParams.success != 0; }
 		bool lastInitDistantStaticsSucceeded() const { assert(m_ipcParameters->command == Command::InitDistantStatics); return m_ipcParameters->params.distantStaticParams.success != 0; }
