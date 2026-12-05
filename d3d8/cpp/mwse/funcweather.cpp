@@ -178,7 +178,9 @@ bool mwseSetWeatherGlare::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&x)) { return false; }
 
     MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    w->glareView = x;
+    if (w) {
+        w->glareView = x;
+    }
 
     return true;
 }
@@ -195,7 +197,9 @@ bool mwseSetWeatherCloudSpeed::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&x)) { return false; }
 
     MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    w->cloudSpeed = x;
+    if (w) {
+        w->cloudSpeed = x;
+    }
 
     return true;
 }
@@ -212,7 +216,9 @@ bool mwseSetWeatherWindSpeed::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&x)) { return false; }
 
     MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    w->windSpeed = x;
+    if (w) {
+        w->windSpeed = x;
+    }
 
     return true;
 }
