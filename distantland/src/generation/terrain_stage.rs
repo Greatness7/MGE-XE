@@ -576,6 +576,9 @@ pub(super) fn publish_terrain_stage<'a>(
                     "serialization_us",
                     u64::try_from(serialize_started.elapsed().as_micros()).unwrap_or(u64::MAX),
                 );
+                // The bytes are all the writer needs from here on, so the meshes go before the
+                // payload and DDS writes rather than when the thread ends.
+                drop(terrain_file);
                 let terrain = writes.write_durable(&output.terrain_path, terrain_bytes, SyncClass::Payload)?;
                 let mut package_artifacts = vec![artifact_from_written(
                     ArtifactKind::TerrainPayload,
