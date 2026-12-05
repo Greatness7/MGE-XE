@@ -9,14 +9,9 @@
 #include <cstring>
 
 namespace {
-    enum class LaunchState {
-        NotStarted,
-        Started,
-        Skipped,
-        FailedToStart,
-    };
-
-    LaunchState launchState = LaunchState::NotStarted;
+    // FakeDirect3DCreate runs on every Direct3DCreate8 call, and launchServer stops a running
+    // host before it starts another, so only the first call may launch.
+    bool launchAttempted = false;
 
     bool fileExists(const char* path) {
         DWORD attrs = GetFileAttributesA(path);
@@ -47,50 +42,43 @@ namespace {
 
 namespace StartupGeneration {
     void launchEarlyHost(bool isMW) {
-        if (launchState != LaunchState::NotStarted) {
+        if (launchAttempted) {
             return;
         }
+        launchAttempted = true;
 
         if (!isMW) {
-            launchState = LaunchState::Skipped;
             return;
         }
         if (Configuration.MGEFlags & MGE_DISABLED) {
             LOG::logline("Startup generation skipped: MGE is disabled");
-            launchState = LaunchState::Skipped;
             return;
         }
         if (Configuration.OnlyProxyD3D8To9) {
             LOG::logline("Startup generation skipped: D3D8-to-D3D9 proxy-only mode is enabled");
-            launchState = LaunchState::Skipped;
             return;
         }
         if (!(Configuration.MGEFlags & USE_DISTANT_LAND)) {
             LOG::logline("Startup generation skipped: distant land is disabled");
-            launchState = LaunchState::Skipped;
             return;
         }
 
         char root[MAX_PATH];
         if (!directoryFromProcess(root, sizeof(root))) {
             LOG::logline("Startup generation skipped: failed to resolve Morrowind root");
-            launchState = LaunchState::FailedToStart;
             return;
         }
 
         char exePath[MAX_PATH];
         if (!pathJoin(exePath, sizeof(exePath), root, "mgeHost64.exe") || !fileExists(exePath)) {
             LOG::logline("Startup generation skipped: mgeHost64.exe is missing");
-            launchState = LaunchState::Skipped;
             return;
         }
 
         if (!DistantLand::ipcClient.launchServer(exePath, root)) {
-            launchState = LaunchState::FailedToStart;
             return;
         }
 
-        launchState = LaunchState::Started;
         LOG::logline("Startup generation launched persistent 64-bit IPC host");
     }
 }

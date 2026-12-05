@@ -17,14 +17,6 @@ void HighResolutionTimer::init() {
     reciprocalFreq = 1.0 / frequency.QuadPart;
 }
 
-int HighResolutionTimer::getMicroseconds() {
-    LARGE_INTEGER t;
-    QueryPerformanceCounter(&t);
-
-    double x = 1000000 * (double(t.QuadPart - initialTime.QuadPart) * reciprocalFreq);
-    return int(int64_t(x));
-}
-
 int HighResolutionTimer::getMilliseconds() {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);

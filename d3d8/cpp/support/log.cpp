@@ -3,7 +3,6 @@
 #include "log.h"
 
 #include <cstdarg>
-#include <cctype>
 #include <cstring>
 #include <cstdio>
 #include <string>
@@ -52,26 +51,6 @@ namespace LOG {
         return sz;
     }
 
-    std::size_t log(const char* fmt, ...) {
-        char buf[4096] = "\0";
-        std::size_t result = 0;
-
-        va_list args;
-        va_start(args, fmt);
-
-        if (fmt) {
-            result = std::vsnprintf(buf, sizeof(buf), fmt, args);
-        } else {
-            result = 4;
-            std::strcpy(buf, "LOG::log(null)\r\n");
-        }
-
-        LOG::write(buf);
-
-        va_end(args);
-        return result;
-    }
-
     std::size_t logline(const char* fmt, ...) {
         char buf[4096] = "\0";
         std::size_t result = 0;
@@ -118,36 +97,6 @@ namespace LOG {
 
         va_end(args);
         return result;
-    }
-
-    std::size_t logbinary(void* addr, std::size_t sz) {
-        char buf[128];
-        const auto* bytes = static_cast<const BYTE*>(addr);
-
-        for (std::size_t y = 0; y < sz; y += 16) {
-            const BYTE* row = bytes + y;
-            std::size_t n = (sz - y < 16) ? (sz - y) : 16;
-            char* s = buf;
-
-            s += std::sprintf(s, "  ");
-            for (std::size_t x = 0; x < n; ++x) {
-                s += std::sprintf(s, "%02X ", (unsigned int)row[x]);
-            }
-
-            s += std::sprintf(s, "    ");
-            for (std::size_t x = 0; x < n; ++x) {
-                if (std::isprint(row[x])) {
-                    *s++ = (char)row[x];
-                } else {
-                    *s++ = '.';
-                }
-            }
-
-            s += std::sprintf(s, "\r\n");
-            write(buf);
-        }
-
-        return sz;
     }
 
     void flush() {

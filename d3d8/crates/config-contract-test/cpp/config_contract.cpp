@@ -12,10 +12,6 @@ std::size_t write(const char*) {
     return 0;
 }
 
-std::size_t log(const char*, ...) {
-    return 0;
-}
-
 std::size_t logline(const char* format, ...) {
     va_list args;
     va_start(args, format);
@@ -23,10 +19,6 @@ std::size_t logline(const char* format, ...) {
     va_end(args);
     std::fputc('\n', stderr);
     return written > 0 ? static_cast<std::size_t>(written) : 0;
-}
-
-std::size_t logbinary(void*, std::size_t) {
-    return 0;
 }
 
 std::size_t winerror(const char*, ...) {

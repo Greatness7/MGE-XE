@@ -53,7 +53,6 @@ class PostShaders {
 
 public:
     static bool init(IDirect3DDevice9* realDevice);
-    static bool initShaderChain();
     static bool loadNewShader(const char* name);
     static bool updateShaderChain();
     static bool checkShaderVersion(ID3DXEffect* effect);
