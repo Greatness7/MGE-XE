@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use itertools::Itertools;
+
 const MAX_PATH_BYTES: usize = 64;
 const ATLAS_PREFIX: &str = "statics\\textures\\_mge_xe_atlas";
 const ATLAS_ALPHA_PREFIX: &str = "statics\\textures\\_mge_xe_atlas_alpha";
@@ -55,9 +57,11 @@ pub fn common_path_rules(path: &str) -> bool {
 
 /// Resolves a distantland-relative path with the backslash path grammar.
 pub fn resolve_relative(root: &Path, relative: &str) -> PathBuf {
-    relative
-        .split('\\')
-        .fold(root.to_path_buf(), |resolved, component| resolved.join(component))
+    let mut resolved = root.to_path_buf();
+    for component in relative.split('\\') {
+        resolved.push(component);
+    }
+    resolved
 }
 
 /// Renders an absolute output path in the distantland-relative inventory grammar.
@@ -65,12 +69,13 @@ pub fn resolve_relative(root: &Path, relative: &str) -> PathBuf {
 /// Returns `None` when `path` lies outside `root`, which for an authoritative write means the
 /// writer escaped the output tree entirely.
 pub fn inventory_relative(root: &Path, path: &Path) -> Option<String> {
-    let relative = path.strip_prefix(root).ok()?;
-    let components: Vec<_> = relative
+    let relative = path
+        .strip_prefix(root)
+        .ok()?
         .components()
         .map(|component| component.as_os_str().to_string_lossy())
-        .collect();
-    (!components.is_empty()).then(|| components.join("\\"))
+        .join("\\");
+    (!relative.is_empty()).then_some(relative)
 }
 
 /// Returns whether `file_name` is a known superseded generator-owned artifact.
