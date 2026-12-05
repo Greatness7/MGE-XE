@@ -320,20 +320,19 @@ pub enum Containment {
 impl ViewFrustum {
     /// Tests a bounding sphere against the frustum.
     pub fn contains_sphere(&self, sphere: &BoundingSphere) -> Containment {
-        let mut distances = [0.0_f32; 6];
-        for (index, plane) in self.frustum.iter().enumerate() {
+        let mut intersects = false;
+        for plane in &self.frustum {
             let distance = plane.dot_coord(sphere.center);
-            distances[index] = distance;
             if distance + sphere.radius < 0.0 {
                 return Containment::Outside;
             }
+            intersects |= distance.abs() < sphere.radius;
         }
-        for distance in distances {
-            if distance.abs() < sphere.radius {
-                return Containment::Intersects;
-            }
+        if intersects {
+            Containment::Intersects
+        } else {
+            Containment::Inside
         }
-        Containment::Inside
     }
 
     /// Tests an oriented bounding box against the frustum.
