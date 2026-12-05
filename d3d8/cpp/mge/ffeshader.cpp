@@ -77,7 +77,7 @@ D3DXHANDLE FixedFunctionShader::ehTexgenTransform, FixedFunctionShader::ehBumpMa
 
 float FixedFunctionShader::sunMultiplier, FixedFunctionShader::ambMultiplier;
 
-std::thread FixedFunctionShader::precacheThread;
+DetachingThread FixedFunctionShader::precacheThread;
 std::mutex FixedFunctionShader::precacheMutex;
 std::mutex FixedFunctionShader::compileMutex;
 unordered_map<FixedFunctionShader::ShaderKey, ID3DXBuffer*, FixedFunctionShader::ShaderKey::hasher> FixedFunctionShader::precompiled;

@@ -3,11 +3,11 @@
 #include "proxydx/d3d8header.h"
 #include "mgeindexedskinning.h"
 #include "dxvk_morrowind_interop.h"
+#include "support/detachingthread.h"
 
 #include <unordered_map>
 #include <vector>
 #include <mutex>
-#include <thread>
 #include <string>
 
 // The legacy Shader Model 3 effect cannot carry more lights than this; its
@@ -189,7 +189,7 @@ class FixedFunctionShader {
         std::vector<D3DXMACRO> macros;
     };
 
-    static std::thread precacheThread;
+    static DetachingThread precacheThread;
     static std::mutex precacheMutex;
     static std::mutex compileMutex;
     static std::unordered_map<ShaderKey, ID3DXBuffer*, ShaderKey::hasher> precompiled;

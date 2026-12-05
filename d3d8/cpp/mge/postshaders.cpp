@@ -1,5 +1,6 @@
 
 #include "proxydx/d3d8header.h"
+#include "support/detachingthread.h"
 #include "support/log.h"
 #include "configuration.h"
 #include "mwpatches.h"
@@ -78,21 +79,8 @@ struct CompiledShader {
     ID3DXBuffer* bytecode;
 };
 
-// The render thread joins this thread in finishChainLoad() or release(). Morrowind calls
-// ExitProcess() when the user declines to continue past an error, which skips release() but still
-// runs this DLL's static destructors. A joinable std::thread would call std::terminate there, so
-// the holder detaches it instead.
-struct ChainCompileThread {
-    std::thread thread;
-
-    ~ChainCompileThread() {
-        if (thread.joinable()) {
-            thread.detach();
-        }
-    }
-};
-
-static ChainCompileThread chainCompileThread;
+// The render thread joins this thread in finishChainLoad() or release().
+static DetachingThread chainCompileThread;
 static std::vector<CompiledShader> compiledChain;
 static std::atomic<bool> chainCompiled{ false };
 static std::atomic<bool> cancelChainCompile{ false };
@@ -218,7 +206,7 @@ std::unique_ptr<MGEShader> PostShaders::createShader(ID3DXEffect* effect, const 
 }
 
 void PostShaders::startChainCompile() {
-    if (chainCompileThread.thread.joinable()) {
+    if (chainCompileThread.joinable()) {
         return; // Already compiling
     }
 
@@ -238,7 +226,7 @@ void PostShaders::startChainCompile() {
     cancelChainCompile = false;
 
     // Compile in the background so the shader compiler does not hold up startup
-    chainCompileThread.thread = std::thread([names = std::move(names), defines = features]() {
+    chainCompileThread = std::thread([names = std::move(names), defines = features]() {
         char path[MAX_PATH];
 
         for (const auto& name : names) {
@@ -267,14 +255,14 @@ void PostShaders::startChainCompile() {
 // while the compile is still running, so per-frame callers can skip post-processing. Callers
 // that read or edit the shader list wait instead, so they never see a partial chain.
 bool PostShaders::finishChainLoad(bool wait) {
-    if (!chainCompileThread.thread.joinable()) {
+    if (!chainCompileThread.joinable()) {
         return true;
     }
     if (!wait && !chainCompiled) {
         return false;
     }
 
-    chainCompileThread.thread.join();
+    chainCompileThread.join();
 
     char path[MAX_PATH];
     for (auto& compiled : compiledChain) {
@@ -604,9 +592,9 @@ void PostShaders::release() {
     auto safeRelease = [](auto*& p) { if (p) { p->Release(); p = nullptr; } };
 
     // Drop an initial chain that was never installed. The next init() compiles it again.
-    if (chainCompileThread.thread.joinable()) {
+    if (chainCompileThread.joinable()) {
         cancelChainCompile = true;
-        chainCompileThread.thread.join();
+        chainCompileThread.join();
         for (auto& compiled : compiledChain) {
             compiled.bytecode->Release();
         }

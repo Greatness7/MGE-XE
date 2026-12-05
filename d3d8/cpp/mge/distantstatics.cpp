@@ -1,4 +1,5 @@
 #include "proxydx/d3d8header.h"
+#include "support/detachingthread.h"
 #include "support/log.h"
 #include "configuration.h"
 #include "distantland.h"
@@ -184,8 +185,6 @@ namespace {
             std::vector<std::uint8_t> indexData;
         };
 
-        ~ResidencyIoWorker() { stop(); }
-
         void start() {
             if (thread.joinable()) {
                 return;
@@ -194,6 +193,8 @@ namespace {
             thread = std::thread([this] { run(); });
         }
 
+        // The release paths call this, but static destruction does not, because ExitProcess() may
+        // have ended the worker while it held mutex.
         void stop() {
             if (!thread.joinable()) {
                 return;
@@ -379,7 +380,7 @@ namespace {
             HANDLE handle = INVALID_HANDLE_VALUE;
         };
 
-        std::thread thread;
+        DetachingThread thread;
         std::mutex mutex;
         std::condition_variable wake;
         std::deque<Request> pending;
