@@ -783,7 +783,6 @@ fn run_generation(
     if let Some(keys) = terrain_plan.carried_emitted_keys() {
         current_state.terrain_records = keys.to_vec();
     }
-    let units = diff.report.clone();
 
     let atlas_plan = run_stage(GenerationStage::CreateTextureAtlas, reporter, || {
         let stage_span = info_span!(
@@ -875,7 +874,7 @@ fn run_generation(
         atlas_plan,
         statics_plan,
         terrain_plan,
-        units,
+        diff.report,
         &current_state,
         base_committed.as_ref(),
         &ctx,
