@@ -700,8 +700,8 @@ struct DistantLand::StaticsLoader {
         expectedFirstComponentIndex = 0;
         expectedFirstPaletteIndex = 0;
         expectedGeometryOffset = header.geometry_blob_offset;
-        StaticMeshesBin::TryAdd(header.texture_blob_offset, header.texture_blob_size, textureBlobEnd);
-        StaticMeshesBin::TryAdd(header.geometry_blob_offset, header.geometry_blob_size, geometryBlobEnd);
+        TryAdd(header.texture_blob_offset, header.texture_blob_size, textureBlobEnd);
+        TryAdd(header.geometry_blob_offset, header.geometry_blob_size, geometryBlobEnd);
     }
 
     // Instrumentation accumulators / totals.
@@ -854,7 +854,7 @@ bool DistantLand::beginStaticsPhase() {
         shard->mapping.releaseSlidingView();
         const auto headerValidation = StaticMeshesBin::ValidateHeader(shard->header, fileSize);
         if (headerValidation != StaticMeshesBin::HeaderValidation::Ok) {
-            const auto detail = StaticMeshesBin::DetailedValidationMessage(shard->header, headerValidation);
+            const auto detail = StaticMeshesBin::ValidationMessage(shard->header, headerValidation);
             LOG::logline("!! %s: %s.", shard->path.c_str(), detail.c_str());
             LOG::flush();
             return false;
@@ -1014,9 +1014,9 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
 
             std::uint64_t texturePathBytes = 0;
             std::uint64_t texturePathEnd = 0;
-            if (!StaticMeshesBin::TryAdd(static_cast<std::uint64_t>(subsetRecord.texture_path_length), 1u, texturePathBytes)
+            if (!TryAdd(static_cast<std::uint64_t>(subsetRecord.texture_path_length), 1u, texturePathBytes)
                 || subsetRecord.texture_path_offset < L.header.texture_blob_offset
-                || !StaticMeshesBin::TryAdd(subsetRecord.texture_path_offset, texturePathBytes, texturePathEnd)
+                || !TryAdd(subsetRecord.texture_path_offset, texturePathBytes, texturePathEnd)
                 || texturePathEnd > L.textureBlobEnd) {
                 LOG::logline("!! static_meshes subset %lu texture path overflows the texture blob.", subsetTableIndex);
                 LOG::flush();
@@ -1030,8 +1030,8 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
             std::uint64_t nextGeometryOffset = 0;
             if (!StaticMeshesBin::TryGetVertexDataBytes(subsetRecord.vertex_count, vertexStride, vertexBytes)
                 || !StaticMeshesBin::TryGetIndexDataBytes(subsetRecord.triangle_count, indexBytes)
-                || !StaticMeshesBin::TryAdd(L.expectedGeometryOffset, vertexBytes, expectedIndexOffset)
-                || !StaticMeshesBin::TryAdd(expectedIndexOffset, indexBytes, nextGeometryOffset)) {
+                || !TryAdd(L.expectedGeometryOffset, vertexBytes, expectedIndexOffset)
+                || !TryAdd(expectedIndexOffset, indexBytes, nextGeometryOffset)) {
                 LOG::logline("!! static_meshes subset %lu geometry sizes overflow.", subsetTableIndex);
                 LOG::flush();
                 return false;

@@ -59,6 +59,36 @@ struct DistantStatic {
 };
 #pragma pack(pop)
 
+// Overflow-checked arithmetic and magic printing shared by both formats. TryAdd and TryMultiply
+// return false on overflow without writing result.
+inline bool TryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
+    if (a > std::numeric_limits<std::uint64_t>::max() - b) {
+        return false;
+    }
+
+    result = a + b;
+    return true;
+}
+
+inline bool TryMultiply(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
+    if (a != 0 && b > std::numeric_limits<std::uint64_t>::max() / a) {
+        return false;
+    }
+
+    result = a * b;
+    return true;
+}
+
+inline std::string PrintableMagic(const std::uint8_t magic[8]) {
+    std::string result;
+    result.reserve(8);
+    for (int i = 0; i < 8; ++i) {
+        const auto byte = magic[i];
+        result.push_back((byte >= 32 && byte <= 126) ? static_cast<char>(byte) : '.');
+    }
+    return result;
+}
+
 namespace StaticMeshesBin {
     static constexpr std::uint8_t FileMagic[8] = { 'X', 'E', 'S', 'T', 'A', 'T', '0', '6' };
     static constexpr std::uint32_t FileVersion = 6;
@@ -305,24 +335,6 @@ namespace StaticMeshesBin {
         return std::memcmp(header.magic, FileMagic, sizeof(FileMagic)) == 0;
     }
 
-    inline bool TryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-        if (a > std::numeric_limits<std::uint64_t>::max() - b) {
-            return false;
-        }
-
-        result = a + b;
-        return true;
-    }
-
-    inline bool TryMultiply(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-        if (a != 0 && b > std::numeric_limits<std::uint64_t>::max() / a) {
-            return false;
-        }
-
-        result = a * b;
-        return true;
-    }
-
     inline bool RangeWithinFile(std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize) {
         if (offset > fileSize) {
             return false;
@@ -490,61 +502,10 @@ namespace StaticMeshesBin {
         return HeaderValidation::Ok;
     }
 
-    inline std::string PrintableMagic(const std::uint8_t magic[8]) {
-        std::string result;
-        result.reserve(8);
-        for (int i = 0; i < 8; ++i) {
-            const auto byte = magic[i];
-            result.push_back((byte >= 32 && byte <= 126) ? static_cast<char>(byte) : '.');
-        }
-        return result;
-    }
-
-    inline const char* ValidationMessage(HeaderValidation validation) {
+    inline std::string ValidationMessage(const StaticMeshesFileHeader& header, HeaderValidation validation) {
         switch (validation) {
         case HeaderValidation::Ok:
             return "ok";
-        case HeaderValidation::InvalidMagic:
-            return "static_meshes magic must be XESTAT06";
-        case HeaderValidation::UnsupportedVersion:
-            return "static_meshes version must be 6";
-        case HeaderValidation::InvalidHeaderSize:
-            return "static_meshes header_size must be 160";
-        case HeaderValidation::InvalidStaticRecordSize:
-            return "static_meshes static_record_size must be 52";
-        case HeaderValidation::InvalidSubsetRecordSize:
-            return "static_meshes subset_record_size must be 152";
-        case HeaderValidation::InvalidComponentRecordSize:
-            return "static_meshes component_record_size must be 16";
-        case HeaderValidation::InvalidPaletteRecordSize:
-            return "static_meshes palette_record_size must be 16";
-        case HeaderValidation::UnsupportedVertexStride:
-            return "static_meshes vertex_stride must be 20";
-        case HeaderValidation::UnsupportedGrassVertexStride:
-            return "static_meshes grass_vertex_stride must be 20";
-        case HeaderValidation::InvalidReservedField:
-            return "static_meshes reserved field must be 0";
-        case HeaderValidation::UnsupportedIndexElementSize:
-            return "static_meshes index_element_size must be 2";
-        case HeaderValidation::InvalidStaticTable:
-            return "static_meshes static table size is inconsistent";
-        case HeaderValidation::InvalidSubsetTable:
-            return "static_meshes subset table size is inconsistent";
-        case HeaderValidation::InvalidComponentTable:
-            return "static_meshes component table size is inconsistent";
-        case HeaderValidation::InvalidPaletteTable:
-            return "static_meshes palette table size is inconsistent";
-        case HeaderValidation::InvalidSectionLayout:
-            return "static_meshes section offsets are invalid or overlapping";
-        case HeaderValidation::InvalidGeometryBlob:
-            return "static_meshes geometry blob must end at EOF";
-        default:
-            return "unknown static_meshes validation error";
-        }
-    }
-
-    inline std::string DetailedValidationMessage(const StaticMeshesFileHeader& header, HeaderValidation validation) {
-        switch (validation) {
         case HeaderValidation::InvalidMagic:
             return "static_meshes magic must be XESTAT06 (got '" + PrintableMagic(header.magic) + "')";
         case HeaderValidation::UnsupportedVersion:
@@ -567,8 +528,20 @@ namespace StaticMeshesBin {
             return "static_meshes reserved field must be 0 (got " + std::to_string(header.reserved) + ")";
         case HeaderValidation::UnsupportedIndexElementSize:
             return "static_meshes index_element_size must be 2 (got " + std::to_string(header.index_element_size) + ")";
+        case HeaderValidation::InvalidStaticTable:
+            return "static_meshes static table size is inconsistent";
+        case HeaderValidation::InvalidSubsetTable:
+            return "static_meshes subset table size is inconsistent";
+        case HeaderValidation::InvalidComponentTable:
+            return "static_meshes component table size is inconsistent";
+        case HeaderValidation::InvalidPaletteTable:
+            return "static_meshes palette table size is inconsistent";
+        case HeaderValidation::InvalidSectionLayout:
+            return "static_meshes section offsets are invalid or overlapping";
+        case HeaderValidation::InvalidGeometryBlob:
+            return "static_meshes geometry blob must end at EOF";
         default:
-            return ValidationMessage(validation);
+            return "unknown static_meshes validation error";
         }
     }
 }
@@ -659,24 +632,6 @@ namespace TerrainBin {
 
     inline bool HasExpectedMagic(const TerrainFileHeader& header) {
         return std::memcmp(header.magic, FileMagic, sizeof(FileMagic)) == 0;
-    }
-
-    inline bool TryMultiply(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-        if (a != 0 && b > std::numeric_limits<std::uint64_t>::max() / a) {
-            return false;
-        }
-
-        result = a * b;
-        return true;
-    }
-
-    inline bool TryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-        if (a > std::numeric_limits<std::uint64_t>::max() - b) {
-            return false;
-        }
-
-        result = a + b;
-        return true;
     }
 
     inline bool TryGetVertexDataBytes(std::uint32_t vertexCount, std::uint64_t& result) {
@@ -790,14 +745,14 @@ namespace TerrainBin {
         return HeaderValidation::Ok;
     }
 
-    inline const char* ValidationMessage(HeaderValidation validation) {
+    inline std::string ValidationMessage(const TerrainFileHeader& header, HeaderValidation validation) {
         switch (validation) {
         case HeaderValidation::Ok:
             return "ok";
         case HeaderValidation::InvalidMagic:
-            return "terrain.bin magic must be XELAND02";
+            return "terrain.bin magic must be XELAND02 (got '" + PrintableMagic(header.magic) + "')";
         case HeaderValidation::UnsupportedVersion:
-            return "terrain.bin version must be 2";
+            return "terrain.bin version must be 2 (got " + std::to_string(header.version) + ")";
         case HeaderValidation::InvalidCellSize:
             return "terrain.bin cell_size must be finite and positive";
         case HeaderValidation::InvalidPatchSize:
@@ -809,41 +764,6 @@ namespace TerrainBin {
         case HeaderValidation::InvalidWorldSize:
             return "terrain.bin world_size must match cell_size_xy * cell_size";
         case HeaderValidation::InvalidAtlasLayout:
-            return "terrain.bin source atlas layout fields are inconsistent";
-        case HeaderValidation::InvalidMaterialLayout:
-            return "terrain.bin material_size_xy must match the patch grid";
-        case HeaderValidation::InvalidPatternLayout:
-            return "terrain.bin blend-pattern layout fields are inconsistent";
-        case HeaderValidation::UnsupportedVertexStride:
-            return "terrain.bin vertex_stride must be 20";
-        case HeaderValidation::UnsupportedIndexFormat:
-            return "terrain.bin file_index_format must be 2 (per-mesh u16/u32 inferred from vertex_count)";
-        default:
-            return "unknown terrain.bin validation error";
-        }
-    }
-
-    inline std::string PrintableMagic(const std::uint8_t magic[8]) {
-        std::string result;
-        result.reserve(8);
-        for (int i = 0; i < 8; ++i) {
-            const auto byte = magic[i];
-            result.push_back((byte >= 32 && byte <= 126) ? static_cast<char>(byte) : '.');
-        }
-        return result;
-    }
-
-    inline std::string DetailedValidationMessage(const TerrainFileHeader& header, HeaderValidation validation) {
-        switch (validation) {
-        case HeaderValidation::InvalidMagic:
-            return "terrain.bin magic must be XELAND02 (got '" + PrintableMagic(header.magic) + "')";
-        case HeaderValidation::UnsupportedVersion:
-            return "terrain.bin version must be 2 (got " + std::to_string(header.version) + ")";
-        case HeaderValidation::UnsupportedVertexStride:
-            return "terrain.bin vertex_stride must be 20 (got " + std::to_string(header.vertexStride) + ")";
-        case HeaderValidation::UnsupportedIndexFormat:
-            return "terrain.bin file_index_format must be 2 (per-mesh u16/u32 inferred from vertex_count, got " + std::to_string(header.fileIndexFormat) + ")";
-        case HeaderValidation::InvalidAtlasLayout:
             return std::string("terrain.bin source atlas layout fields are inconsistent (atlas_size=")
                 + std::to_string(header.atlasSize)
                 + ", logical_tile_size=" + std::to_string(header.logicalTileSize)
@@ -853,8 +773,16 @@ namespace TerrainBin {
                 + ", atlas_max_lod=" + std::to_string(header.atlasMaxLod)
                 + "); logical_tile_size must be 64, 128, 256, or 512, physical_tile_size must equal"
                 + " logical_tile_size + 2*gutter_size, and tiles_per_row*physical_tile_size must not exceed atlas_size";
+        case HeaderValidation::InvalidMaterialLayout:
+            return "terrain.bin material_size_xy must match the patch grid";
+        case HeaderValidation::InvalidPatternLayout:
+            return "terrain.bin blend-pattern layout fields are inconsistent";
+        case HeaderValidation::UnsupportedVertexStride:
+            return "terrain.bin vertex_stride must be 20 (got " + std::to_string(header.vertexStride) + ")";
+        case HeaderValidation::UnsupportedIndexFormat:
+            return "terrain.bin file_index_format must be 2 (per-mesh u16/u32 inferred from vertex_count, got " + std::to_string(header.fileIndexFormat) + ")";
         default:
-            return ValidationMessage(validation);
+            return "unknown terrain.bin validation error";
         }
     }
 

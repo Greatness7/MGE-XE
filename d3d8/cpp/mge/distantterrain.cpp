@@ -130,7 +130,7 @@ namespace {
 
         TerrainBin::HeaderValidation validation = TerrainBin::ValidateHeader(terrainFile.header);
         if (validation != TerrainBin::HeaderValidation::Ok) {
-            const auto detail = TerrainBin::DetailedValidationMessage(terrainFile.header, validation);
+            const auto detail = TerrainBin::ValidationMessage(terrainFile.header, validation);
             LOG::logline("%s %s.", TerrainInitLogPrefix, detail.c_str());
             LOG::flush();
             return false;
