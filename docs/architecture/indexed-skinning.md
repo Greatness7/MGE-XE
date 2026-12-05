@@ -259,10 +259,9 @@ signal from the hook — the object must always come back with a valid partition
 
 ## 5. Capability handshake
 
-A standard Direct3D cap is not a sufficient authorization token. An *unpatched* MGE
-passes underlying caps straight through, so it could advertise a custom DXVK's larger
-palette while its own shaders still ignore bone indices. The hook module queries a small
-versioned private COM interface from the D3D8 device instead:
+A standard Direct3D cap is not a sufficient authorization token, because the underlying
+device's matrix count says nothing about whether MGE's shaders read bone indices. The hook
+module queries a small versioned private COM interface from the D3D8 device instead:
 
 ```cpp
 struct MgeIndexedSkinningCaps {
@@ -275,6 +274,10 @@ struct IMgeIndexedSkinningCaps : IUnknown {
 };
 ```
 
+The interface dates from when a fork of MWSE carried the hooks (§7). Both sides now live in
+`d3d8.dll`. The interface stays because it reaches the authorizing device through the
+device pointer the engine already holds, so nothing has to track which device is live.
+
 `MGEProxyDevice::QueryInterface` recognizes the private GUID before forwarding unknown
 GUIDs onward. `GetIndexedSkinningCaps` is the feature's single composite authorization
 point and reports a zero palette unless *all* of:
@@ -285,10 +288,10 @@ point and reports a zero palette unless *all* of:
   `XE Main.fx` and `XE Depth.fx` expose the indexed shadow and depth passes,
 - the underlying device reports enough indexed matrices.
 
-In the normal MGE rendering mode, all four conditions are required. MGE-disabled and
-proxy-only modes intentionally skip the MGE shader checks because they do not use the
-replacement shader path; those modes still require installed hooks, the setting, and
-enough device matrices.
+Only the normal MGE rendering mode can authorize the feature, and it requires all four
+conditions. MGE-disabled mode hands Morrowind the system D3D8, and proxy-only mode creates
+a plain `ProxyDevice`, which forwards the private GUID to the D3D9 device. Neither creates
+an `MGEProxyDevice`, so the hooks never install.
 
 When authorized it reports
 `min(MGE_INDEXED_SKINNING_PALETTE_SIZE, underlyingCaps.MaxVertexBlendMatrixIndex + 1)`.
