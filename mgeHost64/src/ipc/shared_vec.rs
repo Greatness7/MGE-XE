@@ -156,7 +156,7 @@ pub struct SharedVec {
 
 impl SharedVec {
     /// Owns the local mapping views and the duplicated handles the 32-bit client uses
-    /// for the same storage.
+    /// for the same storage. Fills `params`' OUT fields only on success.
     #[allow(clippy::cast_ptr_alignment)]
     pub fn create(id: VecId, client_process: HANDLE, params: &mut AllocVecParameters) -> Result<Self, HostError> {
         let layout = SharedVecLayout::from_request(
@@ -210,12 +210,6 @@ impl SharedVec {
         std::mem::forget(update_event);
         std::mem::forget(complete_event);
 
-        params.reserved_bytes = layout.reserved_bytes;
-        params.window_bytes = layout.window_bytes;
-        params.header_bytes = layout.header_bytes;
-        params.shared_mem32 = remote_handles.shared_mem32;
-        params.id = id;
-
         let mut result = Self {
             id,
             layout,
@@ -228,6 +222,13 @@ impl SharedVec {
         if params.initial_capacity > 0 {
             result.reserve(params.initial_capacity)?;
         }
+
+        // The client maps any id other than INVALID_VECTOR, so fill these only once nothing can fail.
+        params.reserved_bytes = layout.reserved_bytes;
+        params.window_bytes = layout.window_bytes;
+        params.header_bytes = layout.header_bytes;
+        params.shared_mem32 = remote_handles.shared_mem32;
+        params.id = id;
         Ok(result)
     }
 
@@ -535,6 +536,7 @@ mod tests {
     use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
 
     use super::*;
+    use crate::abi::INVALID_VECTOR;
     use crate::win::{create_auto_reset_event, create_reserved_mapping};
 
     #[test]
@@ -642,6 +644,24 @@ mod tests {
     fn reserve_rejects_capacity_beyond_max_size() {
         let mut vec = SharedVec::create_for_tests::<u32>(4, 2).unwrap();
         assert!(vec.reserve(vec.layout.max_size + 1).is_err());
+    }
+
+    #[test]
+    fn failed_initial_reserve_leaves_out_fields_unset() {
+        let mut params = AllocVecParameters {
+            id: INVALID_VECTOR,
+            max_capacity_in_elements: 4,
+            window_size_in_elements: 1,
+            element_size: size_of::<u32>() as u32,
+            initial_capacity: u32::MAX,
+            ..AllocVecParameters::default()
+        };
+        let client_process = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
+
+        assert!(SharedVec::create(1, client_process, &mut params).is_err());
+        assert_eq!(params.id, INVALID_VECTOR);
+        assert_eq!(params.shared_mem32, 0);
+        assert_eq!(params.reserved_bytes, 0);
     }
 
     #[test]
