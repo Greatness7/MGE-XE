@@ -28,6 +28,39 @@ impl MeshSink for SharedVecMeshSink<'_> {
     }
 }
 
+/// Reusable buffers for sorting a visible set by render state.
+///
+/// Sorting `(key, index)` pairs moves 16 bytes per step where whole meshes move 88, and nothing
+/// allocates once both buffers have grown. The index breaks ties, so meshes with equal state keep
+/// the order traversal produced them in, as a stable sort would.
+#[derive(Default)]
+pub struct SortScratch {
+    meshes: Vec<RenderMesh>,
+    order: Vec<(u64, u32)>,
+}
+
+impl SortScratch {
+    /// Replaces the buffered meshes with the contents of `output`.
+    fn load(&mut self, output: &SharedVec) {
+        self.meshes.clear();
+        self.meshes.reserve(output.size() as usize);
+        output.for_each(|mesh| self.meshes.push(mesh));
+    }
+
+    /// Returns the buffered meshes ordered by render state.
+    fn sorted_by_state(&mut self) -> impl Iterator<Item = RenderMesh> + '_ {
+        self.order.clear();
+        self.order.extend(
+            self.meshes
+                .iter()
+                .enumerate()
+                .map(|(index, mesh)| (mesh.state_key(), index as u32)),
+        );
+        self.order.sort_unstable();
+        self.order.iter().map(|&(_, index)| self.meshes[index as usize])
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StaticTreeKind {
     Near,
@@ -605,7 +638,7 @@ impl DistantLandState {
     pub fn get_visible_meshes_coarse(
         &self,
         output: &mut SharedVec,
-        scratch: &mut Vec<RenderMesh>,
+        scratch: &mut SortScratch,
         view_frustum: &ViewFrustum,
         sort: VisibleSetSort,
         set_flags: u32,
@@ -623,7 +656,7 @@ impl DistantLandState {
     pub fn get_visible_meshes(
         &self,
         output: &mut SharedVec,
-        scratch: &mut Vec<RenderMesh>,
+        scratch: &mut SortScratch,
         view_frustum: &ViewFrustum,
         view_sphere: D3dxVector4,
         bands: Option<TierBands>,
@@ -637,7 +670,7 @@ impl DistantLandState {
     fn collect_visible_meshes(
         &self,
         output: &mut SharedVec,
-        scratch: &mut Vec<RenderMesh>,
+        scratch: &mut SortScratch,
         view_frustum: &ViewFrustum,
         view_sphere: Option<D3dxVector4>,
         bands: Option<TierBands>,
@@ -690,12 +723,10 @@ impl DistantLandState {
         // Preserve append semantics by including any existing output in the persistent sort buffer.
         // Sorting before the final write avoids a temporary Vec and an extra shared-memory round trip.
         let existing_size = output.size();
-        scratch.clear();
-        scratch.reserve(existing_size as usize);
-        output.for_each(|mesh| scratch.push(mesh));
+        scratch.load(output);
         self.collect_from_flags(
             world_space,
-            scratch,
+            &mut scratch.meshes,
             view_frustum,
             view_sphere,
             bands,
@@ -704,14 +735,14 @@ impl DistantLandState {
             &mut stats,
         )?;
 
-        let final_size = u32::try_from(scratch.len())
+        let final_size = u32::try_from(scratch.meshes.len())
             .map_err(|_| HostError::init("Visible mesh count exceeds shared vector size limit"))?;
         output.reserve(final_size)?;
-        match sort {
-            VisibleSetSort::ByState => scratch.sort_by(RenderMesh::compare_by_state),
+        let sorted = match sort {
+            VisibleSetSort::ByState => scratch.sorted_by_state(),
             VisibleSetSort::None => unreachable!("the unsorted path returns above"),
-        }
-        for (index, mesh) in scratch.iter().copied().enumerate() {
+        };
+        for (index, mesh) in sorted.enumerate() {
             let index = index as u32;
             if index < existing_size {
                 output.set(index, mesh);
@@ -793,9 +824,14 @@ impl DistantLandState {
     }
 
     /// Sorts the existing visible set in place.
-    pub fn sort_visible_set(&self, output: &mut SharedVec, scratch: &mut Vec<RenderMesh>, sort: VisibleSetSort) {
+    pub fn sort_visible_set(&self, output: &mut SharedVec, scratch: &mut SortScratch, sort: VisibleSetSort) {
         match sort {
-            VisibleSetSort::ByState => output.sort_render_meshes(scratch, RenderMesh::compare_by_state),
+            VisibleSetSort::ByState => {
+                scratch.load(output);
+                for (index, mesh) in scratch.sorted_by_state().enumerate() {
+                    output.set(index as u32, mesh);
+                }
+            }
             VisibleSetSort::None => {}
         }
     }

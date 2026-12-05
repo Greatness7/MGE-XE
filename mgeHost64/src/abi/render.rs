@@ -1,6 +1,5 @@
 use crate::abi::math::{BoundingSphere, D3dxMatrix, D3dxVector3};
 use bytemuck::{Pod, Zeroable};
-use std::cmp::Ordering;
 
 /// Dynamic-visibility toggle for a group of meshes owned by the client.
 #[repr(C)]
@@ -51,9 +50,9 @@ pub struct RenderMesh {
 }
 
 impl RenderMesh {
-    /// Sort comparator resolving priority by render state (texture -> vertex buffer).
-    pub fn compare_by_state(lhs: &Self, rhs: &Self) -> Ordering {
-        lhs.tex.cmp(&rhs.tex).then(lhs.v_buffer.cmp(&rhs.v_buffer))
+    /// Sort key ordering by render state: texture, then vertex buffer.
+    pub fn state_key(&self) -> u64 {
+        (u64::from(self.tex) << 32) | u64::from(self.v_buffer)
     }
 }
 

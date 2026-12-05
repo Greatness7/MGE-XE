@@ -1,4 +1,3 @@
-use std::cmp::Ordering;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::NonNull;
@@ -8,7 +7,7 @@ use bytemuck::Pod;
 use tracing::error;
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 
-use crate::abi::{AllocVecParameters, Handle64, MAX_WAIT, RenderMesh, VecId, VecShare};
+use crate::abi::{AllocVecParameters, Handle64, MAX_WAIT, VecId, VecShare};
 use crate::error::HostError;
 use crate::win::{
     MappedView, OwnedHandle, allocation_granularity, close_remote_handle, commit_pages, create_auto_reset_event,
@@ -468,21 +467,6 @@ impl SharedVec {
         let mut output = Vec::with_capacity(self.size() as usize);
         self.for_each(|value| output.push(value));
         output
-    }
-
-    /// Sorts the stored `RenderMesh` elements in place using a scratch buffer.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the vector's elements aren't `RenderMesh`.
-    pub fn sort_render_meshes(&mut self, scratch: &mut Vec<RenderMesh>, ordering: fn(&RenderMesh, &RenderMesh) -> Ordering) {
-        scratch.clear();
-        scratch.reserve(self.size() as usize);
-        self.for_each(|mesh| scratch.push(mesh));
-        scratch.sort_by(ordering);
-        for (index, value) in scratch.iter().copied().enumerate() {
-            self.set(index as u32, value);
-        }
     }
 
     /// Creates a self-contained vector that uses the current process as both producer and consumer.

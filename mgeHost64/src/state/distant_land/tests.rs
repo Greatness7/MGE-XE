@@ -609,7 +609,7 @@ fn worker_lifecycle_dropped_mid_build_joins_cleanly() {
 
 fn collect_precise_meshes(state: &DistantLandState, set_flags: u32) -> Vec<RenderMesh> {
     let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
-    let mut scratch = Vec::new();
+    let mut scratch = SortScratch::default();
     state
         .get_visible_meshes(
             &mut output,
@@ -628,7 +628,7 @@ fn collect_precise_meshes(state: &DistantLandState, set_flags: u32) -> Vec<Rende
 fn unsorted_queries_append_to_existing_output() {
     let state = build_state();
     let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
-    let mut scratch = Vec::new();
+    let mut scratch = SortScratch::default();
     let frustum = test_frustum();
 
     state
@@ -646,7 +646,10 @@ fn unsorted_queries_append_to_existing_output() {
 fn sorted_queries_append_then_sort_the_full_output() {
     let state = build_state();
     let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
-    let mut scratch = vec![sentinel_mesh(999, 999)];
+    let mut scratch = SortScratch {
+        meshes: vec![sentinel_mesh(999, 999)],
+        ..SortScratch::default()
+    };
     let frustum = test_frustum();
 
     output.push(sentinel_mesh(15, 9)).unwrap();
@@ -657,11 +660,25 @@ fn sorted_queries_append_then_sort_the_full_output() {
     let meshes = output.read_all::<RenderMesh>();
     let textures: Vec<u32> = meshes.iter().map(|mesh| mesh.tex).collect();
     assert_eq!(textures, vec![10, 15, 20]);
-    assert!(
-        meshes
-            .windows(2)
-            .all(|pair| RenderMesh::compare_by_state(&pair[0], &pair[1]) != std::cmp::Ordering::Greater)
-    );
+    assert!(meshes.windows(2).all(|pair| pair[0].state_key() <= pair[1].state_key()));
+}
+
+/// Placements of one subset share a state key, and sorting keeps them in the order traversal
+/// produced them, so a set truncated after sorting keeps the same ones each time.
+#[test]
+fn sorting_keeps_equal_state_meshes_in_traversal_order() {
+    let state = build_state();
+    let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
+    for (order, (tex, v_buffer)) in [(20, 2), (10, 1), (20, 2), (10, 1), (20, 1)].into_iter().enumerate() {
+        let mut mesh = sentinel_mesh(tex, v_buffer);
+        mesh.verts = order as i32;
+        output.push(mesh).unwrap();
+    }
+
+    state.sort_visible_set(&mut output, &mut SortScratch::default(), VisibleSetSort::ByState);
+
+    let order: Vec<i32> = output.read_all::<RenderMesh>().iter().map(|mesh| mesh.verts).collect();
+    assert_eq!(order, vec![1, 3, 4, 0, 2]);
 }
 
 fn assert_prepare_horizon_reuses_cache_for_same_eye(hierarchical: bool) {
@@ -1780,7 +1797,7 @@ fn only_resident_placements_reach_a_visible_set() {
     });
     let visible = |state: &DistantLandState| {
         let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
-        let mut scratch = Vec::new();
+        let mut scratch = SortScratch::default();
         let frustum = test_frustum_with_extent(20000.0);
         state
             .get_visible_meshes(

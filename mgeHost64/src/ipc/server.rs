@@ -13,7 +13,7 @@ use crate::abi::{
 use crate::config::Configuration;
 use crate::error::HostError;
 use crate::ipc::shared_vec::SharedVec;
-use crate::state::distant_land::DistantLandState;
+use crate::state::distant_land::{DistantLandState, SortScratch};
 use crate::state::quadtree::TierBands;
 use crate::win::{MappedView, OwnedHandle, StartupHandles, map_view, set_event, wait_multiple};
 use distantland::output_index::OutputSnapshot;
@@ -38,7 +38,7 @@ pub struct Server {
     vecs: Vec<Option<SharedVec>>,
     free_vecs: VecDeque<VecId>,
     distant_land: DistantLandState,
-    sort_scratch: Vec<RenderMesh>,
+    sort_scratch: SortScratch,
     output_state: SharedOutputState,
 }
 
@@ -104,7 +104,7 @@ impl Server {
             vecs: Vec::new(),
             free_vecs: VecDeque::new(),
             distant_land: DistantLandState::new(configuration),
-            sort_scratch: Vec::new(),
+            sort_scratch: SortScratch::default(),
             output_state,
         }
     }
@@ -486,7 +486,7 @@ mod tests {
             vecs: vec![None],
             free_vecs: VecDeque::from([0]),
             distant_land: DistantLandState::new(Configuration::default()),
-            sort_scratch: Vec::new(),
+            sort_scratch: SortScratch::default(),
             output_state: Arc::new(Mutex::new(OutputState::default())),
         }
     }
