@@ -319,6 +319,17 @@ pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, Terr
     let header = read_header(&mut reader)?;
     validate_header(&header)?;
 
+    // Every mesh starts with a header, so a count whose headers alone overrun the file is corrupt.
+    // Checking before the reserve keeps such a count from aborting the host on a failed allocation.
+    let mesh_headers_size = (header.mesh_count as usize).saturating_mul(TERRAIN_MESH_HEADER_SIZE);
+    if mesh_headers_size > reader.remaining() {
+        return Err(TerrainFormatError::UnexpectedEof {
+            offset: reader.offset(),
+            needed: mesh_headers_size,
+            remaining: reader.remaining(),
+        });
+    }
+
     let mut meshes = Vec::with_capacity(header.mesh_count as usize);
     for _ in 0..header.mesh_count {
         let mesh_header = read_mesh_header(&mut reader)?;
@@ -549,6 +560,22 @@ mod tests {
 
         let error = parse_terrain_file_layout(&bytes).expect_err("vertex stride must be validated");
         assert_eq!(error, TerrainFormatError::UnsupportedVertexStride(16));
+    }
+
+    #[test]
+    fn parser_rejects_mesh_count_beyond_file_size() {
+        let mut bytes = build_minimal_fixture();
+        bytes[112..116].copy_from_slice(&u32::MAX.to_le_bytes());
+
+        let error = parse_terrain_file_layout(&bytes).expect_err("mesh count must fit in the file");
+        assert_eq!(
+            error,
+            TerrainFormatError::UnexpectedEof {
+                offset: TERRAIN_HEADER_SIZE,
+                needed: u32::MAX as usize * TERRAIN_MESH_HEADER_SIZE,
+                remaining: bytes.len() - TERRAIN_HEADER_SIZE,
+            }
+        );
     }
 
     #[test]
