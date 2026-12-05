@@ -133,7 +133,6 @@ pub struct ConfigDocument {
     writes_disabled: bool,
     warnings: Vec<Warning>,
     diagnostic: Option<String>,
-    forced_paths: Vec<String>,
 }
 
 #[derive(Debug, Error)]
@@ -175,7 +174,6 @@ impl ConfigDocument {
                     writes_disabled: false,
                     warnings,
                     diagnostic: None,
-                    forced_paths: Vec::new(),
                 },
                 Err(error) => Self::invalid_fallback(path, error.to_string()),
             },
@@ -192,7 +190,6 @@ impl ConfigDocument {
                     writes_disabled: false,
                     warnings,
                     diagnostic: None,
-                    forced_paths: Vec::new(),
                 }
             }
             Err(error) => Self::invalid_fallback(path.clone(), format!("read {}: {error}", path.display())),
@@ -213,7 +210,6 @@ impl ConfigDocument {
             writes_disabled: true,
             warnings,
             diagnostic: Some(diagnostic),
-            forced_paths: Vec::new(),
         }
     }
 
@@ -236,7 +232,6 @@ impl ConfigDocument {
     pub fn replace_settings(&mut self, mut settings: Settings) -> Result<(), ConfigError> {
         self.warnings = validate(&mut settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
         self.settings = settings;
-        self.forced_paths.clear();
         Ok(())
     }
 
@@ -254,7 +249,6 @@ impl ConfigDocument {
         }
         self.settings = defaults;
         self.warnings.clear();
-        self.forced_paths.clear();
     }
 
     pub fn warnings(&self) -> &[Warning] {
@@ -295,7 +289,6 @@ impl ConfigDocument {
         self.writes_disabled = false;
         self.warnings = warnings;
         self.diagnostic = None;
-        self.forced_paths.clear();
         Ok(())
     }
 
@@ -327,29 +320,26 @@ impl ConfigDocument {
             .replace("\r\n", "\n")
             .parse()
             .expect("embedded defaults are valid TOML");
-        complete_missing_entries(self.document.as_table_mut(), template.as_table(), baseline.as_table());
-        merge_changed_tables(self.document.as_table_mut(), baseline.as_table(), current.as_table());
-        for path in &self.forced_paths {
-            let segments = path.split('.').collect::<Vec<_>>();
-            if let Some(value) = current_value_at_path(current.as_table(), &segments) {
-                force_value_into_table(self.document.as_table_mut(), &segments, value);
-            }
-        }
+        // The merge works on a copy that is kept only once the file is written. A failed write
+        // leaves the document matching the baseline, so a retry merges against the same values.
+        let mut document = self.document.clone();
+        complete_missing_entries(document.as_table_mut(), template.as_table(), baseline.as_table());
+        merge_changed_tables(document.as_table_mut(), baseline.as_table(), current.as_table());
         // Values written before narrowing existed, or edited by hand, are only rewritten when
         // they change. Narrowing the schema's own tables in place clears those out too; every
         // float under them loads as `f32`, so the spelling changes and the value does not.
         for (key, _) in current.as_table().iter() {
-            if let Some(item) = self.document.get_mut(key) {
+            if let Some(item) = document.get_mut(key) {
                 NarrowFloats.visit_item_mut(item);
             }
         }
-        let bytes = self.document.to_string().into_bytes();
+        let bytes = document.to_string().into_bytes();
         atomic_replace(&self.path, &bytes, self.revision != Revision::Missing)?;
+        self.document = document;
         self.revision = Revision::Present(hash_bytes(&bytes));
         self.state = OpenState::Valid;
         self.baseline = self.settings.clone();
         self.warnings.clear();
-        self.forced_paths.clear();
         Ok(())
     }
 
@@ -419,7 +409,6 @@ impl ConfigDocument {
     pub fn set_number(&mut self, path: &str, value: f64) -> Result<(), ConfigError> {
         self.settings.set_number(path, value).map_err(ConfigError::Schema)?;
         self.warnings = validate_bounds(&mut self.settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
-        self.forced_paths.push(path.into());
         Ok(())
     }
 
@@ -430,7 +419,6 @@ impl ConfigDocument {
     pub fn set_string(&mut self, path: &str, value: &str) -> Result<(), ConfigError> {
         self.settings.set_string(path, value).map_err(ConfigError::Schema)?;
         self.warnings = validate_bounds(&mut self.settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
-        self.forced_paths.push(path.into());
         Ok(())
     }
 

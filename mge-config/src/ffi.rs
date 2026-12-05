@@ -303,7 +303,7 @@ pub unsafe fn reload(document: *mut FfiDocument) -> FfiStatus {
     }
 }
 
-/// Saves runtime-owned forced paths, refusing a stale document revision.
+/// Saves the document, refusing a stale revision.
 ///
 /// # Safety
 /// `document` is a live mutable handle owned by the calling thread.

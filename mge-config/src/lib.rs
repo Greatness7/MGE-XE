@@ -764,6 +764,35 @@ function = 3
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_save_retried_after_a_failed_replace_writes_the_current_values() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
+        let root = test_root("failed-replace");
+        let path = root.join(FILE_NAME);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, DEFAULT_DOCUMENT).unwrap();
+        let mut document = ConfigDocument::open(&path);
+        let original = document.get_number("render.fov").unwrap();
+        document.set_number("render.fov", 91.0).unwrap();
+
+        // A reader that refuses to share delete access makes the rename onto the file fail.
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        assert!(matches!(document.save(), Err(ConfigError::Replace { .. })));
+        drop(reader);
+
+        document.set_number("render.fov", original).unwrap();
+        document.save().unwrap();
+        assert_eq!(ConfigDocument::open(&path).get_number("render.fov"), Some(original));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn creation_collision_never_overwrites_the_new_file() {
         let root = test_root("creation-collision");
