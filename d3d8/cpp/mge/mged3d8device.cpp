@@ -81,8 +81,8 @@ MGEProxyDevice::MGEProxyDevice(IDirect3DDevice9* real, ProxyD3D* d3d) : ProxyDev
         s->colorOp = D3DTOP_DISABLE;
         s->alphaOp = D3DTOP_DISABLE;
         s->colorArg1 = s->alphaArg1 = D3DTA_TEXTURE;
-        s->colorArg2 = s->alphaArg2 = D3DTA_CURRENT;
-        s->colorArg0 = s->alphaArg0 = s->resultArg = D3DTA_CURRENT;
+        s->colorArg2 = D3DTA_CURRENT;
+        s->colorArg0 = D3DTA_CURRENT;
         D3DXMatrixIdentity(&s->textureTransform);
     }
     lightrs.ambientWhite = false;
@@ -855,9 +855,6 @@ void captureFragmentRenderState(DWORD a, D3DTEXTURESTAGESTATETYPE b, DWORD c) {
     case D3DTSS_ALPHAARG1:
         s->alphaArg1 = (BYTE)c;
         break;
-    case D3DTSS_ALPHAARG2:
-        s->alphaArg2 = (BYTE)c;
-        break;
     case D3DTSS_BUMPENVMAT00:
         s->bumpEnvMat[0][0] = reinterpret_cast<float&>(c);
         break;
@@ -884,12 +881,6 @@ void captureFragmentRenderState(DWORD a, D3DTEXTURESTAGESTATETYPE b, DWORD c) {
         break;
     case D3DTSS_COLORARG0:
         s->colorArg0 = (BYTE)c;
-        break;
-    case D3DTSS_ALPHAARG0:
-        s->alphaArg0 = (BYTE)c;
-        break;
-    case D3DTSS_RESULTARG:
-        s->resultArg = (BYTE)c;
         break;
     }
 }

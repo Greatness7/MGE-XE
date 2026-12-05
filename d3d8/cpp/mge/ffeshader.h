@@ -22,7 +22,6 @@ struct RenderedState {
     IDirect3DVertexBuffer9* vb;
     UINT vbOffset, vbStride;
     IDirect3DIndexBuffer9* ib;
-    DWORD ibBase;
     DWORD fvf;
     DWORD zWrite, cullMode;
     DWORD vertexBlendState;
@@ -46,8 +45,8 @@ struct RenderedState {
 struct FragmentState {
     struct Stage {
         BYTE colorOp, colorArg1, colorArg2;
-        BYTE alphaOp, alphaArg1, alphaArg2;
-        BYTE colorArg0, alphaArg0, resultArg;
+        BYTE alphaOp, alphaArg1;
+        BYTE colorArg0;
         DWORD texcoordIndex;
         DWORD texTransformFlags;
         float bumpEnvMat[2][2];
@@ -123,7 +122,6 @@ class FixedFunctionShader {
 
         ShaderKey();
         ShaderKey(const RenderedState* rs, const FragmentState* frs, const LightState* lightrs);
-        bool operator<(const ShaderKey& other) const;
         bool operator==(const ShaderKey& other) const;
         void log() const;
 

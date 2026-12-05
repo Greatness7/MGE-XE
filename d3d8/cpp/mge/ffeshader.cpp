@@ -827,10 +827,6 @@ FixedFunctionShader::ShaderKey::ShaderKey(const RenderedState* rs, const Fragmen
     uvSets = std::min((DWORD)uvSets, usedUVSets);
 }
 
-bool FixedFunctionShader::ShaderKey::operator<(const ShaderKey& other) const {
-    return memcmp(this, &other, sizeof(ShaderKey)) < 0;
-}
-
 bool FixedFunctionShader::ShaderKey::operator==(const ShaderKey& other) const {
     return memcmp(this, &other, sizeof(ShaderKey)) == 0;
 }
