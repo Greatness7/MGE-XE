@@ -59,7 +59,7 @@ fn main() -> Result<()> {
         }
     }
 
-    for warning in &report.warnings {
+    for warning in &report.report.warnings {
         warn!(code = %warning.code, "{}", warning.message);
     }
 

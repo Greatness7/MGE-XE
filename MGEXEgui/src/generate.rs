@@ -74,6 +74,7 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
     match ensure_generated(&job, &mut reporter) {
         Ok(GenerationOutcome::Generated { report, .. }) => {
             let warnings = report
+                .report
                 .warnings
                 .iter()
                 .map(|warning| format!("{}: {}", warning.code, warning.message))

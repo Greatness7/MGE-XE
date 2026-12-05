@@ -900,7 +900,7 @@ fn run_generation(
             TraceSummary::default(),
             &cache,
             &metrics,
-            &warnings,
+            warnings,
             &load_order_identity,
             &units,
             rebuild_cause.as_deref(),
@@ -934,7 +934,6 @@ fn run_generation(
                 report_path: output_paths.generation_report_path,
                 report_written: OutputWriteDecision::SkippedUnchanged,
                 report: report_data,
-                warnings,
             },
         }));
     }
@@ -1066,7 +1065,7 @@ fn run_generation(
             TraceSummary::default(),
             &cache,
             &metrics,
-            &warnings,
+            warnings,
             &load_order_identity,
             &units,
             rebuild_cause.as_deref(),
@@ -1095,7 +1094,6 @@ fn run_generation(
             report_path: output_paths.generation_report_path,
             report_written,
             report: report_data,
-            warnings,
         },
     }))
 }

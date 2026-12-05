@@ -81,7 +81,6 @@ pub struct GenerationReport {
     /// `report_path` may still point at a stale file left by an earlier run in that case.
     pub report_written: OutputWriteDecision,
     pub report: GenerationReportData,
-    pub warnings: Vec<GenerationWarning>,
 }
 
 /// Builds the advisory generation report from generation inputs, metrics, and traced stages.
@@ -95,7 +94,7 @@ pub(crate) fn build_generation_report_data(
     trace_summary: TraceSummary,
     cache: &CacheMetadata,
     metrics: &GenerationMetrics,
-    warnings: &[GenerationWarning],
+    warnings: Vec<GenerationWarning>,
     load_order_identity: &str,
     units: &UnitsReport,
     rebuild_cause: Option<&str>,
@@ -115,7 +114,7 @@ pub(crate) fn build_generation_report_data(
         metrics: metrics.clone(),
         units: units.clone(),
         rebuild_cause: rebuild_cause.map(str::to_owned),
-        warnings: warnings.to_vec(),
+        warnings,
         mge_xe_contract_complete: contract.complete,
         mge_xe_contract: contract,
     })

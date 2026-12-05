@@ -244,7 +244,7 @@ fn log_generation_report(report: &GenerationReport) {
         generation_report_path = %report.report_path.display(),
         "Distant-land generation completed"
     );
-    for warning in &report.warnings {
+    for warning in &report.report.warnings {
         warn!(code = %warning.code, message = %warning.message, "Distant-land generation warning");
     }
 }
