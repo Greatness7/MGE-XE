@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 
 #[cfg(test)]
 use crate::abi::BoundingSphere;
-use crate::abi::{D3dxVector2, D3dxVector3};
+use crate::abi::D3dxVector2;
 
 use super::bounds::HorizonMeshBounds;
 use super::table::{HorizonTable, MIN_DISTANCE, angle_span_covering, normalize_angle, sample_ring, visit_bins_covering};
@@ -16,10 +16,79 @@ pub struct HorizonCullStats {
     pub nodes_pruned: usize,
 }
 
+/// Where a mesh's footprint disc stands against the horizon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscVerdict {
+    /// Conservatively hidden behind the terrain.
+    Hidden,
+    /// Provably above the horizon, so the footprint test would keep it too.
+    Visible,
+    /// Neither bound decides, so only the footprint test can.
+    Undecided,
+}
+
+/// Tests a vertical disc in XY, topped at `max_z`, against both horizon bounds at once.
+///
+/// The disc is hidden when even its highest top slope stays below the lowest horizon of the last
+/// complete ring in front of it, and visible when its lowest top slope clears the highest horizon
+/// at its far edge. Ring slopes only grow with distance, so both can't hold. Any input that leaves
+/// the span unbounded, like an eye inside the disc, is undecided.
+pub fn horizon_disc_verdict(center_xy: (f32, f32), radius: f32, max_z: f32, table: &HorizonTable) -> DiscVerdict {
+    if !max_z.is_finite() || !center_xy.0.is_finite() || !center_xy.1.is_finite() || !radius.is_finite() {
+        return DiscVerdict::Undecided;
+    }
+    if table.bin_count == 0 || table.ring_count == 0 || table.ring_step <= 0.0 {
+        return DiscVerdict::Undecided;
+    }
+
+    let dx = center_xy.0 - table.eye.x;
+    let dy = center_xy.1 - table.eye.y;
+    let horizontal_distance = (dx * dx + dy * dy).sqrt();
+    if !horizontal_distance.is_finite() || radius >= horizontal_distance {
+        return DiscVerdict::Undecided;
+    }
+
+    let d_near = horizontal_distance - radius;
+    let d_far = horizontal_distance + radius;
+    let top_delta = max_z + table.bias_obj_z - table.eye.z;
+    // A top above the eye is steepest from its near edge, and one below it from its far edge.
+    let (steepest, shallowest) = if top_delta >= 0.0 { (d_near, d_far) } else { (d_far, d_near) };
+    let theta = normalize_angle(dy.atan2(dx));
+    let half_span = (radius / horizontal_distance).clamp(0.0, 1.0).asin();
+    let (start, end) = (theta - half_span, theta + half_span);
+
+    // Only a complete ring in front of the disc can hide it.
+    let complete_rings = (d_near / table.ring_step).floor() as isize;
+    if complete_rings > 0 {
+        let ring = (complete_rings as usize - 1).min(table.ring_count - 1);
+        let max_top_slope = top_delta / steepest.max(MIN_DISTANCE);
+        let mut min_horizon = f32::INFINITY;
+        visit_bins_covering(table.bin_count, start, end, |bin| {
+            min_horizon = min_horizon.min(table.slope_at(bin, ring));
+        });
+        if max_top_slope < min_horizon {
+            return DiscVerdict::Hidden;
+        }
+    }
+
+    // The highest horizon the disc could face is the cumulative maximum at its far edge.
+    let far_ring = sample_ring(d_far, table.ring_step, table.ring_count);
+    let min_top_slope = top_delta / shallowest.max(MIN_DISTANCE);
+    let mut max_horizon = f32::NEG_INFINITY;
+    visit_bins_covering(table.bin_count, start, end, |bin| {
+        max_horizon = max_horizon.max(table.slope_at(bin, far_ring));
+    });
+    if min_top_slope > max_horizon {
+        DiscVerdict::Visible
+    } else {
+        DiscVerdict::Undecided
+    }
+}
+
 /// Returns `true` when `sphere` is conservatively hidden by `table`.
 #[cfg(test)]
 pub fn horizon_culled(sphere: BoundingSphere, table: &HorizonTable) -> bool {
-    horizon_culled_disc(sphere.center, sphere.radius, sphere.center.z + sphere.radius, table)
+    horizon_culled_capped(sphere, sphere.center.z + sphere.radius, table)
 }
 
 /// Like [`horizon_culled`], but uses the true geometry top instead of the sphere apex.
@@ -27,27 +96,7 @@ pub fn horizon_culled(sphere: BoundingSphere, table: &HorizonTable) -> bool {
 /// The circular footprint is conservative, so this only moves safe culls out of the OBB fallback.
 #[cfg(test)]
 pub fn horizon_culled_capped(sphere: BoundingSphere, max_z: f32, table: &HorizonTable) -> bool {
-    horizon_culled_capped_xy((sphere.center.x, sphere.center.y), sphere.radius, max_z, table)
-}
-
-/// Like [`horizon_culled_capped`], but takes the horizontal disc explicitly in XY.
-pub fn horizon_culled_capped_xy(center_xy: (f32, f32), radius: f32, max_z: f32, table: &HorizonTable) -> bool {
-    if !max_z.is_finite() {
-        return false;
-    }
-    if !center_xy.0.is_finite() || !center_xy.1.is_finite() || !radius.is_finite() {
-        return false;
-    }
-    horizon_culled_disc(
-        D3dxVector3 {
-            x: center_xy.0,
-            y: center_xy.1,
-            z: 0.0,
-        },
-        radius,
-        max_z,
-        table,
-    )
+    horizon_disc_verdict((sphere.center.x, sphere.center.y), sphere.radius, max_z, table) == DiscVerdict::Hidden
 }
 
 /// Returns `true` when the axis-aligned XY rectangle from `min_xy` to `max_xy`, top at `max_z`, is
@@ -76,83 +125,7 @@ pub fn horizon_culled_rect(min_xy: D3dxVector2, max_xy: D3dxVector2, max_z: f32,
 /// The estimate is conservative and never skips a valid cull.
 #[cfg(test)]
 pub fn horizon_visible_capped(sphere: BoundingSphere, max_z: f32, table: &HorizonTable) -> bool {
-    horizon_visible_capped_xy((sphere.center.x, sphere.center.y), sphere.radius, max_z, table)
-}
-
-/// Like [`horizon_visible_capped`], but takes the horizontal disc explicitly in XY.
-pub fn horizon_visible_capped_xy(center_xy: (f32, f32), radius: f32, max_z: f32, table: &HorizonTable) -> bool {
-    if !max_z.is_finite() {
-        return false;
-    }
-    if !center_xy.0.is_finite() || !center_xy.1.is_finite() || !radius.is_finite() {
-        return false;
-    }
-    if table.bin_count == 0 || table.ring_count == 0 || table.ring_step <= 0.0 {
-        return false;
-    }
-
-    let dx = center_xy.0 - table.eye.x;
-    let dy = center_xy.1 - table.eye.y;
-    let horizontal_distance = (dx * dx + dy * dy).sqrt();
-    // An eye inside the disc footprint spans every azimuth; cannot bound the span, so defer to OBB.
-    if !horizontal_distance.is_finite() || radius >= horizontal_distance {
-        return false;
-    }
-
-    let d_near = horizontal_distance - radius;
-    let d_far = horizontal_distance + radius;
-    let top_delta = max_z + table.bias_obj_z - table.eye.z;
-    // Lowest (most pessimistic) elevation slope of the object's top: farthest distance shrinks a
-    // positive slope, nearest distance deepens a negative one.
-    let top_distance = if top_delta >= 0.0 { d_far } else { d_near };
-    let min_top_slope = top_delta / top_distance.max(MIN_DISTANCE);
-
-    // Highest horizon the object could face: cumulative-max at its far ring, maxed over its span.
-    let far_ring = sample_ring(d_far, table.ring_step, table.ring_count);
-    let theta = normalize_angle(dy.atan2(dx));
-    let half_span = (radius / horizontal_distance).clamp(0.0, 1.0).asin();
-    let mut max_horizon = f32::NEG_INFINITY;
-    visit_bins_covering(table.bin_count, theta - half_span, theta + half_span, |bin| {
-        max_horizon = max_horizon.max(table.slope_at(bin, far_ring));
-    });
-
-    min_top_slope > max_horizon
-}
-
-/// Conservatively tests a vertical disc against the horizon.
-fn horizon_culled_disc(center: D3dxVector3, radius: f32, top_z: f32, table: &HorizonTable) -> bool {
-    if table.bin_count == 0 || table.ring_count == 0 || table.ring_step <= 0.0 {
-        return false;
-    }
-
-    let dx = center.x - table.eye.x;
-    let dy = center.y - table.eye.y;
-    let horizontal_distance = (dx * dx + dy * dy).sqrt();
-    if !horizontal_distance.is_finite() || radius >= horizontal_distance {
-        return false;
-    }
-
-    let d_near = horizontal_distance - radius;
-    let complete_rings = (d_near / table.ring_step).floor() as isize;
-    if complete_rings <= 0 {
-        return false;
-    }
-    let ring = (complete_rings as usize - 1).min(table.ring_count - 1);
-
-    // A below-eye top has its highest slope at the farthest point.
-    let d_far = horizontal_distance + radius;
-    let top_delta = top_z + table.bias_obj_z - table.eye.z;
-    let top_distance = if top_delta >= 0.0 { d_near } else { d_far };
-    let top_slope = top_delta / top_distance.max(MIN_DISTANCE);
-
-    let theta = normalize_angle(dy.atan2(dx));
-    let half_span = (radius / horizontal_distance).clamp(0.0, 1.0).asin();
-    let mut min_horizon = f32::INFINITY;
-    visit_bins_covering(table.bin_count, theta - half_span, theta + half_span, |bin| {
-        min_horizon = min_horizon.min(table.slope_at(bin, ring));
-    });
-
-    top_slope < min_horizon
+    horizon_disc_verdict((sphere.center.x, sphere.center.y), sphere.radius, max_z, table) == DiscVerdict::Visible
 }
 
 /// Returns `true` when `bounds` is conservatively hidden by `table`.

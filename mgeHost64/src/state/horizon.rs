@@ -12,9 +12,7 @@ pub(crate) use runtime::HorizonRuntime;
 pub(crate) use runtime::{MAX_PENDING_FRAMES, MAX_STALE_DISTANCE};
 
 pub use bounds::HorizonMeshBounds;
-pub use cull::{
-    HorizonCullStats, horizon_culled_bounds, horizon_culled_capped_xy, horizon_culled_rect, horizon_visible_capped_xy,
-};
+pub use cull::{DiscVerdict, HorizonCullStats, horizon_culled_bounds, horizon_culled_rect, horizon_disc_verdict};
 #[cfg(test)]
 pub use cull::{horizon_culled, horizon_culled_capped, horizon_visible_capped};
 pub use height_field::TerrainHeightField;

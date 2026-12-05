@@ -931,7 +931,10 @@ fn footprint_circle_culls_tall_object_that_sphere_disc_misses() {
 
     assert!(radius < 15.0, "{radius}");
     assert!(!horizon_culled_capped(inflated_sphere, bounds.max_z, &table));
-    assert!(horizon_culled_capped_xy(center, radius, bounds.max_z, &table));
+    assert_eq!(
+        horizon_disc_verdict(center, radius, bounds.max_z, &table),
+        DiscVerdict::Hidden
+    );
 }
 
 #[test]
@@ -965,22 +968,6 @@ fn capped_below_eye_top_uses_far_distance_not_near() {
 }
 
 #[test]
-fn capped_with_sphere_apex_matches_plain_sphere_test() {
-    // Feeding the sphere apex as max_z must reproduce the plain sphere test exactly, so the
-    // capped variant is a strict generalization rather than a behavior change.
-    let field = field_from_vertices(&[(4096.0, 0.0, 2000.0)]);
-    let table = HorizonTable::build(&field, D3dxVector3::default(), test_params());
-    for blob in [
-        sphere(8192.0, 0.0, 0.0, 50.0),
-        sphere(2500.0, 0.0, 0.0, 50.0),
-        sphere(6000.0, 1000.0, 100.0, 800.0),
-    ] {
-        let apex = blob.center.z + blob.radius;
-        assert_eq!(horizon_culled(blob, &table), horizon_culled_capped(blob, apex, &table));
-    }
-}
-
-#[test]
 fn accept_skips_obb_for_object_clearly_above_the_horizon() {
     let field = field_from_vertices(&[(4096.0, 0.0, 2000.0)]);
     let table = HorizonTable::build(&field, D3dxVector3::default(), test_params());
@@ -995,13 +982,27 @@ fn accept_skips_obb_for_object_clearly_above_the_horizon() {
 
 #[test]
 fn accept_defers_hidden_object_to_the_obb_fallback() {
-    let field = field_from_vertices(&[(4096.0, 0.0, 2000.0)]);
-    let table = HorizonTable::build(&field, D3dxVector3::default(), test_params());
+    // A ridge in every bin but the last, which is a gap.
+    let mut max_slope = vec![1.0; 16];
+    max_slope[14..].fill(EMPTY_SLOPE);
+    let table = HorizonTable {
+        eye: D3dxVector3::default(),
+        bin_count: 8,
+        ring_count: 2,
+        ring_step: 1024.0,
+        r_near: 0.0,
+        bias_obj_z: 0.0,
+        bias_z: 0.0,
+        max_slope,
+    };
 
-    // Low and behind the ridge: hidden. The accept must NOT fire, or we would skip a real cull.
-    let low = sphere(8192.0, 0.0, 0.0, 50.0);
-    assert!(!horizon_visible_capped(low, 0.0, &table));
-    let low_bounds = HorizonMeshBounds::from_box(aabb((8142.0, -50.0, -50.0), (8242.0, 50.0, 50.0)));
+    // Low and behind the ridge, but its disc reaches into the gap, so neither disc bound decides.
+    // The accept must NOT fire, or we would skip a real cull.
+    let low = sphere(3000.0, 200.0, 0.0, 500.0);
+    let verdict = horizon_disc_verdict((low.center.x, low.center.y), low.radius, 50.0, &table);
+    assert_eq!(verdict, DiscVerdict::Undecided);
+    // The box itself sits wholly behind the ridge, so the fallback culls it.
+    let low_bounds = HorizonMeshBounds::from_box(aabb((2900.0, 100.0, -50.0), (3100.0, 300.0, 50.0)));
     assert!(horizon_culled_bounds(&low_bounds, &table));
 }
 

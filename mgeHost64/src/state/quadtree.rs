@@ -5,8 +5,8 @@ use la_arena::{Arena, Idx};
 use crate::abi::{BoundingBox, BoundingSphere, Containment, D3dxVector2, D3dxVector3, D3dxVector4, RenderMesh, ViewFrustum};
 use crate::error::HostError;
 use crate::state::horizon::{
-    HorizonCullStats, HorizonMeshBounds, HorizonTable, horizon_culled_bounds, horizon_culled_capped_xy, horizon_culled_rect,
-    horizon_visible_capped_xy,
+    DiscVerdict, HorizonCullStats, HorizonMeshBounds, HorizonTable, horizon_culled_bounds, horizon_culled_rect,
+    horizon_disc_verdict,
 };
 
 const QUADTREE_MAX_DEPTH: i32 = 10;
@@ -434,15 +434,13 @@ impl QuadTree {
                 if let Some(table) = horizon {
                     stats.mesh_candidates += 1;
                     let (disc_center, disc_radius) = mesh_horizon_disc(mesh);
-                    if horizon_culled_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
-                        stats.meshes_culled += 1;
-                        continue;
-                    }
-
-                    // A mesh provably above the horizon skips the OBB fallback, because the fallback would also keep it.
-                    if !horizon_visible_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table)
-                        && horizon_culled_bounds(&mesh.horizon_bounds, table)
-                    {
+                    let hidden = match horizon_disc_verdict(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
+                        DiscVerdict::Hidden => true,
+                        // A mesh provably above the horizon skips the OBB fallback, because the fallback would also keep it.
+                        DiscVerdict::Visible => false,
+                        DiscVerdict::Undecided => horizon_culled_bounds(&mesh.horizon_bounds, table),
+                    };
+                    if hidden {
                         stats.meshes_culled += 1;
                         continue;
                     }
@@ -965,15 +963,14 @@ mod tests {
             if range_squared <= view_limit * view_limit {
                 if let Some(table) = horizon {
                     let (disc_center, disc_radius) = mesh_horizon_disc(mesh);
-                    if horizon_culled_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
-                        continue;
-                    }
-                    if horizon_visible_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
+                    let hidden = match horizon_disc_verdict(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
+                        DiscVerdict::Hidden => true,
                         // The conservative accept skips the OBB fallback.
-                    } else {
-                        if horizon_culled_bounds(&mesh.horizon_bounds, table) {
-                            continue;
-                        }
+                        DiscVerdict::Visible => false,
+                        DiscVerdict::Undecided => horizon_culled_bounds(&mesh.horizon_bounds, table),
+                    };
+                    if hidden {
+                        continue;
                     }
                 }
                 output.push_mesh(mesh.render_mesh)?;
