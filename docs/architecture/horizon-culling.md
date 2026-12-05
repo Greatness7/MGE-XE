@@ -11,9 +11,7 @@ precedence.
 ## 1. Status and scope
 
 The 64-bit host implements terrain horizon culling for distant static visibility queries. The feature
-defaults to enabled, as do its adaptive gate and hierarchical builder. The host's own
-`Configuration::default` leaves culling off, but that applies only when no `mgeXE.toml` is present;
-the shipped schema default is `distant_land.horizon.culling = true`.
+defaults to enabled, as do its adaptive gate and hierarchical builder.
 
 The current implementation:
 
@@ -507,7 +505,7 @@ All keys live under `[distant_land.horizon]` in game-root `mgeXE.toml`.
 
 | Key | Default | Range | Live | Meaning |
 | --- | ---: | ---: | :---: | --- |
-| `culling` | true | bool | yes | master feature switch (`Terrain Horizon Culling`); the host's no-config fallback is `false` |
+| `culling` | true | bool | yes | master feature switch (`Terrain Horizon Culling`) |
 | `height_bias` | 512 | 0..32768 | yes | lowers terrain horizon |
 | `object_bias` | 256 | 0..32768 | yes | raises tested object top |
 | `near_exclude` | 2048 | 0..65536 | yes | terrain radius excluded from construction |
@@ -691,7 +689,7 @@ also require generator serialization tests and end-to-end regeneration validatio
 | adaptive state machine | `mgeHost64/src/state/horizon/gate.rs` |
 | node/mesh storage and traversal | `mgeHost64/src/state/quadtree.rs` |
 | terrain/static loading and footprint acceptance | `mgeHost64/src/state/loading.rs` |
-| host defaults and ranges | `mgeHost64/src/config.rs` |
+| settings projection and live-value clamp | `mgeHost64/src/config.rs` |
 | generator occlusion asset writer | `distantland/crates/formats/src/terrain_occlusion.rs` |
 | Rust IPC payload | `mgeHost64/src/abi/protocol.rs` |
 | Rust generated footprint ABI | `mgeHost64/src/abi/render.rs` |
