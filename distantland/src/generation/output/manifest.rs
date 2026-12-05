@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::UnitsReport;
@@ -140,14 +140,23 @@ pub(crate) fn write_generation_report_data(
 ///
 /// The report is advisory: an output tree stays valid whether or not this succeeds, so callers
 /// treat failure as "no report available" rather than as a generation error. Only the current
-/// schema is accepted; reports from an older `GENERATION_REPORT_VERSION` fail to decode and the
-/// output should be regenerated.
+/// schema is accepted. A report with another `GENERATION_REPORT_VERSION` is rejected even when its
+/// fields happen to decode, and the output should be regenerated.
 ///
 /// # Errors
 ///
-/// Returns an error if the file cannot be read or does not decode as the current schema.
+/// Returns an error if the file cannot be read, does not decode as the current schema, or carries
+/// another report version.
 pub fn load_generation_report_data(path: &Path) -> Result<GenerationReportData> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("Failed to read generation report {}", path.display()))?;
-    toml::from_str(&text).with_context(|| format!("Failed to decode generation report {}", path.display()))
+    let report: GenerationReportData =
+        toml::from_str(&text).with_context(|| format!("Failed to decode generation report {}", path.display()))?;
+    ensure!(
+        report.report_version == GENERATION_REPORT_VERSION,
+        "Generation report {} has version {}, expected {GENERATION_REPORT_VERSION}",
+        path.display(),
+        report.report_version
+    );
+    Ok(report)
 }

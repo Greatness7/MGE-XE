@@ -9,7 +9,7 @@ the formats involved. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §
 | --- | --- | --- | --- |
 | `version` | 1 byte equal to `MGE_DL_VERSION` | generator | d3d8.dll (`dlshare.cpp`), host (`loading.rs`), MGEXEgui |
 | `generation_state.bin` | complete-or-absent state and required-artifact inventory | generator | Rust host (`open_output_snapshot`) |
-| `generation_report.toml` | advisory metrics, warnings, contract results, and bounded stage timings | generator | users and profiling tools only |
+| `generation_report.toml` | advisory metrics, warnings, contract results, and bounded stage timings | generator | users, profiling tools, and MGEXEgui (GPU memory estimate when nothing was regenerated) |
 | `terrain.bin` | `XELAND02`, see [`terrain-bin.md`](terrain-bin.md) | generator | d3d8.dll (geometry upload), host (quadtree metadata) |
 | `statics\static_meshes_000..127` | 128 fixed `XESTAT06` v6 shards | generator | d3d8.dll (geometry upload + static LOD tier construction), host via IPC metadata |
 | `.writer.lock` | writer/session lock | generator, host | generator (exclusive), host (shared session pin) |

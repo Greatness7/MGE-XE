@@ -346,6 +346,34 @@ fn generation_report_loader_round_trips_a_current_report() {
 }
 
 #[test]
+fn generation_report_loader_rejects_another_report_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let output_paths = OutputPaths::new(dir.path());
+    output_paths.ensure_parent_dirs().unwrap();
+
+    let mut report = build_generation_report_data(
+        &GenerationJob {
+            output_root: Some(output_paths.output_root.clone()),
+            ..GenerationJob::default()
+        },
+        &output_paths,
+        TraceSummary::default(),
+        &CacheMetadata::default(),
+        &sample_generation_metrics(),
+        Vec::new(),
+        "load-order-fingerprint",
+        &UnitsReport::default(),
+        None,
+    )
+    .unwrap();
+    // Every field still decodes. Only the version says the schema has moved on.
+    report.report_version = GENERATION_REPORT_VERSION - 1;
+    std::fs::write(&output_paths.generation_report_path, toml::to_string_pretty(&report).unwrap()).unwrap();
+
+    assert!(load_generation_report_data(&output_paths.generation_report_path).is_err());
+}
+
+#[test]
 fn generation_report_loader_rejects_a_report_without_gpu_memory() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("generation_report.toml");
