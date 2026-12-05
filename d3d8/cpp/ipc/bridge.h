@@ -6,17 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 
-// we could use the MS extensions __ptr32 and __ptr64 instead of this conditional definition,
-// but that makes the value appear as a pointer on both sides, which might give the
-// impression that the pointer is valid on both sides. with the condition, we can represent
-// non-shared pointers as opaque integers on the remote side, so there's no chance of confusion.
-#ifdef MGE64_HOST
-template<typename T> using ptr32 = std::uint32_t;
-template<typename T> using ptr64 = T*;
-#else
+// a pointer that only this 32-bit client may dereference. the host mirrors the field as a u32
+// rather than a pointer, so there's no chance of mistaking it for one that is valid on both sides.
 template<typename T> using ptr32 = T*;
-template<typename T> using ptr64 = std::uint64_t;
-#endif
 // handles, on the other hand, are always opaque, so we wouldn't try to dereference one. also,
 // a 32-bit handle could be valid on the 64-bit side if it's inherited. so for those reasons,
 // we will use __ptr32 here.
@@ -44,12 +36,8 @@ struct RenderMesh {
 
 struct ViewFrustum {
     D3DXPLANE frustum[6];
-    enum Containment { INSIDE, OUTSIDE, INTERSECTS };
 
     ViewFrustum(const D3DXMATRIX* projection, const D3DXMATRIX* view = nullptr);
-
-    Containment ContainsSphere(const BoundingSphere& sphere) const;
-    Containment ContainsBox(const BoundingBox& box) const;
 };
 
 enum VisibleSetSort : std::uint8_t {

@@ -1,8 +1,6 @@
 #include "ipc/bridge.h"
 #include "support/log.h"
 
-#include <cmath>
-
 IPC::MapViewOfFile3_t IPC::MapViewOfFile3 = nullptr;
 IPC::UnmapViewOfFileEx_t IPC::UnmapViewOfFileEx = nullptr;
 IPC::VirtualAlloc2_t IPC::VirtualAlloc2 = nullptr;
@@ -87,41 +85,3 @@ ViewFrustum::ViewFrustum(const D3DXMATRIX* projection, const D3DXMATRIX* view) {
     }
 }
 
-ViewFrustum::Containment ViewFrustum::ContainsSphere(const BoundingSphere& sphere) const {
-    float dist[6];
-    size_t f;
-
-    for (f = 0; f < 6; ++f) {
-        dist[f] = D3DXPlaneDotCoord(&frustum[f], &sphere.center);
-        if (dist[f] + sphere.radius < 0) {
-            return OUTSIDE;
-        }
-    }
-
-    for (f = 0; f < 6; ++f) {
-        if (std::fabs(dist[f]) < sphere.radius) {
-            return INTERSECTS;
-        }
-    }
-
-    return INSIDE;
-}
-
-ViewFrustum::Containment ViewFrustum::ContainsBox(const BoundingBox& box) const {
-    for (size_t f = 0; f < 6; ++f) {
-        D3DXVECTOR4 extent;
-
-        extent.x = std::fabs(D3DXPlaneDotNormal(&frustum[f], &box.vx));
-        extent.y = std::fabs(D3DXPlaneDotNormal(&frustum[f], &box.vy));
-        extent.z = std::fabs(D3DXPlaneDotNormal(&frustum[f], &box.vz));
-        extent.w = D3DXPlaneDotCoord(&frustum[f], &box.center);
-
-        if (extent.w + extent.x + extent.y + extent.z < 0) {
-            return OUTSIDE;
-        }
-    }
-
-    // Skipping multi-plane corner cases remains conservative for culling.
-
-    return INSIDE;
-}

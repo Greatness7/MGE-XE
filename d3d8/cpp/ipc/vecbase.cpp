@@ -1,12 +1,6 @@
 #include "ipc/vecbase.h"
 #include "support/log.h"
 
-#ifdef MGE64_HOST
-#define ARCH(n) n##64
-#else
-#define ARCH(n) n##32
-#endif
-
 namespace IPC {
 	VecBase::VecBase(VecId id, VecShare* shared, std::uint32_t windowElements, std::uint32_t windowBytes, std::uint32_t maxElements, std::uint32_t reservedBytes, std::uint32_t headerBytes) :
 		m_id(id),
@@ -28,11 +22,11 @@ namespace IPC {
 	}
 
 	bool VecBase::update_write() {
-		return SetEvent(ARCH(m_shared->updateEvent));
+		return SetEvent(m_shared->updateEvent32);
 	}
 
 	WakeReason VecBase::await_update(DWORD ms) {
-		auto result = WaitForMultipleObjects(2, ARCH(m_shared->waitHandles), FALSE, ms);
+		auto result = WaitForMultipleObjects(2, m_shared->waitHandles32, FALSE, ms);
 		switch (result) {
 		case WAIT_FAILED:
 			LOG::winerror("Wait for vec %u update failed", m_id);
@@ -55,13 +49,13 @@ namespace IPC {
 	bool VecBase::end_write() {
 		if (m_writing) {
 			m_writing = false;
-			return SetEvent(ARCH(m_shared->completeEvent));
+			return SetEvent(m_shared->completeEvent32);
 		}
 		return false;
 	}
 
 	void VecBase::start_read() {
-		ARCH(m_shared->reading) = true;
+		m_shared->reading32 = true;
 		// wait for the first batch of data to become available
 		wait_read();
 	}
@@ -70,19 +64,19 @@ namespace IPC {
 		// there could be old updates for elements we've already seen,
 		// so loop until we either get the completion signal or there are more elements available
 		auto oldSize = m_shared->size;
-		while (ARCH(m_shared->reading) && oldSize == m_shared->size) {
+		while (m_shared->reading32 && oldSize == m_shared->size) {
 			if (await_update(ms) == WakeReason::Complete) {
-				ARCH(m_shared->reading) = false;
+				m_shared->reading32 = false;
 				return true;
 			}
 		}
 
 		// if we're still reading, we're not complete
-		return !ARCH(m_shared->reading);
+		return !m_shared->reading32;
 	}
 
 	void VecBase::end_read() {
-		ARCH(m_shared->reading) = false;
+		m_shared->reading32 = false;
 	}
 
 	std::uint32_t VecBase::size() const {

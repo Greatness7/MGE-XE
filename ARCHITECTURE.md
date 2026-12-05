@@ -389,8 +389,8 @@ Full protocol description: [docs/architecture/ipc.md](docs/architecture/ipc.md).
   `view`/`vecwrap` on the C++ side): named-mapping-backed, growable, type-tagged arrays
   addressed by `VecId`, with sliding-window views on the 32-bit side (using
   `MapViewOfFile3`/`VirtualAlloc2`, hence the Windows 8/10+ requirement).
-- ABI rules: every shared struct is `#pragma pack(4)` / `#[repr(C)]`, uses `ptr32`/`ptr64`
-  wrappers for one-sided pointers, exists in **both** `d3d8/cpp/ipc/bridge.h` and
+- ABI rules: every shared struct is `#pragma pack(4)` / `#[repr(C)]`, uses `ptr32`
+  for client-only pointers, exists in **both** `d3d8/cpp/ipc/bridge.h` and
   `mgeHost64/src/abi/`, and gets a layout assertion in
   `mgeHost64/src/abi/layout_tests.rs`. Change both sides together.
 - Distant-land payloads use fixed paths. The Rust host pins and validates the

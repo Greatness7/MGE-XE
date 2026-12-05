@@ -119,8 +119,6 @@ namespace IPC {
 	bool VecView<T>::init() {
 		assert(m_id != InvalidVector);
 
-		// This branch is compiled for the 32-bit client; the host sees the shared handle as an opaque value.
-#ifndef MGE64_HOST
 		m_buffer = static_cast<T*>(VirtualAlloc2(NULL, NULL, m_windowBytes, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0));
 		if (m_buffer == nullptr) {
 			LOG::winerror("View of vector %u failed to reserve %u bytes of placeholder memory", m_id, m_windowBytes);
@@ -144,15 +142,12 @@ namespace IPC {
 
 			m_shared->committedBytes = m_windowBytes;
 		}
-#endif
 
 		return true;
 	}
 
 	template<typename T>
 	bool VecView<T>::slide_window(std::uint32_t i, bool isAppend) {
-		// This branch is compiled for the 32-bit client; the host sees the shared handle as an opaque value.
-#ifndef MGE64_HOST
 		if (i == m_currentWindow && m_shared->committedBytes > 0)
 			return true;
 
@@ -194,7 +189,6 @@ namespace IPC {
 		if (m_writing && isAppend) {
 			return update_write();
 		}
-#endif
 
 		return true;
 	}

@@ -138,9 +138,8 @@ Keep them bit-identical:
   Exceptions: `SetWorldSpaceParameters` is `#[repr(C, packed(4))]`, and the containers
   `ParameterUnion`, `Parameters`, and `VecShare` are `#[repr(C)]` without `Pod` (a union, a
   block with a discriminant, and a header holding atomics respectively).
-- Pointers use `ptr32<T>` / `ptr64<T>`. The pointer is real on the owning side and an
-  opaque integer on the other (`bridge.h` flips the definitions on `MGE64_HOST`). Handles
-  use `HANDLE32` (`__ptr32`).
+- Pointers that only the client may dereference use `ptr32<T>`, which the host mirrors as
+  `u32`. Handles use `HANDLE32` (`__ptr32`).
 - Selected ABI sizes and offsets are asserted in `mgeHost64/src/abi/layout_tests.rs` —
   coverage is deliberate, not exhaustive (`DynVisParameters` and `ParameterUnion` have none).
   On the C++ side `bridge.h` carries `static_assert(sizeof(Parameters) == 136)` and
