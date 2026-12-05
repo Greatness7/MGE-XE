@@ -45,7 +45,9 @@ pub struct TierBands {
 pub struct QuadTreeMesh {
     /// Mesh payload returned to the client when visible.
     pub render_mesh: RenderMesh,
-    /// Independent GPU-residency gate; dynamic visibility remains in `render_mesh.enabled`.
+    /// Whether the client holds this placement's buffers. Traversal checks it before reading
+    /// `render_mesh`, whose pointers go stale once the client releases them. Dynamic visibility
+    /// stays in `render_mesh.enabled`.
     pub resident: bool,
     /// Bounding sphere used for coarse culling.
     pub sphere: BoundingSphere,
@@ -57,12 +59,6 @@ pub struct QuadTreeMesh {
     pub far_faces: i32,
     /// Cumulative face count selected in the very-far-static band.
     pub very_far_faces: i32,
-    /// Retained near-tier face count used to restore a streamed resource after admission.
-    pub near_faces: i32,
-    /// Retained far-tier face count while the drawable value is zeroed for non-residency.
-    pub retained_far_faces: i32,
-    /// Retained very-far-tier face count while the drawable value is zeroed for non-residency.
-    pub retained_very_far_faces: i32,
 }
 
 impl QuadTreeMesh {
@@ -86,7 +82,6 @@ impl QuadTreeMesh {
         far_faces: i32,
         very_far_faces: i32,
     ) -> Self {
-        let near_faces = render_mesh.faces;
         Self {
             render_mesh,
             resident: true,
@@ -95,9 +90,6 @@ impl QuadTreeMesh {
             horizon_bounds: horizon_bounds.unwrap_or_else(|| HorizonMeshBounds::from_box(box_value)),
             far_faces,
             very_far_faces,
-            near_faces,
-            retained_far_faces: far_faces,
-            retained_very_far_faces: very_far_faces,
         }
     }
 }

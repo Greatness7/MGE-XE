@@ -1756,6 +1756,78 @@ fn admitting_sweep_rewind_repartitions_from_canonical_offsets() {
     assert_forward_first(&state, heading_vector(16));
 }
 
+/// The client releases a resource's buffers once the host acknowledges its removal. A placement
+/// keeps its face counts and its stale pointers after that, so `resident` alone has to keep it out
+/// of every visible set, including the tier a precise query picks its LOD counts from.
+#[test]
+fn only_resident_placements_reach_a_visible_set() {
+    let mut state = residency_state(1);
+    let tree = &mut state.world_spaces[0].near_statics;
+    tree.set_box(400.0, D3dxVector2::default());
+    let mesh = add_visible_mesh(tree, 20, 0, 10.0);
+    tree.mesh_mut(mesh).resident = false;
+    tree.calc_volume();
+    state.residency_resources[0].mesh_refs.push(DynamicMeshRef {
+        world: 0,
+        tree: StaticTreeKind::Near,
+        mesh,
+    });
+
+    // Both bands end at the eye, so the precise query draws the placement at its very-far count.
+    let bands = Some(TierBands {
+        near_end: 0.0,
+        far_end: 0.0,
+    });
+    let visible = |state: &DistantLandState| {
+        let mut output = SharedVec::create_for_tests::<RenderMesh>(64, 1).unwrap();
+        let mut scratch = Vec::new();
+        let frustum = test_frustum_with_extent(20000.0);
+        state
+            .get_visible_meshes(
+                &mut output,
+                &mut scratch,
+                &frustum,
+                horizon_view_sphere(),
+                bands,
+                VisibleSetSort::None,
+                VIS_NEAR,
+            )
+            .unwrap();
+        state
+            .get_visible_meshes_coarse(&mut output, &mut scratch, &frustum, VisibleSetSort::None, VIS_NEAR)
+            .unwrap();
+        output.read_all::<RenderMesh>()
+    };
+    let commit = |state: ResidencyCommitState, vbuffer, ibuffer| ResidencyCommit {
+        resource_id: 0,
+        state: state as u32,
+        vbuffer,
+        ibuffer,
+    };
+
+    assert!(visible(&state).is_empty());
+
+    state
+        .apply_residency_commit(commit(ResidencyCommitState::Resident, 0x1000, 0x2000))
+        .unwrap();
+    let meshes = visible(&state);
+    assert_eq!(
+        meshes.len(),
+        2,
+        "the precise and the coarse query should each emit the placement"
+    );
+    assert!(
+        meshes
+            .iter()
+            .all(|mesh| mesh.v_buffer == 0x1000 && mesh.i_buffer == 0x2000 && mesh.faces == 1)
+    );
+
+    state
+        .apply_residency_commit(commit(ResidencyCommitState::Unloaded, 0, 0))
+        .unwrap();
+    assert!(visible(&state).is_empty());
+}
+
 /// `update_residency` reports one success flag for a whole batch and the client retains every
 /// buffer in a batch it is told failed. The host therefore has to decide the batch before it
 /// mutates anything, which means every rejection the apply path can produce must be decidable

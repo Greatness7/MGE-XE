@@ -784,13 +784,6 @@ fn init_distant_statics_qt(
                 subset.very_far_faces,
             );
             quadtree_mesh.resident = resource.resident;
-            if !resource.resident {
-                quadtree_mesh.render_mesh.v_buffer = 0;
-                quadtree_mesh.render_mesh.i_buffer = 0;
-                quadtree_mesh.render_mesh.faces = 0;
-                quadtree_mesh.far_faces = 0;
-                quadtree_mesh.very_far_faces = 0;
-            }
             let mesh = target.insert_mesh(quadtree_mesh);
             resource.center = bound_sphere.center;
             resource.mesh_refs.push(DynamicMeshRef {

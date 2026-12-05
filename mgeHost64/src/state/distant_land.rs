@@ -207,9 +207,6 @@ impl DistantLandState {
                     .mesh_mut(reference.mesh);
                 mesh.render_mesh.v_buffer = commit.vbuffer;
                 mesh.render_mesh.i_buffer = commit.ibuffer;
-                mesh.render_mesh.faces = mesh.near_faces;
-                mesh.far_faces = mesh.retained_far_faces;
-                mesh.very_far_faces = mesh.retained_very_far_faces;
                 mesh.resident = true;
             }
             let resource = &mut self.residency_resources[resource_id];
@@ -221,15 +218,10 @@ impl DistantLandState {
         } else {
             // Unloaded or Unavailable; validation rejected every other state.
             for reference in refs {
-                let mesh = self.world_spaces[reference.world]
+                self.world_spaces[reference.world]
                     .tree_mut(reference.tree)
-                    .mesh_mut(reference.mesh);
-                mesh.resident = false;
-                mesh.render_mesh.v_buffer = 0;
-                mesh.render_mesh.i_buffer = 0;
-                mesh.render_mesh.faces = 0;
-                mesh.far_faces = 0;
-                mesh.very_far_faces = 0;
+                    .mesh_mut(reference.mesh)
+                    .resident = false;
             }
             let resource = &mut self.residency_resources[resource_id];
             resource.resident = false;

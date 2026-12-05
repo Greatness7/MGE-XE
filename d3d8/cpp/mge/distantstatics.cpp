@@ -1822,7 +1822,7 @@ void markUnavailable(StaticResource& resource, const char* reason) {
 }
 
 // Creates both buffers from prepared bytes, inserts the palette, then commits the pointers.
-// The host may only restore face counts after this whole sequence succeeds.
+// The host may only mark the resource resident after this whole sequence succeeds.
 bool admitPreparedResource(StaticResource& resource, ResidencyIoWorker::Result& prepared) {
     IDirect3DVertexBuffer9* vb = nullptr;
     IDirect3DIndexBuffer9* ib = nullptr;

@@ -93,9 +93,9 @@ Interlocks that are not visible at the call site:
 - **`staticUvBoundPalettes` shares its VB's lifetime** — insert after a streamed VB is created,
   erase before it is released. A palette miss on a non-null static VB is a counter and a debug
   failure, never a silently accepted identity palette.
-- **Precise LOD traversal overwrites `render_mesh.faces` from `far_faces`/`very_far_faces` before
-  its zero-face guard.** Residency must zero all three counts; clearing only `faces` leaves the far
-  and very-far queries unsafe.
+- **`resident` is the only gate between a released buffer and a visible set.** A placement keeps
+  its face counts and its last buffer pointers after a removal commit, and both traversals check
+  `resident` before they read them.
 - **Device recreation is a full reset.** It cancels I/O, stops the host, releases every resource and
   rebuilds from scratch. No residency state survives `DistantLand::release()`.
 
