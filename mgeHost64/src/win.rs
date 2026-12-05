@@ -47,13 +47,13 @@ pub fn parse_startup_handles() -> Result<StartupHandles, HostError> {
     let command = raw_command_line();
     let command = command.trim();
     if command.is_empty() {
-        return Err(HostError::parse_failure(&format!(
+        return Err(HostError::parse_failure(format!(
             "no command line was provided (GetCommandLineA returned nothing). {NOT_LAUNCHED_BY_MGE_HINT}"
         )));
     }
     let parts: Vec<&str> = command.split_whitespace().collect();
     if parts.len() < 4 {
-        return Err(HostError::parse_failure(&format!(
+        return Err(HostError::parse_failure(format!(
             "expected 4 IPC handle arguments (shared_mem client_process rpc_start rpc_complete) but found {} \
              token(s) on the command line {command:?}. {NOT_LAUNCHED_BY_MGE_HINT}",
             parts.len()
@@ -82,7 +82,7 @@ pub fn parse_startup_handles() -> Result<StartupHandles, HostError> {
 
 fn parse_handle_token(value: &str, field: &str, command: &str) -> Result<usize, HostError> {
     parse_pointer(value).ok_or_else(|| {
-        HostError::parse_failure(&format!(
+        HostError::parse_failure(format!(
             "could not parse the {field} handle from token {value:?} on the command line {command:?}. \
              {NOT_LAUNCHED_BY_MGE_HINT}"
         ))

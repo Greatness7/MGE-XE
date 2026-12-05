@@ -17,8 +17,8 @@ pub enum HostError {
 }
 
 impl HostError {
-    pub fn parse_failure(message: &str) -> Self {
-        Self::Parse(message.to_string())
+    pub fn parse_failure(message: impl Into<String>) -> Self {
+        Self::Parse(message.into())
     }
 
     pub fn init(message: impl Into<String>) -> Self {
@@ -29,8 +29,8 @@ impl HostError {
         Self::Listen(message.into())
     }
 
-    pub fn win32(message: &str, code: u32) -> Self {
-        Self::Win32(message.to_string(), code)
+    pub fn win32(message: impl Into<String>, code: u32) -> Self {
+        Self::Win32(message.into(), code)
     }
 
     pub fn io(error: io::Error) -> Self {
