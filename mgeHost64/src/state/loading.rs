@@ -505,7 +505,6 @@ impl DistantLandState {
         let total_start = Instant::now();
         let mut file = open_readonly_file(terrain_path)?;
         let mut read_headers_ms = 0.0;
-        let mut skip_vertex_index_ms = 0.0;
         let mut total_vertices = 0_usize;
         let mut total_triangles = 0_usize;
         let mut skipped_bytes = 0_usize;
@@ -533,8 +532,6 @@ impl DistantLandState {
             let buffer_size = layout.vertex_data_size + layout.index_data_size;
             total_vertices += mesh.verts as usize;
             total_triangles += mesh.faces as usize;
-            let skip_start = Instant::now();
-            skip_vertex_index_ms += elapsed_ms(skip_start);
             skipped_bytes += buffer_size;
 
             if index as u32 >= landscape_buffers.size() {
@@ -600,7 +597,6 @@ impl DistantLandState {
             self.replace_height_field(None);
         }
         log_timing("terrain.host64_read_headers", read_headers_ms);
-        log_timing("terrain.host64_skip_vertex_index_data", skip_vertex_index_ms);
         log_timing("quadtree.landscape_host64", quadtree_ms);
         info!(
             "Terrain load summary: mesh_count={} total_vertices={} total_triangles={} skipped_bytes={}",
