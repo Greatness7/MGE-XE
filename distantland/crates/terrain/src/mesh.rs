@@ -310,21 +310,32 @@ fn build_dense_mesh_chunk_vertices_into<'a>(
     vertices.clear();
     vertices.reserve(vertex_count);
 
+    // The chunk's north and east edges sit on the first row and column of the next cells, so its
+    // vertices read a window one cell wider than the chunk. Each cell is looked up once here
+    // rather than once per vertex.
+    let window_side = mesh_chunk_cells_per_side + 1;
+    let first_cell_x = region_min_cell_x + (patch_x * mesh_chunk_cells_per_side) as i32;
+    let first_cell_y = region_min_cell_y + (patch_y * mesh_chunk_cells_per_side) as i32;
+    let window: Vec<_> = (0..window_side)
+        .flat_map(|row| (0..window_side).map(move |column| (first_cell_x + column as i32, first_cell_y + row as i32)))
+        .map(|cell| (terrain_cells.get(&cell), smoothed_normals.get(&cell)))
+        .collect();
+
     for iy in 0..=steps_per_edge {
         let global_iy = patch_y * steps_per_edge + iy;
-        let cell_y = region_min_cell_y + (global_iy / LAND_STEPS_PER_CELL) as i32;
+        let window_row = iy / LAND_STEPS_PER_CELL * window_side;
         let local_y = global_iy % LAND_STEPS_PER_CELL;
         let world_y = region_min_y + global_iy as f32 * LAND_GRID_STEP;
         for ix in 0..=steps_per_edge {
             let global_ix = patch_x * steps_per_edge + ix;
-            let cell_x = region_min_cell_x + (global_ix / LAND_STEPS_PER_CELL) as i32;
             let local_x = global_ix % LAND_STEPS_PER_CELL;
             let world_x = region_min_x + global_ix as f32 * LAND_GRID_STEP;
             debug_assert!(world_x >= bounds.left && world_x <= bounds.right);
             debug_assert!(world_y >= bounds.bottom && world_y <= bounds.top);
 
             let index = local_y * 65 + local_x;
-            let (height, raw_normal, color) = match terrain_cells.get(&(cell_x, cell_y)) {
+            let (cell, smoothed_field) = window[window_row + ix / LAND_STEPS_PER_CELL];
+            let (height, raw_normal, color) = match cell {
                 Some(cell) => {
                     let raw_color = cell.colors.get(index);
                     let color = [
@@ -337,9 +348,7 @@ fn build_dense_mesh_chunk_vertices_into<'a>(
                 }
                 None => (DEEP_WATER_Z, DEFAULT_FALLBACK_NORMAL, DEFAULT_FALLBACK_COLOR.to_array()),
             };
-            let smoothed_normal = smoothed_normals
-                .get(&(cell_x, cell_y))
-                .map_or(DEFAULT_FALLBACK_NORMAL, |field| field[index]);
+            let smoothed_normal = smoothed_field.map_or(DEFAULT_FALLBACK_NORMAL, |field| field[index]);
 
             vertices.push(DenseVertex {
                 position: Vec3::new(world_x, world_y, height),
