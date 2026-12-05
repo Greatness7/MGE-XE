@@ -88,6 +88,7 @@ MGEProxyDevice::MGEProxyDevice(IDirect3DDevice9* real, ProxyD3D* d3d) : ProxyDev
 
     lightrs.lights.clear();
     lightrs.active.clear();
+    lightrs.lightsTransformed.clear();
 
     // Probe the renderer for expanded light limit support. This asks the
     // dedicated capability rather than the packet version, because the engine
