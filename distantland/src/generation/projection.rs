@@ -817,12 +817,15 @@ fn hash_terrain_material(cell: &crate::TerrainCell<'_>) -> [u8; 32] {
 }
 
 fn referenced_texture_keys(cell: &crate::TerrainCell<'_>) -> BTreeSet<String> {
-    cell.texture_indices
+    // The 256 indices usually name only a few textures, so normalize each distinct key once.
+    let keys: BTreeSet<&str> = cell
+        .texture_indices
         .iter()
         .flatten()
         .filter_map(|raw| raw.checked_sub(1).and_then(|index| cell.texture_table.get(&index)))
-        .map(|key| normalize(key).into_owned())
-        .collect()
+        .copied()
+        .collect();
+    keys.into_iter().map(|key| normalize(key).into_owned()).collect()
 }
 
 fn normalized_filename(path: &Path) -> Option<String> {
