@@ -82,22 +82,6 @@ bool MWBridge::CanLoad() {
 
 //-----------------------------------------------------------------------------
 
-DWORD MWBridge::GetShadowToggleAddr() {
-    assert(m_loaded);
-    auto shadowManager = worldController()->shadowManager;
-    return shadowManager ? reinterpret_cast<DWORD>(&shadowManager->field_C) : 0;
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::GetShadowRealAddr() {
-    assert(m_loaded);
-    auto shadowManager = worldController()->shadowManager;
-    return shadowManager ? reinterpret_cast<DWORD>(&shadowManager->maxShadows) : 0;
-}
-
-//-----------------------------------------------------------------------------
-
 DWORD MWBridge::GetCrosshair2() {
     assert(m_loaded);
     // Bit 0 of the cursor node's flags is the app-cull flag.
@@ -148,34 +132,9 @@ bool MWBridge::IsMenu() {
 
 //-----------------------------------------------------------------------------
 
-bool MWBridge::IsCombat() {
-    assert(m_loaded);
-    // Kept as the original bit test rather than a comparison against
-    // MusicSituation::Combat, so no unlisted enum value can change behaviour.
-    return (static_cast<unsigned int>(worldController()->musicSituation) & 1) != 0;
-}
-
-//-----------------------------------------------------------------------------
-
-bool MWBridge::IsCrosshair() {
-    assert(m_loaded);
-    // Read as a byte rather than through the bool: the writers above preserve
-    // bits 1-7, so only bit 0 is the crosshair state.
-    return (*reinterpret_cast<const BYTE*>(&worldController()->cursorOff) & 1) == 0;
-}
-
-//-----------------------------------------------------------------------------
-
 DWORD MWBridge::GetNextTrack() {
     assert(m_loaded);
     return reinterpret_cast<DWORD>(&worldController()->audioController->musicFlags);
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::GetMusicVol() {
-    assert(m_loaded);
-    return reinterpret_cast<DWORD>(&worldController()->audioController->volumeMusic);
 }
 
 //-----------------------------------------------------------------------------
@@ -281,41 +240,6 @@ DWORD MWBridge::GetWthrStruct(int wthr) {
 
 //-----------------------------------------------------------------------------
 
-int MWBridge::GetWthrString(int wthr, int offset, char str[]) {
-    assert(m_loaded);
-    DWORD addr = GetWthrStruct(wthr);
-    int i = 0;
-
-    if (addr != 0) {
-        const char* src = reinterpret_cast<const char*>(addr + offset);
-        while ((str[i] = *src) != 0) {
-            ++src;
-            ++i;
-        }
-    }
-    str[i++] = 0;
-    return i;
-}
-
-//-----------------------------------------------------------------------------
-
-void MWBridge::SetWthrString(int wthr, int offset, char str[]) {
-    assert(m_loaded);
-    DWORD addr = GetWthrStruct(wthr);
-    int i = 0;
-
-    if (addr != 0) {
-        char c;
-        char* dst = reinterpret_cast<char*>(addr + offset);
-        do {
-            c = str[i++];
-            *dst++ = c;
-        } while (c != 0);
-    }
-}
-
-//-----------------------------------------------------------------------------
-
 bool MWBridge::CellHasWater() {
     assert(m_loaded);
     auto cell = getInteriorCell();
@@ -375,20 +299,6 @@ void MWBridge::SetViewDistance(float dist) {
     wc->worldCamera.cameraData.camera->viewFrustum.farPlane = dist;
     wc->shadowCamera.cameraData.camera->viewFrustum.farPlane = dist;
     TES3::Game::get()->renderDistance = dist;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::GetAIDistance() {
-    assert(m_loaded);
-    return worldController()->aiDistanceScale;
-}
-
-//-----------------------------------------------------------------------------
-
-void MWBridge::SetAIDistance(float dist) {
-    assert(m_loaded);
-    worldController()->aiDistanceScale = dist;
 }
 
 //-----------------------------------------------------------------------------
@@ -489,28 +399,6 @@ bool MWBridge::IntLikeExterior(bool whenCellUnknown) {
 
 //-----------------------------------------------------------------------------
 
-bool MWBridge::IntIllegSleep() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return cell->getIsInterior() && cell->getSleepIsIllegal();
-    }
-    return false;
-}
-
-//-----------------------------------------------------------------------------
-
-bool MWBridge::IntHasWater() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return cell->getIsInterior() && cell->getHasWater() && !cell->getBehavesAsExterior();
-    }
-    return false;
-}
-
-//-----------------------------------------------------------------------------
-
 float MWBridge::WaterLevel() {
     assert(m_loaded);
     auto cell = getInteriorCell();
@@ -562,33 +450,11 @@ void MWBridge::HaggleLess(DWORD num) {
 
 //-----------------------------------------------------------------------------
 
-const BYTE* MWBridge::getInteriorAmb() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return reinterpret_cast<const BYTE*>(&cell->variantData.interior.ambientColor);
-    }
-    return nullptr;
-}
-
-//-----------------------------------------------------------------------------
-
 const BYTE* MWBridge::getInteriorSun() {
     assert(m_loaded);
     auto cell = getInteriorCell();
     if (cell != nullptr) {
         return reinterpret_cast<const BYTE*>(&cell->variantData.interior.sunColor);
-    }
-    return nullptr;
-}
-
-//-----------------------------------------------------------------------------
-
-const BYTE* MWBridge::getInteriorFog() {
-    assert(m_loaded);
-    auto cell = getInteriorCell();
-    if (cell != nullptr) {
-        return reinterpret_cast<const BYTE*>(&cell->variantData.interior.fogColor);
     }
     return nullptr;
 }
@@ -612,36 +478,6 @@ DWORD MWBridge::PlayerPositionPointer() {
         return 0;
     }
     return reinterpret_cast<DWORD>(&player->reference->position);
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionX() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->x;
-    }
-    return 0;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionY() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->y;
-    }
-    return 0;
-}
-
-//-----------------------------------------------------------------------------
-
-float MWBridge::PlayerPositionZ() {
-    DWORD addr = PlayerPositionPointer();
-    if (addr != 0) {
-        return reinterpret_cast<const NI::Point3*>(addr)->z;
-    }
-    return 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -704,12 +540,6 @@ TES3::MobilePlayer* MWBridge::getPlayerMobile() {
     }
 
     return processManager->mobilePlayer;
-}
-
-//-----------------------------------------------------------------------------
-
-DWORD MWBridge::getPlayerMACP() {
-    return reinterpret_cast<DWORD>(getPlayerMobile());
 }
 
 //-----------------------------------------------------------------------------
@@ -850,13 +680,6 @@ void MWBridge::markMoonNodes(float k) {
 
 //-----------------------------------------------------------------------------
 
-// isIntroDone - Tests if both intro movies are finished, and main menu is about to display
-bool MWBridge::isIntroDone() {
-    return globalAt<BYTE>(TES3::Address::isIntroDone) != 0;
-}
-
-//-----------------------------------------------------------------------------
-
 // isLoadingBar - Tests if a loading bar is shown
 bool MWBridge::isLoadingBar() {
     return globalAt<BYTE>(TES3::Address::ui_MenuLoading_active) != 0;
@@ -947,21 +770,6 @@ HWND MWBridge::getWindowHandle() {
 // getGameOptionsStruct - Gets TES3Game struct
 void* MWBridge::getGameOptionsStruct() {
     return TES3::Game::get();
-}
-
-//-----------------------------------------------------------------------------
-
-// getUIScale - Get the scaling of Morrowind's UI system.
-//              MWBridge is not required to be loaded for this function.
-float MWBridge::getUIScale() {
-    auto wc = worldController();
-
-    // Read renderer and viewport sizes
-    int w = wc->renderer->currentRenderTarget->width;
-    int vw = wc->viewWidth;
-
-    // Calculate scale factor
-    return float(w) / float(vw);
 }
 
 //-----------------------------------------------------------------------------

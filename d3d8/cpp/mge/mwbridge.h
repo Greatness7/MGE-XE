@@ -28,18 +28,11 @@ public:
     inline bool IsLoaded();
     bool CanLoad();
 
-    DWORD GetShadowToggleAddr();
-    DWORD GetShadowRealAddr();
-    DWORD GetCrosshair2();
     void SetCrosshairEnabled(bool enabled);
     void ToggleCrosshair();
     bool IsExterior();
     bool IsMenu();
-    bool IsCombat();
-    bool IsCrosshair();
 
-    DWORD GetNextTrack();
-    DWORD GetMusicVol();
     void SkipToNextTrack();
     void DisableMusic();
 
@@ -53,8 +46,6 @@ public:
     float getScenegraphFogDensity();
     float* GetWindVector();
     DWORD GetWthrStruct(int wthr);
-    int GetWthrString(int wthr, int offset, char str[]);
-    void SetWthrString(int wthr, int offset, char str[]);
     bool CellHasWater();
     bool IsUnderwater(float eyeZ);
     float simulationTime();
@@ -63,8 +54,6 @@ public:
     float* getMouseSensitivityYX();
     float GetViewDistance();
     void SetViewDistance(float dist);
-    float GetAIDistance();
-    void SetAIDistance(float dist);
 
     void SetFOV(float screenFOV);
 
@@ -78,27 +67,19 @@ public:
     // returned when no cell resolves - between cells, or before the environment exists - so
     // render paths can keep their exterior setup on such a frame while interior queries do not.
     bool IntLikeExterior(bool whenCellUnknown = false);
-    bool IntIllegSleep();
-    bool IntHasWater();
     float WaterLevel();
 
     const char* getInteriorName();
-    const BYTE* getInteriorAmb();
     const BYTE* getInteriorSun();
-    const BYTE* getInteriorFog();
     float getInteriorFogDens();
 
     DWORD PlayerPositionPointer();
-    float PlayerPositionX();
-    float PlayerPositionY();
-    float PlayerPositionZ();
     // Explicitly optional player position for callers that run outside a rendered frame
     // (menu / load-screen Present ticks). Validates the environment, cell and position
-    // pointers, unlike PlayerPositionX/Y/Z which return a valid-looking zero on failure.
+    // pointers.
     bool tryGetPlayerPosition(float outPosition[3]);
     float PlayerHeight();
     D3DXVECTOR3* PCam3Offset();
-    DWORD getPlayerMACP();
     bool is3rdPerson();
     DWORD getPlayerTarget();
     bool isPlayerCasting();
@@ -111,7 +92,6 @@ public:
     void toggleRipples(BOOL enabled);
     void markWaterNode(float k);
     void markMoonNodes(float k);
-    bool isIntroDone();
     bool isLoadingBar();
     void showLoadingBar(const char* text, float amount);
     bool getLoadingBarLabel(std::string& out);
@@ -122,7 +102,6 @@ public:
     HWND getWindowHandle();
     void* getGameOptionsStruct();
     void destroyLoadingBar();
-    float getUIScale();
     void setUIScale(float scale);
 
     void* getGMSTPointer(DWORD id);
@@ -140,6 +119,10 @@ public:
     MWBridge();
 
 protected:
+    // Addresses of the flag bytes behind the crosshair and music helpers above
+    DWORD GetCrosshair2();
+    DWORD GetNextTrack();
+
     /// The interior cell the player is in, or null in exteriors and before the
     /// environment exists. Backs every interior-only query below.
     TES3::Cell* getInteriorCell();
