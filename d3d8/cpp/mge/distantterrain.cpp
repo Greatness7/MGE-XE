@@ -249,55 +249,6 @@ namespace {
         }
     }
 
-    const char* samplerStateName(D3DSAMPLERSTATETYPE state) {
-        switch (state) {
-        case D3DSAMP_ADDRESSU:
-            return "addressu";
-        case D3DSAMP_ADDRESSV:
-            return "addressv";
-        case D3DSAMP_MAGFILTER:
-            return "magfilter";
-        case D3DSAMP_MINFILTER:
-            return "minfilter";
-        case D3DSAMP_MIPFILTER:
-            return "mipfilter";
-        case D3DSAMP_MAXMIPLEVEL:
-            return "maxmiplevel";
-        default:
-            return "sampler_state";
-        }
-    }
-
-    const char* samplerStateValueName(D3DSAMPLERSTATETYPE state, DWORD value) {
-        switch (state) {
-        case D3DSAMP_ADDRESSU:
-        case D3DSAMP_ADDRESSV:
-            switch (value) {
-            case D3DTADDRESS_WRAP:
-                return "wrap";
-            case D3DTADDRESS_CLAMP:
-                return "clamp";
-            default:
-                return nullptr;
-            }
-        case D3DSAMP_MAGFILTER:
-        case D3DSAMP_MINFILTER:
-        case D3DSAMP_MIPFILTER:
-            switch (value) {
-            case D3DTEXF_NONE:
-                return "none";
-            case D3DTEXF_POINT:
-                return "point";
-            case D3DTEXF_LINEAR:
-                return "linear";
-            default:
-                return nullptr;
-            }
-        default:
-            return nullptr;
-        }
-    }
-
     bool validateTerrainTextureContract(
         IDirect3DTexture9* texture,
         const char* textureLabel,
@@ -434,7 +385,7 @@ namespace {
         { "terrainPatchAlbedoSampler", &DistantLand::texTerrainPatchAlbedo, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP }
     };
 
-    bool validateTerrainSamplerStates(ID3DXEffect* terrainEffect) {
+    bool validateTerrainSamplerBindings(ID3DXEffect* terrainEffect) {
         D3DXHANDLE technique = terrainEffect->GetTechniqueByName("T0");
         if (!technique || terrainEffect->SetTechnique(technique) != D3D_OK) {
             LOG::logline("%s could not bind terrain technique T0 for sampler validation.", TerrainShaderLogPrefix);
@@ -475,56 +426,23 @@ namespace {
                     LOG::logline("%s could not commit terrain parameters before sampler validation (HRESULT=0x%08lx).", TerrainShaderLogPrefix, commitHr);
                     ok = false;
                 }
+
+                // renderDistantLand can apply a sampler state only to a stage that holds the texture.
                 for (const auto& expectation : terrainSamplerStates) {
-                    DWORD samplerStage = static_cast<DWORD>(-1);
-                    for (DWORD stage = 0; stage < 16; ++stage) {
+                    bool bound = false;
+                    for (DWORD stage = 0; stage < 16 && !bound; ++stage) {
                         IDirect3DBaseTexture9* stageTexture = nullptr;
                         if (DistantLand::device->GetTexture(stage, &stageTexture) != D3D_OK) {
                             continue;
                         }
-                        const bool matches = stageTexture == *expectation.texture;
+                        bound = stageTexture == *expectation.texture;
                         if (stageTexture) {
                             stageTexture->Release();
                         }
-                        if (matches) {
-                            DistantLand::device->SetSamplerState(stage, expectation.state, expectation.value);
-                            if (samplerStage == static_cast<DWORD>(-1)) {
-                                samplerStage = stage;
-                            }
-                        }
                     }
 
-                    if (samplerStage == static_cast<DWORD>(-1)) {
+                    if (!bound) {
                         LOG::logline("%s could not find the bound stage for %s during sampler validation.", TerrainShaderLogPrefix, expectation.samplerName);
-                        ok = false;
-                        break;
-                    }
-
-                    DWORD actualValue = 0;
-                    HRESULT stateHr = DistantLand::device->GetSamplerState(samplerStage, expectation.state, &actualValue);
-                    if (stateHr != D3D_OK) {
-                        LOG::logline("%s could not query %s %s (sampler register %lu, HRESULT=0x%08lx).",
-                            TerrainShaderLogPrefix,
-                            expectation.samplerName,
-                            samplerStateName(expectation.state),
-                            static_cast<unsigned long>(samplerStage),
-                            stateHr);
-                        ok = false;
-                        break;
-                    }
-
-                    if (actualValue != expectation.value) {
-                        const char* actualName = samplerStateValueName(expectation.state, actualValue);
-                        const char* expectedName = samplerStateValueName(expectation.state, expectation.value);
-                        LOG::logline(
-                            "%s %s %s must be %s (got %s / %lu).",
-                            TerrainShaderLogPrefix,
-                            expectation.samplerName,
-                            samplerStateName(expectation.state),
-                            expectedName ? expectedName : "the expected value",
-                            actualName ? actualName : "an unexpected value",
-                            static_cast<unsigned long>(actualValue)
-                        );
                         ok = false;
                         break;
                     }
@@ -980,7 +898,7 @@ bool DistantLand::initLandscape() {
     texTerrainMaterialFlags = terrainMaterialFlags;
     texTerrainPatchAlbedo = terrainPatchAlbedo;
     texTerrainBlendPatterns = terrainBlendPatterns;
-    if (!validateTerrainSamplerStates(effect)) {
+    if (!validateTerrainSamplerBindings(effect)) {
         releaseLocalTerrainResources();
         return false;
     }
