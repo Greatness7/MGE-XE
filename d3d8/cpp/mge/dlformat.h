@@ -23,15 +23,6 @@ enum StaticType {
     STATIC_BUILDING = 6
 };
 
-struct LandMesh {
-    BoundingSphere sphere;
-    BoundingBox box;
-    DWORD verts;
-    DWORD faces;
-    ptr32<IDirect3DVertexBuffer9> vbuffer;
-    ptr32<IDirect3DIndexBuffer9> ibuffer;
-};
-
 #pragma pack(push, 4)
 struct HorizonFootprint {
     float maxZ;
@@ -67,16 +58,6 @@ struct DistantStatic {
     DWORD numSubsets;
 };
 #pragma pack(pop)
-
-struct UsedDistantStatic {
-    DWORD staticRef;
-    uint16_t visIndex;
-    D3DXVECTOR3 pos;
-    float scale;
-    D3DXMATRIX transform;
-    BoundingSphere sphere;      // post-transform
-    BoundingBox box;            // post-transform
-};
 
 namespace StaticMeshesBin {
     static constexpr std::uint8_t FileMagic[8] = { 'X', 'E', 'S', 'T', 'A', 'T', '0', '6' };
@@ -597,7 +578,6 @@ namespace TerrainBin {
     static constexpr std::uint32_t FileVersion = 2;
     static constexpr std::uint32_t SerializedHeaderSize = 116;
     static constexpr std::uint32_t VertexStride = 20;
-    static constexpr std::uint32_t FileIndexFormatU32 = 1;
     static constexpr std::uint32_t FileIndexFormatAuto = 2;
     static constexpr std::uint32_t TerrainSortToken = 0;
 

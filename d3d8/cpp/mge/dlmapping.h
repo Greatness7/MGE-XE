@@ -54,12 +54,10 @@ public:
 
         fileSize = 0;
         allocationGranularity = 0;
-        persistentPrefixBytes = 0;
         lastErrorCode = ERROR_SUCCESS;
     }
 
     bool mapPersistentPrefix(std::uint64_t prefixBytes) {
-        persistentPrefixBytes = prefixBytes;
         prefixView.reset();
 
         if (prefixBytes == 0) {
@@ -147,16 +145,8 @@ public:
         });
     }
 
-    std::uint64_t size() const {
-        return fileSize;
-    }
-
     std::uint64_t windowBytes() const {
         return defaultWindowBytes;
-    }
-
-    std::uint64_t prefixBytes() const {
-        return persistentPrefixBytes;
     }
 
     void releaseSlidingView() {
@@ -279,7 +269,6 @@ private:
     std::uint64_t fileSize = 0;
     std::uint64_t defaultWindowBytes = 0;
     DWORD allocationGranularity = 0;
-    std::uint64_t persistentPrefixBytes = 0;
     DWORD lastErrorCode = ERROR_SUCCESS;
     View prefixView;
     View slidingView;
