@@ -225,10 +225,6 @@ impl ConfigDocument {
         &self.settings
     }
 
-    pub fn settings_mut(&mut self) -> &mut Settings {
-        &mut self.settings
-    }
-
     pub fn replace_settings(&mut self, mut settings: Settings) -> Result<(), ConfigError> {
         self.warnings = validate(&mut settings).map_err(|error| ConfigError::Schema(error.to_string()))?;
         self.settings = settings;
