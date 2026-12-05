@@ -14,38 +14,6 @@ RGBVECTOR::RGBVECTOR( DWORD dw )
 }
 
 D3DXINLINE
-RGBVECTOR::RGBVECTOR( CONST FLOAT* pf )
-{
-#ifdef D3DX_DEBUG
-    if(!pf)
-        return;
-#endif
-
-    r = pf[0];
-    g = pf[1];
-    b = pf[2];
-}
-
-D3DXINLINE
-RGBVECTOR::RGBVECTOR( CONST D3DXFLOAT16* pf )
-{
-#ifdef D3DX_DEBUG
-    if(!pf)
-        return;
-#endif
-
-    D3DXFloat16To32Array(&r, pf, 3);
-}
-
-D3DXINLINE
-RGBVECTOR::RGBVECTOR( CONST RGBVECTOR* c )
-{
-    r = c->r;
-    g = c->g;
-    b = c->b;
-}
-
-D3DXINLINE
 RGBVECTOR::RGBVECTOR( CONST RGBVECTOR& c )
 {
     r = c.r;
@@ -55,14 +23,6 @@ RGBVECTOR::RGBVECTOR( CONST RGBVECTOR& c )
 
 D3DXINLINE
 RGBVECTOR::RGBVECTOR( CONST D3DCOLORVALUE& c )
-{
-    r = c.r;
-    g = c.g;
-    b = c.b;
-}
-
-D3DXINLINE
-RGBVECTOR::RGBVECTOR( CONST D3DXCOLOR& c )
 {
     r = c.r;
     g = c.g;
@@ -112,33 +72,6 @@ RGBVECTOR::operator += ( CONST RGBVECTOR& c )
 }
 
 D3DXINLINE RGBVECTOR&
-RGBVECTOR::operator -= ( CONST RGBVECTOR& c )
-{
-    r -= c.r;
-    g -= c.g;
-    b -= c.b;
-    return *this;
-}
-
-D3DXINLINE RGBVECTOR&
-RGBVECTOR::operator += ( CONST D3DXCOLOR& c )
-{
-    r += c.r;
-    g += c.g;
-    b += c.b;
-    return *this;
-}
-
-D3DXINLINE RGBVECTOR&
-RGBVECTOR::operator -= ( CONST D3DXCOLOR& c )
-{
-    r -= c.r;
-    g -= c.g;
-    b -= c.b;
-    return *this;
-}
-
-D3DXINLINE RGBVECTOR&
 RGBVECTOR::operator *= ( FLOAT f )
 {
     r *= f;
@@ -159,53 +92,9 @@ RGBVECTOR::operator /= ( FLOAT f )
 
 
 D3DXINLINE RGBVECTOR
-RGBVECTOR::operator + () const
-{
-    return *this;
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator - () const
-{
-    return RGBVECTOR(-r, -g, -b);
-}
-
-
-D3DXINLINE RGBVECTOR
 RGBVECTOR::operator + ( CONST RGBVECTOR& c ) const
 {
     return RGBVECTOR(r + c.r, g + c.g, b + c.b);
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator - ( CONST RGBVECTOR& c ) const
-{
-    return RGBVECTOR(r - c.r, g - c.g, b - c.b);
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator + ( CONST D3DXCOLOR& c ) const
-{
-    return RGBVECTOR(r + c.r, g + c.g, b + c.b);
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator - ( CONST D3DXCOLOR& c ) const
-{
-    return RGBVECTOR(r - c.r, g - c.g, b - c.b);
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator * ( FLOAT f ) const
-{
-    return RGBVECTOR(r * f, g * f, b * f);
-}
-
-D3DXINLINE RGBVECTOR
-RGBVECTOR::operator / ( FLOAT f ) const
-{
-    FLOAT fInv = 1.0f / f;
-    return RGBVECTOR(r * fInv, g * fInv, b * fInv);
 }
 
 
@@ -213,31 +102,6 @@ D3DXINLINE RGBVECTOR
 operator * (FLOAT f, CONST RGBVECTOR& c )
 {
     return RGBVECTOR(f * c.r, f * c.g, f * c.b);
-}
-
-
-D3DXINLINE BOOL
-RGBVECTOR::operator == ( CONST RGBVECTOR& c ) const
-{
-    return r == c.r && g == c.g && b == c.b;
-}
-
-D3DXINLINE BOOL
-RGBVECTOR::operator != ( CONST RGBVECTOR& c ) const
-{
-    return r != c.r || g != c.g || b != c.b;
-}
-
-D3DXINLINE BOOL
-RGBVECTOR::operator == ( CONST D3DXCOLOR& c ) const
-{
-    return r == c.r && g == c.g && b == c.b && c.a == 1;
-}
-
-D3DXINLINE BOOL
-RGBVECTOR::operator != ( CONST D3DXCOLOR& c ) const
-{
-    return r != c.r || g != c.g || b != c.b || c.a != 1;
 }
 
 

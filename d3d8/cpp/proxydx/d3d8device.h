@@ -140,7 +140,4 @@ public:
     HRESULT _stdcall DrawRectPatch(UINT a, const float* b, const D3DRECTPATCH_INFO* c) { return UnusedFunction(); }
     HRESULT _stdcall DrawTriPatch(UINT a, const float* b, const D3DTRIPATCH_INFO* c) { return UnusedFunction(); }
     HRESULT _stdcall DeletePatch(UINT a) { return UnusedFunction(); }
-
-    virtual IDirect3DTexture8* factoryProxyTexture(IDirect3DTexture9* tex);
-    virtual IDirect3DSurface8* factoryProxySurface(IDirect3DSurface9* surface);
 };

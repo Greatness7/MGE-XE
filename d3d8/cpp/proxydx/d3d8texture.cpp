@@ -95,7 +95,7 @@ HRESULT _stdcall ProxyTexture::GetSurfaceLevel(UINT Level, IDirect3DSurface8** p
     if (surface) {
         *ppSurfaceLevel = surface;
     } else {
-        *ppSurfaceLevel = proxDevice->factoryProxySurface(surface_real);
+        *ppSurfaceLevel = new ProxySurface(surface_real, proxDevice);
     }
 
     return D3D_OK;

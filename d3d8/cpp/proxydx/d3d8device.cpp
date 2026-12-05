@@ -84,7 +84,7 @@ HRESULT _stdcall ProxyDevice::GetBackBuffer(UINT a, D3DBACKBUFFER_TYPE b, IDirec
     if (surface) {
         *c = surface;
     } else {
-        *c = factoryProxySurface(c_real);
+        *c = new ProxySurface(c_real, this);
     }
 
     return D3D_OK;
@@ -137,7 +137,7 @@ HRESULT _stdcall ProxyDevice::CreateTexture(UINT a, UINT b, UINT c, DWORD d, D3D
         return hr;
     }
 
-    *g = factoryProxyTexture(g_real);
+    *g = new ProxyTexture(g_real, this);
     return D3D_OK;
 }
 
@@ -156,7 +156,7 @@ HRESULT _stdcall ProxyDevice::CreateRenderTarget(UINT a, UINT b, D3DFORMAT c, D3
         return hr;
     }
 
-    *f = factoryProxySurface(f_real);
+    *f = new ProxySurface(f_real, this);
     return D3D_OK;
 }
 
@@ -167,7 +167,7 @@ HRESULT _stdcall ProxyDevice::CreateDepthStencilSurface(UINT a, UINT b, D3DFORMA
         return hr;
     }
 
-    *e = factoryProxySurface(e_real);
+    *e = new ProxySurface(e_real, this);
     return D3D_OK;
 }
 
@@ -178,7 +178,7 @@ HRESULT _stdcall ProxyDevice::CreateImageSurface(UINT a, UINT b, D3DFORMAT c, ID
         return hr;
     }
 
-    *d = factoryProxySurface(d_real);
+    *d = new ProxySurface(d_real, this);
     return D3D_OK;
 }
 
@@ -246,7 +246,7 @@ HRESULT _stdcall ProxyDevice::GetRenderTarget(IDirect3DSurface8** a) {
     if (surface) {
         *a = surface;
     } else {
-        *a = factoryProxySurface(a_real);
+        *a = new ProxySurface(a_real, this);
     }
 
     return D3D_OK;
@@ -265,7 +265,7 @@ HRESULT _stdcall ProxyDevice::GetDepthStencilSurface(IDirect3DSurface8** a) {
     if (surface) {
         *a = surface;
     } else {
-        *a = factoryProxySurface(a_real);
+        *a = new ProxySurface(a_real, this);
     }
 
     return D3D_OK;
@@ -474,12 +474,4 @@ HRESULT _stdcall ProxyDevice::SetIndices(IDirect3DIndexBuffer8* a, UINT b) {
 HRESULT _stdcall ProxyDevice::GetIndices(IDirect3DIndexBuffer8** a, UINT* b) {
     *b = baseVertexIndex;
     return realDevice->GetIndices((IDirect3DIndexBuffer9**)a);
-}
-
-IDirect3DTexture8* ProxyDevice::factoryProxyTexture(IDirect3DTexture9* tex) {
-    return new ProxyTexture(tex, this);
-}
-
-IDirect3DSurface8* ProxyDevice::factoryProxySurface(IDirect3DSurface9* surface) {
-    return new ProxySurface(surface, this);
 }
