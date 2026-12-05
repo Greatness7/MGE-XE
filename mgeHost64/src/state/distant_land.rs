@@ -199,7 +199,7 @@ impl DistantLandState {
         self.validate_residency_commit(commit)?;
 
         let resource_id = commit.resource_id as usize;
-        let refs = self.residency_resources[resource_id].mesh_refs.clone();
+        let refs = &self.residency_resources[resource_id].mesh_refs;
         if commit.state == ResidencyCommitState::Resident as u32 {
             for reference in refs {
                 let mesh = self.world_spaces[reference.world]
