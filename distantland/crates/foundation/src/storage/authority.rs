@@ -239,18 +239,15 @@ impl WriterSession {
     ///
     /// Returns an error when no expected state is retained, when the on-disk state fails Routine
     /// validation, or when the reloaded state does not equal the expected committed value.
-    pub fn validate_published(&mut self) -> Result<CommittedState> {
+    pub fn validate_published(&self) -> Result<()> {
         let expected = self
             .base_state
-            .clone()
+            .as_ref()
             .context("validate_published requires finish_publish to have retained the expected state")?;
-        let reloaded = self.validate_routine()?;
-        if reloaded != expected {
+        if self.validate_routine()? != *expected {
             bail!("published generation_state.bin does not match the expected committed state");
         }
-        self.base_state = Some(reloaded.clone());
-        self.classification = CacheClass::Valid;
-        Ok(reloaded)
+        Ok(())
     }
 
     /// Validates the currently published state under the exclusive lock (Routine mode).
