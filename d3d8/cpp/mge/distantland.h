@@ -386,6 +386,8 @@ public:
 
     static void setupCommonEffect(const D3DXMATRIX* view,const  D3DXMATRIX* proj);
 
+    static void bindTerrainShaderState(ID3DXEffect* e);
+    static void applyTerrainSamplerStates();
     static void renderDistantLand(ID3DXEffect* e, const D3DXMATRIX* view, const D3DXMATRIX* proj);
     static void renderDistantLandZ();
     static void cullDistantStatics(const D3DXMATRIX* view, const D3DXMATRIX* proj);

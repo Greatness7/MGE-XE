@@ -10,79 +10,6 @@
 #include <cmath>
 
 
-namespace {
-    void applyTerrainShaderState(ID3DXEffect* terrainEffect) {
-        terrainEffect->SetTexture(DistantLand::ehTerrainAtlasTex, DistantLand::texTerrainAtlas);
-        terrainEffect->SetTexture(DistantLand::ehTerrainMaterialTex, DistantLand::texTerrainMaterial);
-        terrainEffect->SetTexture(DistantLand::ehTerrainMaterialFlagsTex, DistantLand::texTerrainMaterialFlags);
-        terrainEffect->SetTexture(DistantLand::ehTerrainPatchAlbedoTex, DistantLand::texTerrainPatchAlbedo);
-        terrainEffect->SetTexture(DistantLand::ehTerrainBlendPatternsTex, DistantLand::texTerrainBlendPatterns);
-        terrainEffect->SetFloatArray(DistantLand::ehTerrainWorldOrigin, &DistantLand::terrainConstants.worldOrigin.x, 2);
-        terrainEffect->SetFloatArray(DistantLand::ehTerrainInvAtlasSize, &DistantLand::terrainConstants.invAtlasSize.x, 2);
-        terrainEffect->SetFloatArray(DistantLand::ehTerrainInvMaterialSize, &DistantLand::terrainConstants.invMaterialSize.x, 2);
-        terrainEffect->SetFloat(DistantLand::ehTerrainLogicalTileSize, DistantLand::terrainConstants.logicalTileSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainGutterSize, DistantLand::terrainConstants.gutterSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPhysicalTileSize, DistantLand::terrainConstants.physicalTileSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainTilesPerRow, DistantLand::terrainConstants.tilesPerRow);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPatternCount, DistantLand::terrainConstants.patternCount);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPatternTileSize, DistantLand::terrainConstants.patternTileSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPatternGutterSize, DistantLand::terrainConstants.patternGutterSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPatternPhysicalSize, DistantLand::terrainConstants.patternPhysicalSize);
-        terrainEffect->SetFloat(DistantLand::ehTerrainPatternsPerRow, DistantLand::terrainConstants.patternsPerRow);
-    }
-
-    void setSamplerStateForTexture(IDirect3DBaseTexture9* texture, D3DSAMPLERSTATETYPE state, DWORD value) {
-        for (DWORD stage = 0; stage < 16; ++stage) {
-            IDirect3DBaseTexture9* stageTexture = nullptr;
-            if (DistantLand::device->GetTexture(stage, &stageTexture) != D3D_OK) {
-                continue;
-            }
-            const bool matches = stageTexture == texture;
-            if (stageTexture) {
-                stageTexture->Release();
-            }
-            if (matches) {
-                DistantLand::device->SetSamplerState(stage, state, value);
-            }
-        }
-    }
-
-    void applyTerrainSamplerStates() {
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainAtlas, D3DSAMP_MAXMIPLEVEL, 0);
-
-        setSamplerStateForTexture(DistantLand::texTerrainMaterial, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterial, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterial, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterial, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterial, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-
-        setSamplerStateForTexture(DistantLand::texTerrainMaterialFlags, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterialFlags, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterialFlags, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterialFlags, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainMaterialFlags, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-
-        setSamplerStateForTexture(DistantLand::texTerrainBlendPatterns, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainBlendPatterns, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainBlendPatterns, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-        setSamplerStateForTexture(DistantLand::texTerrainBlendPatterns, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainBlendPatterns, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-
-        setSamplerStateForTexture(DistantLand::texTerrainPatchAlbedo, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainPatchAlbedo, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainPatchAlbedo, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
-        setSamplerStateForTexture(DistantLand::texTerrainPatchAlbedo, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-        setSamplerStateForTexture(DistantLand::texTerrainPatchAlbedo, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    }
-}
-
-
-
 void DistantLand::renderSky(bool reflected) {
     // Sky objects are not correctly positioned at infinity, so a reflection requires correction
     const float adjustZ = -2.0f * eyePos.z;
@@ -194,7 +121,7 @@ void DistantLand::renderDistantLand(ID3DXEffect* e, const D3DXMATRIX* view, cons
     D3DXMatrixIdentity(&world);
     effect->SetMatrix(ehWorld, &world);
     if (e == effect) {
-        applyTerrainShaderState(e);
+        bindTerrainShaderState(e);
     }
     e->CommitChanges();
     if (e == effect) {
