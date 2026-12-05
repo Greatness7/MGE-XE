@@ -42,38 +42,6 @@ fn make_default_cell(grid: (i32, i32)) -> TerrainCell<'static> {
 }
 
 #[test]
-fn vertex_to_patch_origin() {
-    // vertex (2,2) should map to patch (0,0)
-    assert_eq!(vertex_to_patch(2, 2), (0, 0));
-}
-
-#[test]
-fn vertex_to_patch_formula() {
-    // floor((0-2)/4) = floor(-0.5) = -1, ceil((0-2)/4) = ceil(-0.5) = 0
-    let (px, py) = vertex_to_patch(0, 0);
-    assert_eq!(px, -1);
-    assert_eq!(py, 0);
-}
-
-#[test]
-fn mod_cell_wraps_negative() {
-    let mut cell = 5i32;
-    let mut patch = -1i32;
-    mod_cell(&mut cell, &mut patch);
-    assert_eq!(cell, 4);
-    assert_eq!(patch, 15);
-}
-
-#[test]
-fn mod_cell_wraps_positive() {
-    let mut cell = 5i32;
-    let mut patch = 16i32;
-    mod_cell(&mut cell, &mut patch);
-    assert_eq!(cell, 6);
-    assert_eq!(patch, 0);
-}
-
-#[test]
 fn raw_vtex_zero_returns_default() {
     let cell = make_default_cell((0, 0));
     assert_eq!(resolve_raw_vtex(&cell, 0, DEFAULT_LAND_TEXTURE), DEFAULT_LAND_TEXTURE);
@@ -83,13 +51,6 @@ fn raw_vtex_zero_returns_default() {
 fn raw_vtex_one_looks_up_ltex_key_zero() {
     let cell = make_cell((0, 0), "grass.tga");
     assert_eq!(resolve_raw_vtex(&cell, 1, "grass.tga"), "grass.tga");
-}
-
-#[test]
-fn missing_neighboring_cell_returns_default() {
-    let terrain_cells: TerrainCells<'static> = Default::default();
-    let result = sample_vertex_texture(&terrain_cells, 0, 0, 0, 0, DEFAULT_LAND_TEXTURE);
-    assert_eq!(result.path, DEFAULT_LAND_TEXTURE);
 }
 
 #[test]

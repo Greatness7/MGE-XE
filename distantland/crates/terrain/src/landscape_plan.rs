@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use tes3::esp::{Landscape, LandscapeTexture, Plugin};
+use tes3::esp::Landscape;
 
 /// Number of patches along one side of a cell.
 const PATCHES_PER_SIDE: usize = 16;
@@ -205,22 +205,6 @@ impl PatchLocation {
             shape_index,
         }
     }
-}
-
-/// Builds a lookup from LTEX index to the original texture path stored in the plugin.
-pub fn build_land_texture_lookup<'a>(plugin: &'a Plugin) -> TextureLookup<'a> {
-    plugin
-        .objects_of_type::<LandscapeTexture>()
-        .map(|texture| (texture.index, texture.file_name.as_str()))
-        .collect()
-}
-
-/// Builds a lookup from cell grid coordinates to LAND records.
-pub fn build_landscape_lookup<'a>(plugin: &'a Plugin) -> LandscapeLookup<'a> {
-    plugin
-        .objects_of_type::<Landscape>()
-        .map(|landscape| (landscape.grid, landscape))
-        .collect()
 }
 
 /// Computes the runtime-style texturing plan for all 256 patches in a cell.

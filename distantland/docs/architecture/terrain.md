@@ -32,8 +32,8 @@ also define the world-space chunking used by mesh generation.
 ## Source textures (`crates/terrain/src/texture/`)
 
 - `cell.rs`: owns terrain-domain sampling over the decoded `TerrainCell` values supplied by
-  `distantland_usage`. Cross-cell helpers (`sample_vertex_texture`, `mod_cell`,
-  `vertex_to_patch`) handle Morrowind's off-by-one patch addressing at cell borders. LAND decoding,
+  `distantland_usage`. `raw_vtex_index_at_patch` reads a patch's raw VTEX index, and
+  `resolve_raw_vtex` looks it up in the cell's LTEX table. LAND decoding,
   LTEX-table resolution, and `TerrainCell::is_default` remain in the usage crate.
 - `texture_cache.rs`: `TerrainTextureCache` loads every unique referenced texture plus the
   default fallback, capped at `max_terrain_texture_size`. The cache splits loading into two
