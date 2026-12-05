@@ -597,10 +597,12 @@ pub(super) fn load_grass_plugins<'a>(
                     resolved.remove(&key);
                     continue;
                 }
+                let mut object_id = reference.id;
+                object_id.make_ascii_lowercase();
                 resolved.insert(
                     key,
                     GrassCandidate {
-                        object_id: reference.id.to_ascii_lowercase(),
+                        object_id,
                         cell: grass_cell.clone(),
                         refr_index,
                         source,
@@ -638,11 +640,11 @@ pub(super) fn load_grass_plugins<'a>(
         .collect();
     candidates.sort_unstable_by(|left, right| candidate_sort_key(left).cmp(&candidate_sort_key(right)));
 
-    let mut previous_position: Option<(GrassCell, [u32; 3])> = None;
+    let mut previous_position: Option<(&GrassCell, [u32; 3])> = None;
     let mut occurrence_salt = 0_u32;
-    for (index, candidate) in candidates.into_iter().enumerate() {
-        let position = (candidate.cell.clone(), candidate.translation.map(f32::to_bits));
-        if previous_position.as_ref() == Some(&position) {
+    for (index, candidate) in candidates.iter().enumerate() {
+        let position = (&candidate.cell, candidate.translation.map(f32::to_bits));
+        if previous_position == Some(position) {
             occurrence_salt += 1;
         } else {
             previous_position = Some(position);
