@@ -326,7 +326,7 @@ impl DistantLandState {
     }
 
     /// Reads all used static instances from disk and expands them into world-space records.
-    fn read_distant_statics<R: Read>(
+    fn read_distant_statics<R: Read + Seek>(
         &mut self,
         reader: &mut R,
         distant_statics: &SharedVec,
@@ -337,6 +337,12 @@ impl DistantLandState {
         const USED_DISTANT_STATIC_RECORD_SIZE: usize = core::mem::size_of::<UsageRecord>();
         const USED_DISTANT_STATIC_CHUNK_COUNT: usize = 16_384;
         let mut chunk: Vec<UsageRecord> = bytemuck::zeroed_vec(USED_DISTANT_STATIC_CHUNK_COUNT);
+
+        // The file's length bounds each placement count read below
+        let start = reader.stream_position()?;
+        let usage_len = reader.seek(SeekFrom::End(0))?;
+        reader.seek(SeekFrom::Start(start))?;
+
         let mut worldvis_memory_use = 0_usize;
         let mut read_instances_ms = 0.0;
         let mut expand_instances_ms = 0.0;
@@ -382,6 +388,15 @@ impl DistantLandState {
                 interior_worldspace_count += 1;
                 CellName::from_bytes(crate::abi::bytes_from_fixed(&cellname))
             };
+
+            // A count whose placements overrun the file is corrupt. Checking before the reserve
+            // keeps such a count from aborting the host on a failed allocation.
+            let placements_size = u64::from(used_count) * USED_DISTANT_STATIC_RECORD_SIZE as u64;
+            if placements_size > usage_len.saturating_sub(reader.stream_position()?) {
+                return Err(HostError::init(format!(
+                    "Distant statics placement count {used_count} overruns usage.data"
+                )));
+            }
 
             let mut world_statics = Vec::with_capacity(used_count as usize);
             while used_count > 0 {
@@ -861,5 +876,20 @@ mod tests {
 
         assert!(state.load_vis_groups_server(&mut reader).is_err());
         assert!(state.dynamic_vis_groups.is_empty());
+    }
+
+    #[test]
+    fn placement_count_rejects_placements_beyond_the_file() {
+        let mut state = DistantLandState::new(Configuration::default());
+        let distant_statics = SharedVec::create_for_tests::<DistantStatic>(1, 1).unwrap();
+        let distant_subsets = SharedVec::create_for_tests::<DistantSubset>(1, 1).unwrap();
+
+        // The exterior count is the first, so nothing after it is read before the check.
+        let mut reader = Cursor::new(u32::MAX.to_le_bytes().to_vec());
+
+        let error = state
+            .read_distant_statics(&mut reader, &distant_statics, &distant_subsets, 0.0, 0.0)
+            .expect_err("the placements must fit in the file");
+        assert!(matches!(error, HostError::Init(_)));
     }
 }
