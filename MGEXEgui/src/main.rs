@@ -28,9 +28,11 @@ use std::{
 use app::GuiApp;
 use eframe::egui::{IconData, ViewportBuilder};
 use rust_i18n::t;
+use tracing_subscriber::{filter::LevelFilter, prelude::*};
 
 fn main() {
     localization::initialize();
+    install_trace_report();
     if let Err(error) = run() {
         eprintln!("{}", t!("startup.failed", error = &error));
         if std::env::var_os("MGEGUI_NO_DIALOG").is_none() {
@@ -86,6 +88,16 @@ fn run() -> Result<(), String> {
         }),
     )
     .map_err(|error| t!("startup.could_not_start", error = error).into_owned())
+}
+
+/// Records the generator's stage timings for the generation report. Nothing
+/// else listens, so the GUI still logs nothing.
+fn install_trace_report() {
+    let report = distantland::TraceReportLayer::with_handle(distantland::trace_report_handle());
+
+    // Nothing else installs a subscriber. If something did, reports would only
+    // lose their timings, as they did before this one existed.
+    let _ = tracing_subscriber::registry().with(LevelFilter::INFO).with(report).try_init();
 }
 
 fn arguments() -> Result<(PathBuf, bool), String> {

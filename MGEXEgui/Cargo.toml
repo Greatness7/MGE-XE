@@ -16,6 +16,7 @@ rust-i18n = "4"
 sys-locale = "0.3"
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 distantland = { path = "../distantland" }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 winreg = "0.56.0"
 
 [dev-dependencies]
