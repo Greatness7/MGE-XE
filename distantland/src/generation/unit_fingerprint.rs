@@ -40,26 +40,26 @@ pub(crate) fn build_static_state(
 ) -> GenerationState {
     let partitions = UnitSettingsPartitions::from_settings(settings);
     let mut mesh_keys = BTreeSet::new();
-    mesh_keys.extend(usage.mesh_scale_maximums.keys().map(|key| (*key).to_owned()));
-    mesh_keys.extend(identities.meshes().keys().cloned());
-    mesh_keys.extend(identities.mesh_resolutions().keys().cloned());
-    mesh_keys.extend(distant_statics.keys().cloned());
+    mesh_keys.extend(usage.mesh_scale_maximums.keys().copied());
+    mesh_keys.extend(identities.meshes().keys().map(String::as_str));
+    mesh_keys.extend(identities.mesh_resolutions().keys().map(String::as_str));
+    mesh_keys.extend(distant_statics.keys().map(String::as_str));
 
     let mut texture_to_mesh: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut writer = CanonicalWriter::new();
     let mut mesh_entries = Vec::with_capacity(mesh_keys.len());
     for key in mesh_keys {
-        let distant_static = distant_statics.get(&key);
+        let distant_static = distant_statics.get(key);
         writer.write_str("mesh_unit_v1");
         writer.write_u32(STATICS_RECIPE_VERSION);
-        writer.write_str(&key);
+        writer.write_str(key);
         partitions.mesh.write_canonical(&mut writer);
-        write_mesh_resolution(&mut writer, identities.mesh_resolutions().get(&key));
-        write_content_identity(&mut writer, identities.meshes().get(&key));
-        write_option_f32(&mut writer, usage.mesh_scale_maximums.get(key.as_str()).copied());
-        writer.write_bool(usage.door_meshes.contains(key.as_str()));
-        writer.write_bool(usage.forced_meshes.contains(key.as_str()));
-        match projections.overrides.meshes.get(&key) {
+        write_mesh_resolution(&mut writer, identities.mesh_resolutions().get(key));
+        write_content_identity(&mut writer, identities.meshes().get(key));
+        write_option_f32(&mut writer, usage.mesh_scale_maximums.get(key).copied());
+        writer.write_bool(usage.door_meshes.contains(key));
+        writer.write_bool(usage.forced_meshes.contains(key));
+        match projections.overrides.meshes.get(key) {
             Some(override_) => {
                 writer.write_bool(true);
                 override_.write_canonical(&mut writer);
@@ -84,18 +84,18 @@ pub(crate) fn build_static_state(
                         Some(texture) => {
                             writer.write_bool(true);
                             writer.write_str(texture);
-                            texture_to_mesh.entry(texture).or_default().insert(key.clone());
+                            texture_to_mesh.entry(texture).or_default().insert(key.to_owned());
                         }
                         None => writer.write_bool(false),
                     }
                 }
             }
             None => writer.write_u8(absent_mesh_status(
-                identities.mesh_resolutions().contains_key(&key),
-                identities.meshes().contains_key(&key),
+                identities.mesh_resolutions().contains_key(key),
+                identities.meshes().contains_key(key),
             )),
         }
-        mesh_entries.push((key, writer.finish_and_clear()));
+        mesh_entries.push((key.to_owned(), writer.finish_and_clear()));
     }
     let mesh = FingerprintTable::from_entries(mesh_entries);
     // Point lookups only, during merge-unit construction; the ordering lives in `mesh.entries`.
@@ -332,22 +332,22 @@ fn build_texture_units(
         .opaque
         .iter()
         .chain(&textures.alpha)
-        .cloned()
+        .map(String::as_str)
         .collect::<BTreeSet<_>>();
     let mut writer = CanonicalWriter::new();
     let mut entries = Vec::with_capacity(keys.len());
     for key in keys {
-        let opaque = textures.opaque.contains(&key);
-        let alpha = textures.alpha.contains(&key);
+        let opaque = textures.opaque.contains(key);
+        let alpha = textures.alpha.contains(key);
         writer.write_str("texture_unit_v1");
         writer.write_u32(STATICS_RECIPE_VERSION);
-        writer.write_str(&key);
+        writer.write_str(key);
         partitions.texture.write_canonical(&mut writer);
         writer.write_bool(opaque);
         writer.write_bool(alpha);
-        writer.write_u32(sizing_plan.dim_for(&key, AtlasDomain::Opaque));
-        writer.write_u32(sizing_plan.dim_for(&key, AtlasDomain::Alpha));
-        match source_info.get(&key) {
+        writer.write_u32(sizing_plan.dim_for(key, AtlasDomain::Opaque));
+        writer.write_u32(sizing_plan.dim_for(key, AtlasDomain::Alpha));
+        match source_info.get(key) {
             Some(source) => {
                 writer.write_bool(true);
                 writer.write_u64(source.size);
@@ -359,7 +359,7 @@ fn build_texture_units(
             }
             None => writer.write_bool(false),
         }
-        entries.push((key, writer.finish_and_clear()));
+        entries.push((key.to_owned(), writer.finish_and_clear()));
     }
     FingerprintTable::from_entries(entries)
 }
