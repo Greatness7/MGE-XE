@@ -153,7 +153,6 @@ class FixedFunctionShader {
         float lightAmbient[DXVK_MORROWIND_PPL_MAX_LIGHTS];
         float lightPosition[3 * DXVK_MORROWIND_PPL_MAX_LIGHTS];
         float lightFalloffQuadratic[DXVK_MORROWIND_PPL_MAX_LIGHTS];
-        float lightFalloffLinear[DXVK_MORROWIND_PPL_MAX_LIGHTS];
         float lightFalloffConstant;
 
         float bumpMatrix[4];
@@ -198,13 +197,13 @@ class FixedFunctionShader {
     static ID3DXBuffer* compileMWShader(const ShaderKey& sk);
     static void waitForPrecacheThread();
 
-    static D3DXHANDLE ehWorld, ehWorldView;
+    static D3DXHANDLE ehWorldView;
     static D3DXHANDLE ehVertexBlendState, ehVertexBlendPalette;
     static D3DXHANDLE ehTex0, ehTex1, ehTex2, ehTex3, ehTex4, ehTex5;
     static D3DXHANDLE ehMaterialDiffuse, ehMaterialAmbient, ehMaterialEmissive;
     static D3DXHANDLE ehLightSceneAmbient, ehLightSunDiffuse, ehLightSunDirection;
     static D3DXHANDLE ehLightDiffuse, ehLightAmbient, ehLightPosition;
-    static D3DXHANDLE ehLightFalloffQuadratic, ehLightFalloffLinear, ehLightFalloffConstant;
+    static D3DXHANDLE ehLightFalloffQuadratic, ehLightFalloffConstant;
     static D3DXHANDLE ehTexgenTransform, ehBumpMatrix, ehBumpLumiScaleBias;
 
     static float sunMultiplier, ambMultiplier;

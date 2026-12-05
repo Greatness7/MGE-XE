@@ -12,7 +12,7 @@ shared float3 lightSceneAmbient, lightSunDiffuse, lightDiffuse[8];
 shared float4 lightAmbient[2];
 shared float3 lightSunDirection;
 shared float4 lightPosition[6];
-shared float4 lightFalloffQuadratic[2], lightFalloffLinear[2];
+shared float4 lightFalloffQuadratic[2];
 shared float lightFalloffConstant;
 shared matrix texgenTransform;
 shared float4 bumpMatrix;
@@ -92,9 +92,8 @@ float4 calcLighting4(float4 lightvec[3*LGs], int group, float3 normal) {
     float4 dist = sqrt(dist2);
     lambert = saturate(lambert / dist);
 
-    // Attenuation
+    // Attenuation, leaving out Morrowind's linear falloff term because it is slower
     float4 att = 1.0 / (lightFalloffQuadratic[group] * dist2 + lightFalloffConstant);
-    // (slower) float4 att = 1.0 / (lightFalloffQuadratic[group] * dist2 + lightFalloffLinear[group] * dist + lightFalloffConstant);
     return (lambert + lightAmbient[group]) * att;
 }
 

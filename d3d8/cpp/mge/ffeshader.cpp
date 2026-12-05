@@ -66,13 +66,13 @@ bool FixedFunctionShader::indexedSkinningShadersCompatible = false;
 D3DXMATRIX FixedFunctionShader::skinWorldTransforms[MGE_INDEXED_SKINNING_PALETTE_SIZE];
 D3DXMATRIX FixedFunctionShader::skinWorldViewTransforms[MGE_INDEXED_SKINNING_PALETTE_SIZE];
 
-D3DXHANDLE FixedFunctionShader::ehWorld, FixedFunctionShader::ehWorldView;
+D3DXHANDLE FixedFunctionShader::ehWorldView;
 D3DXHANDLE FixedFunctionShader::ehVertexBlendState, FixedFunctionShader::ehVertexBlendPalette;
 D3DXHANDLE FixedFunctionShader::ehTex0, FixedFunctionShader::ehTex1, FixedFunctionShader::ehTex2, FixedFunctionShader::ehTex3, FixedFunctionShader::ehTex4, FixedFunctionShader::ehTex5;
 D3DXHANDLE FixedFunctionShader::ehMaterialDiffuse, FixedFunctionShader::ehMaterialAmbient, FixedFunctionShader::ehMaterialEmissive;
 D3DXHANDLE FixedFunctionShader::ehLightSceneAmbient, FixedFunctionShader::ehLightSunDiffuse, FixedFunctionShader::ehLightDiffuse;
 D3DXHANDLE FixedFunctionShader::ehLightSunDirection, FixedFunctionShader::ehLightPosition, FixedFunctionShader::ehLightAmbient;
-D3DXHANDLE FixedFunctionShader::ehLightFalloffQuadratic, FixedFunctionShader::ehLightFalloffLinear, FixedFunctionShader::ehLightFalloffConstant;
+D3DXHANDLE FixedFunctionShader::ehLightFalloffQuadratic, FixedFunctionShader::ehLightFalloffConstant;
 D3DXHANDLE FixedFunctionShader::ehTexgenTransform, FixedFunctionShader::ehBumpMatrix, FixedFunctionShader::ehBumpLumiScaleBias;
 
 float FixedFunctionShader::sunMultiplier, FixedFunctionShader::ambMultiplier;
@@ -181,7 +181,6 @@ bool FixedFunctionShader::init(IDirect3DDevice* d, ID3DXEffectPool* pool) {
     }
 
     // Use it to bind shared parameters too
-    ehWorld = effect->GetParameterByName(0, "world");
     ehVertexBlendState = effect->GetParameterByName(0, "vertexBlendState");
     ehVertexBlendPalette = effect->GetParameterByName(0, "vertexBlendPalette");
     ehTex0 = effect->GetParameterByName(0, "tex0");
@@ -211,7 +210,6 @@ bool FixedFunctionShader::init(IDirect3DDevice* d, ID3DXEffectPool* pool) {
     ehLightAmbient = effect->GetParameterByName(0, "lightAmbient");
     ehLightPosition = effect->GetParameterByName(0, "lightPosition");
     ehLightFalloffQuadratic = effect->GetParameterByName(0, "lightFalloffQuadratic");
-    ehLightFalloffLinear = effect->GetParameterByName(0, "lightFalloffLinear");
     ehLightFalloffConstant = effect->GetParameterByName(0, "lightFalloffConstant");
     ehTexgenTransform = effect->GetParameterByName(0, "texgenTransform");
     ehBumpMatrix = effect->GetParameterByName(0, "bumpMatrix");
@@ -427,7 +425,6 @@ void FixedFunctionShader::buildPplDrawData(
                 out->lightPosition[pointLightCount + 2 * packWidth] += decoded.viewspaceZBias;
             }
             out->lightAmbient[pointLightCount] = decoded.ambient;
-            out->lightFalloffLinear[pointLightCount] = decoded.attenuation.y;
             out->lightFalloffQuadratic[pointLightCount] = decoded.attenuation.z;
 
             ++pointLightCount;
@@ -502,7 +499,6 @@ void FixedFunctionShader::renderMorrowindLegacy(
     effectFFE->SetFloatArray(ehLightAmbient, data.lightAmbient, MGE_LEGACY_PPL_MAX_LIGHTS);
     effectFFE->SetFloatArray(ehLightPosition, data.lightPosition, 3 * MGE_LEGACY_PPL_MAX_LIGHTS);
     effectFFE->SetFloatArray(ehLightFalloffQuadratic, data.lightFalloffQuadratic, MGE_LEGACY_PPL_MAX_LIGHTS);
-    effectFFE->SetFloatArray(ehLightFalloffLinear, data.lightFalloffLinear, MGE_LEGACY_PPL_MAX_LIGHTS);
     effectFFE->SetFloat(ehLightFalloffConstant, data.lightFalloffConstant);
 
     if (data.key.usesBumpmap) {
@@ -525,7 +521,6 @@ void FixedFunctionShader::renderMorrowindLegacy(
     } else if (rs->vertexBlendState) {
         effectFFE->SetMatrixArray(ehVertexBlendPalette, rs->worldViewTransforms, 4);
     } else {
-        effectFFE->SetMatrix(ehWorld, &rs->worldTransform);
         effectFFE->SetMatrix(ehWorldView, &rs->worldViewTransforms[0]);
     }
 
