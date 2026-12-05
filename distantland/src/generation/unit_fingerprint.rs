@@ -99,7 +99,8 @@ pub(crate) fn build_static_state(
     }
     let mesh = FingerprintTable::from_entries(mesh_entries);
     // Point lookups only, during merge-unit construction; the ordering lives in `mesh.entries`.
-    let mesh_fingerprints: HashMap<_, _> = mesh.entries.iter().cloned().collect();
+    let mesh_fingerprints: HashMap<&str, [u8; 32]> =
+        mesh.entries.iter().map(|(key, digest)| (key.as_str(), *digest)).collect();
 
     let (merge, mesh_to_merge) = build_merge_units(usage, distant_statics, &mesh_fingerprints, &partitions, projections);
     let texture = build_texture_units(textures, source_info, sizing_plan, &partitions);
@@ -245,7 +246,7 @@ pub(crate) fn populate_terrain_state(
 fn build_merge_units(
     usage: &UsageInfo<'_>,
     distant_statics: &DistantStatics,
-    mesh_fingerprints: &HashMap<String, [u8; 32]>,
+    mesh_fingerprints: &HashMap<&str, [u8; 32]>,
     partitions: &UnitSettingsPartitions,
     projections: &Projections,
 ) -> (FingerprintTable<MergeUnitKey>, crate::generation::state_db::MergeReverseIndex) {
