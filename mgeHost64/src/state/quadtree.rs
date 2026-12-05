@@ -439,26 +439,20 @@ impl QuadTree {
             let range_squared = diff.x * diff.x + diff.y * diff.y + diff.z * diff.z;
             let view_limit = view_sphere.w + mesh.sphere.radius;
             if range_squared <= view_limit * view_limit {
-                if horizon.is_some() {
-                    stats.mesh_candidates += 1;
-                }
                 if let Some(table) = horizon {
+                    stats.mesh_candidates += 1;
                     let (disc_center, disc_radius) = mesh_horizon_disc(mesh);
                     if horizon_culled_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
                         stats.meshes_culled += 1;
                         continue;
                     }
 
-                    if horizon_visible_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table) {
-                        // Provably above the horizon: the OBB fallback would also keep it, so skip it.
-                        stats.early_accepts += 1;
-                    } else {
-                        stats.obb_fallback_tests += 1;
-                        if horizon_culled_bounds(&mesh.horizon_bounds, table) {
-                            stats.meshes_culled += 1;
-                            stats.obb_fallback_culled += 1;
-                            continue;
-                        }
+                    // A mesh provably above the horizon skips the OBB fallback, because the fallback would also keep it.
+                    if !horizon_visible_capped_xy(disc_center, disc_radius, mesh.horizon_bounds.max_z, table)
+                        && horizon_culled_bounds(&mesh.horizon_bounds, table)
+                    {
+                        stats.meshes_culled += 1;
+                        continue;
                     }
                 }
                 let mut render_mesh = mesh.render_mesh;

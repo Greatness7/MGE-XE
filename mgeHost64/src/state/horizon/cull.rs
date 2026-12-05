@@ -12,10 +12,6 @@ use super::table::{HorizonTable, MIN_DISTANCE, angle_span_covering, normalize_an
 pub struct HorizonCullStats {
     pub mesh_candidates: usize,
     pub meshes_culled: usize,
-    pub obb_fallback_tests: usize,
-    pub obb_fallback_culled: usize,
-    /// Candidates proven visible by the cheap accept test, skipping the OBB fallback.
-    pub early_accepts: usize,
     /// Subtrees pruned at the node level by the horizon check.
     pub nodes_pruned: usize,
 }

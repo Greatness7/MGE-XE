@@ -579,9 +579,8 @@ over IPC, Lua statistic exports, per-build and per-traversal log lines, rolling 
 and the benchmark harness. Only a small set remains:
 
 - Internal counters. Traversal still counts culled meshes and pruned nodes per frame, but only
-  host-side, to feed the adaptive gate's benefit windows. `HorizonCullStats` carries additional
-  fields (candidates, early accepts, footprint-fallback tests) that unit tests assert as behavioral
-  probes; nothing exports them.
+  host-side, to feed the adaptive gate's benefit windows. `HorizonCullStats` also counts candidate
+  meshes in `mesh_candidates`, which only unit tests read, as a behavioral probe. Nothing exports it.
 - Host logging. One-time load summaries (generated-footprint acceptance counts; height-field source,
   dimensions, spacing, coverage, and pyramid size),
   adaptive-gate state transitions (emitted at `debug` level, which release builds compile out; only
