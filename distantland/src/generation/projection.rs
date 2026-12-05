@@ -148,17 +148,17 @@ impl Projections {
             .cells
             .iter()
             .flat_map(|(cell_name, references)| {
-                let interior_cell = (cell_name != "\0").then(|| cell_name.clone());
+                let interior_cell = (cell_name != "\0").then_some(cell_name);
                 references
                     .iter()
-                    .map(move |(&key, reference)| (interior_cell.clone(), key, reference))
+                    .map(move |(&key, reference)| (interior_cell, key, reference))
             })
             .filter_map(|(interior_cell, key, reference)| {
                 let source = usage.reference_source_name(key.source())?;
                 sources.contains(source).then(|| GrassPlacementProjection {
                     source: source.to_owned(),
                     index: key.index(),
-                    interior_cell,
+                    interior_cell: interior_cell.cloned(),
                     mesh_key: normalize(reference.id.as_ref()).into_owned(),
                     translation: vec3_bits(reference.translation),
                     rotation: vec3_bits(reference.rotation),
