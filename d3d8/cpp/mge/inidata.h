@@ -26,7 +26,6 @@ const iniSetting iniSettings[] = {
     NUM(Configuration.OnlyProxyD3D8To9, t_bool, "runtime.proxy_only", DONT_SAVE),
 
     BIT(Configuration.MGEFlags, USE_DISTANT_LAND_BIT, "distant_land.enabled", 0),
-    NUM(Configuration.AutomaticDistantLandRebuild, t_bool, "distant_land.automatic_rebuild", 0),
     NUM(Configuration.EnableNativeDepthCapture, t_bool, "distant_land.native_depth_capture", 0),
     NUM(Configuration.EnableNativePplPackets, t_bool, "distant_land.native_ppl_packets", 0),
     NUM(Configuration.ExpandedLightLimit, t_bool, "distant_land.expanded_light_limit", 0),

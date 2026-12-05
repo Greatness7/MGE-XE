@@ -95,7 +95,6 @@ struct ConfigurationStruct {
     } Offset3rdPerson;
     float UIScale;
     int WindowAlignX, WindowAlignY;
-    bool AutomaticDistantLandRebuild;
     bool EnableNativeDepthCapture;
     bool EnableNativePplPackets;
     // Restart-required: the engine patch it authorizes cannot be undone for
