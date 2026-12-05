@@ -42,6 +42,7 @@ IDirect3DSurface9* PostShaders::surfaceLastShader;
 SurfaceDoubleBuffer PostShaders::doublebuffer;
 IDirect3DVertexBuffer9* PostShaders::vbPost;
 IDirect3DSurface9* PostShaders::surfReadqueue, *PostShaders::surfReadback;
+int PostShaders::hdrReadbackFrame;
 D3DXVECTOR4 PostShaders::adaptPoint;
 float PostShaders::rcpRes[2];
 
@@ -619,21 +620,21 @@ void PostShaders::release() {
     safeRelease(vbPost);
     safeRelease(surfReadqueue);
     safeRelease(surfReadback);
+
+    // The next readback surface holds no data until a cycle queues one
+    hdrReadbackFrame = 0;
 }
 
-int hdrWaitFrames = 0;
-static const int HDR_WAIT_FRAME_COUNT = 1;
-PostShaders::HDRReadbackState hdrState = PostShaders::HDR_IDLE;
+// Each readback cycle queues the readback on its first frame and reads it on its last,
+// which gives the GPU time to finish the copy. The next frame starts a new cycle.
+static const int HDR_READBACK_CYCLE_FRAMES = 4;
 
 // Store the last read luminance value
 float lastLuminance = 0.5f;  // Default middle gray
 
 void PostShaders::evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, float dt) {
-    // Handle the readback state machine
-    switch (hdrState) {
-    case HDR_IDLE:
+    if (hdrReadbackFrame == 0) {
         // Start new downsample operation
-    {
         RECT rectDownsample = { 0, 0, 512, 512 };
         device->StretchRect(source, 0, doublebuffer.sinkSurface(), &rectDownsample, D3DTEXF_LINEAR);
         doublebuffer.cycle();
@@ -651,29 +652,9 @@ void PostShaders::evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, 
         RECT onePixel = { 0, 0, 1, 1 };
         device->StretchRect(doublebuffer.sourceSurface(), &onePixel, surfReadqueue, 0, D3DTEXF_NONE);
         device->GetRenderTargetData(surfReadqueue, surfReadback);
-
-        // Move to waiting state
-        hdrState = HDR_DOWNSAMPLING;
-        hdrWaitFrames = 0;
     }
-    break;
-
-    case HDR_DOWNSAMPLING:
-        // Just count frames while GPU works
-        hdrWaitFrames++;
-        if (hdrWaitFrames >= HDR_WAIT_FRAME_COUNT) {
-            hdrState = HDR_WAITING;
-        }
-        break;
-
-    case HDR_WAITING:
-        // Check if data is ready (one more frame after wait period)
-        hdrState = HDR_READY_TO_READ;
-        break;
-
-    case HDR_READY_TO_READ:
+    else if (hdrReadbackFrame == HDR_READBACK_CYCLE_FRAMES - 1) {
         // Now safe to read without GPU sync
-    {
         D3DLOCKED_RECT lock;
         if (SUCCEEDED(surfReadback->LockRect(&lock, NULL, D3DLOCK_READONLY))) {
             BYTE* data = (BYTE*)lock.pBits;
@@ -686,12 +667,8 @@ void PostShaders::evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, 
 
             surfReadback->UnlockRect();
         }
-
-        // Go back to idle to start next cycle
-        hdrState = HDR_IDLE;
     }
-    break;
-    }
+    hdrReadbackFrame = (hdrReadbackFrame + 1) % HDR_READBACK_CYCLE_FRAMES;
 
     // ALWAYS update adaptation values every frame using the last known luminance
     float environmentScaling = (environmentFlags & 6) ? 2.5f : 1.0f;

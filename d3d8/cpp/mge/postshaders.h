@@ -42,6 +42,7 @@ class PostShaders {
     static SurfaceDoubleBuffer doublebuffer;
     static IDirect3DVertexBuffer9* vbPost;
     static IDirect3DSurface9* surfReadqueue, *surfReadback;
+    static int hdrReadbackFrame;
     static D3DXVECTOR4 adaptPoint;
     static float rcpRes[2];
 
@@ -72,12 +73,6 @@ public:
     static bool setShaderEnable(const char* shaderName, bool enable);
 
     static void evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, float dt);
-    enum HDRReadbackState {
-        HDR_IDLE,
-        HDR_DOWNSAMPLING,
-        HDR_WAITING,
-        HDR_READY_TO_READ
-    };
 
     static void shaderTime(MGEShaderUpdateFunc updateVarsFunc, int environmentFlags, float frameTime);
     static IDirect3DTexture9* borrowBuffer(int n);
