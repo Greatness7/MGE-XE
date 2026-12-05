@@ -439,6 +439,8 @@ impl DistantLandState {
         let mut available = params.available_bytes;
         let mut cells_visited = 0usize;
         let mut resources_visited = 0usize;
+        // Only a commit changes the resident set, so one scan serves every candidate in this call
+        let mut cached_farthest: Option<Option<(u32, f64)>> = None;
         while self.planner_offset_cursor < self.residency_offsets.len()
             && cells_visited < params.max_cells.max(1) as usize
             && resources_visited < resource_limit
@@ -446,9 +448,9 @@ impl DistantLandState {
             let offset_index = self.planner_order[self.planner_offset_cursor] as usize;
             let offset = self.residency_offsets[offset_index];
             let bucket_key = (cell.0 + offset.0, cell.1 + offset.1);
-            let bucket_len = self.residency_buckets.get(&bucket_key).map_or(0, Vec::len);
-            while self.planner_bucket_cursor < bucket_len && resources_visited < resource_limit {
-                let resource_id = self.residency_buckets[&bucket_key][self.planner_bucket_cursor];
+            let bucket = self.residency_buckets.get(&bucket_key).map_or(&[][..], Vec::as_slice);
+            while self.planner_bucket_cursor < bucket.len() && resources_visited < resource_limit {
+                let resource_id = bucket[self.planner_bucket_cursor];
                 self.planner_bucket_cursor += 1;
                 resources_visited += 1;
                 let resource = &self.residency_resources[resource_id as usize];
@@ -478,7 +480,8 @@ impl DistantLandState {
                     continue;
                 }
                 let candidate_distance = Self::distance_sq(resource, center);
-                if let Some((evict_id, evict_distance)) = self.farthest_replaceable(center, retain_radius)
+                let farthest = *cached_farthest.get_or_insert_with(|| self.farthest_replaceable(center, retain_radius));
+                if let Some((evict_id, evict_distance)) = farthest
                     && candidate_distance < evict_distance
                 {
                     // The eviction is made for this candidate, so leave the cursor on it. The
@@ -496,7 +499,7 @@ impl DistantLandState {
                     return Ok(());
                 }
             }
-            if self.planner_bucket_cursor >= bucket_len {
+            if self.planner_bucket_cursor >= bucket.len() {
                 self.planner_bucket_cursor = 0;
                 self.planner_offset_cursor += 1;
                 cells_visited += 1;
