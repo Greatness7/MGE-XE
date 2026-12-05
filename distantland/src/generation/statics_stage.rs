@@ -341,9 +341,7 @@ pub(super) fn prepare_statics_bundle(
                 < initial_static_count.saturating_mul(SELECTIVE_OPTIMIZE_FULL_NUMERATOR)
     });
     let selective_optimize = selective_keys.is_some();
-    let mut optimized_meshes = selective_keys
-        .clone()
-        .unwrap_or_else(|| distant_statics.keys().cloned().collect());
+    let mut optimized_meshes = selective_keys.unwrap_or_else(|| distant_statics.keys().cloned().collect());
     run_stage(GenerationStage::OptimizeMeshes, reporter, || {
         let _stage_guard = info_span!(
             "stage.optimize_meshes",
