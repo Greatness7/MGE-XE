@@ -303,11 +303,18 @@ impl DistantLandState {
         let _: u32 = read_pod(reader)?;
         let dynamic_vis_group_count: u32 = read_pod(reader)?;
         self.dynamic_vis_groups.clear();
+
+        // Placements and visibility updates carry the 1-based group index as a u16, so a larger
+        // count is corrupt. Rejecting it also keeps the resize below from aborting the host.
+        if dynamic_vis_group_count > u32::from(u16::MAX) {
+            return Err(HostError::init(format!(
+                "Dynamic visibility group count {dynamic_vis_group_count} is out of range"
+            )));
+        }
+
         if dynamic_vis_group_count > 0 {
-            const VIS_GROUP_RECORD_SIZE: i32 = 130;
-            reader.seek(SeekFrom::Current(
-                (VIS_GROUP_RECORD_SIZE * dynamic_vis_group_count as i32) as i64,
-            ))?;
+            const VIS_GROUP_RECORD_SIZE: i64 = 130;
+            reader.seek(SeekFrom::Current(VIS_GROUP_RECORD_SIZE * i64::from(dynamic_vis_group_count)))?;
             self.dynamic_vis_groups
                 .resize(dynamic_vis_group_count as usize + 1, Vec::new());
         }
@@ -821,4 +828,38 @@ fn init_distant_statics_qt(
     world_space.grass_statics.optimize();
     world_space.grass_statics.calc_volume();
     Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+    use crate::config::Configuration;
+
+    /// The two counts that open `usage.data`: used statics, then dynamic-visibility groups.
+    fn usage_counts(dynamic_vis_group_count: u32) -> Cursor<Vec<u8>> {
+        let mut bytes = 0u32.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&dynamic_vis_group_count.to_le_bytes());
+        Cursor::new(bytes)
+    }
+
+    #[test]
+    fn vis_group_count_accepts_the_largest_u16_index() {
+        let mut state = DistantLandState::new(Configuration::default());
+        let mut reader = usage_counts(u32::from(u16::MAX));
+
+        state.load_vis_groups_server(&mut reader).expect("every index fits in a u16");
+        assert_eq!(state.dynamic_vis_groups.len(), usize::from(u16::MAX) + 1);
+        assert_eq!(reader.position(), 8 + 130 * u64::from(u16::MAX));
+    }
+
+    #[test]
+    fn vis_group_count_rejects_an_index_beyond_u16() {
+        let mut state = DistantLandState::new(Configuration::default());
+        let mut reader = usage_counts(u32::from(u16::MAX) + 1);
+
+        assert!(state.load_vis_groups_server(&mut reader).is_err());
+        assert!(state.dynamic_vis_groups.is_empty());
+    }
 }

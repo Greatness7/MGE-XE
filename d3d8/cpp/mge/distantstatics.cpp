@@ -1636,6 +1636,13 @@ bool DistantLand::loadVisGroupsClient(HANDLE h) {
     }
     dynamicVisGroups.clear();
 
+    // Placements and visibility updates carry the 1-based group index as a u16, so a larger
+    // count is corrupt. Rejecting it also keeps the allocations below small.
+    if (dynamicVisGroupCount > UINT16_MAX) {
+        LOG::logline("!! Dynamic visibility group count %lu is out of range", dynamicVisGroupCount);
+        return false;
+    }
+
     if (dynamicVisGroupCount > 0) {
         const size_t visGroupRecordSize = 130;
         size_t visDataSize = visGroupRecordSize * dynamicVisGroupCount;
@@ -1665,6 +1672,10 @@ bool DistantLand::loadVisGroupsClient(HANDLE h) {
 
             DynamicVisGroup::Range ranges[8];
             visReader.read(&ranges, sizeof(ranges));
+            if (rangeCount > std::size(ranges)) {
+                LOG::logline("!! Dynamic visibility group %zu has %u ranges, the maximum is 8", nVisGroup, rangeCount);
+                return false;
+            }
             dvg.ranges.assign(ranges, ranges + rangeCount);
         }
 
