@@ -132,10 +132,11 @@ float4 vertexMaterialEmissive(float3 d, float3 a, float4 col) {
     return float4(materialDiffuse.rgb * d + materialAmbient.rgb * a + col.rgb, materialDiffuse.a);
 }
 
-// Bumpmap stages return dUdV alpha channel due to select1 alpha op
+// Bumpmap stages return the next stage's texture at the perturbed texcoord, alpha included,
+// because that stage reads it as its D3DTA_TEXTURE argument
 float4 bumpmapStage(sampler s, float2 tc, float4 dUdV) {
     float2 offset = mul(dUdV.rg, float2x2(bumpMatrix.xy, bumpMatrix.zw));
-    return float4(tex2D(s, tc + offset).rgb, dUdV.a);
+    return tex2D(s, tc + offset);
 }
 
 float4 bumpmapLumiStage(sampler s, float2 tc, float4 dUdVL) {

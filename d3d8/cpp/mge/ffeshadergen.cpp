@@ -245,13 +245,13 @@ bool FixedFunctionShader::buildShaderSource(const ShaderKey& sk, ShaderSource& s
             buf << dest << arg1 << " - " << arg2 << ";";
             break;
 
+        // D3D blends as arg1 * alpha + arg2 * (1 - alpha), so arg2 is lerp's start
         case D3DTOP_BLENDDIFFUSEALPHA:
-            buf << dest << "lerp(" << arg1 << ", " << arg2 << ", diffuse.a);";
+            buf << dest << "lerp(" << arg2 << ", " << arg1 << ", diffuse.a);";
             break;
 
         case D3DTOP_BLENDTEXTUREALPHA:
-            arg3 = buildArgString(D3DTA_TEXTURE, "", texSamplers[i]);
-            buf << "float4 temp" << i << " = " << arg3 << "; lerp(" << arg1 << ", " << arg1 << ", temp" << i << ".a);";
+            buf << dest << "lerp(" << arg2 << ", " << arg1 << ", " << texSamplers[i] << ".a);";
             break;
 
         case D3DTOP_BUMPENVMAP:
@@ -288,7 +288,7 @@ bool FixedFunctionShader::buildShaderSource(const ShaderKey& sk, ShaderSource& s
             // Alpha Select1 op, assumes alpha args are the same as color args
             switch (s.colorArg1) {
             case D3DTA_DIFFUSE:
-                buf << "c.a = diffuse.a";
+                buf << "c.a = diffuse.a;";
                 break;
 
             case D3DTA_TEXTURE:
