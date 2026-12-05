@@ -44,11 +44,9 @@ impl<K: Ord> FingerprintTable<K> {
     pub fn from_entries(entries: impl IntoIterator<Item = (K, [u8; 32])>) -> Self {
         // Sorting fingerprint-ascending within a key makes `dedup_by`, which retains the first of
         // each run, keep the smallest duplicate.
-        let entries = entries
-            .into_iter()
-            .sorted_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
-            .dedup_by(|left, right| left.0 == right.0)
-            .collect_vec();
+        let mut entries = entries.into_iter().collect_vec();
+        entries.sort_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+        entries.dedup_by(|later, earlier| later.0 == earlier.0);
         Self { entries }
     }
 
