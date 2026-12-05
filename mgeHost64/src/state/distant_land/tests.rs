@@ -651,7 +651,7 @@ fn collect_precise_meshes(state: &DistantLandState, set_flags: u32) -> Vec<Rende
             set_flags,
         )
         .unwrap();
-    output.read_all::<RenderMesh>().unwrap()
+    output.read_all::<RenderMesh>()
 }
 
 #[test]
@@ -668,12 +668,7 @@ fn unsorted_queries_append_to_existing_output() {
         .get_visible_meshes_coarse(&mut output, &mut scratch, &frustum, VisibleSetSort::None, VIS_NEAR)
         .unwrap();
 
-    let textures: Vec<u32> = output
-        .read_all::<RenderMesh>()
-        .unwrap()
-        .into_iter()
-        .map(|mesh| mesh.tex)
-        .collect();
+    let textures: Vec<u32> = output.read_all::<RenderMesh>().into_iter().map(|mesh| mesh.tex).collect();
     assert_eq!(textures, vec![20, 10, 20, 10]);
 }
 
@@ -689,7 +684,7 @@ fn sorted_queries_append_then_sort_the_full_output() {
         .get_visible_meshes_coarse(&mut output, &mut scratch, &frustum, VisibleSetSort::ByState, VIS_NEAR)
         .unwrap();
 
-    let meshes = output.read_all::<RenderMesh>().unwrap();
+    let meshes = output.read_all::<RenderMesh>();
     let textures: Vec<u32> = meshes.iter().map(|mesh| mesh.tex).collect();
     assert_eq!(textures, vec![10, 15, 20]);
     assert!(
@@ -1231,7 +1226,6 @@ fn plan_params(max_resources: u32) -> PlanResidencyParameters {
 fn admitted_ids(output: &mut SharedVec) -> Vec<u32> {
     output
         .read_all::<ResidencyPlan>()
-        .unwrap()
         .into_iter()
         .filter(|plan| plan.action == ResidencyPlanAction::Admit as u32)
         .map(|plan| plan.resource_id)
@@ -1338,7 +1332,7 @@ fn an_eviction_re_offers_the_candidate_that_bought_the_headroom() {
     params.available_bytes = 0;
 
     state.plan_residency(&mut output, params).unwrap();
-    let plans = output.read_all::<ResidencyPlan>().unwrap();
+    let plans = output.read_all::<ResidencyPlan>();
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].action, ResidencyPlanAction::Evict as u32);
     assert_eq!(plans[0].resource_id, 1, "the far resident resource should be evicted");
@@ -1384,7 +1378,7 @@ fn an_eviction_candidate_is_found_past_unstreamable_filler() {
 
     state.plan_residency(&mut output, params).unwrap();
 
-    let plans = output.read_all::<ResidencyPlan>().unwrap();
+    let plans = output.read_all::<ResidencyPlan>();
     assert_eq!(plans.len(), 1, "no eviction was planned: {plans:?}");
     assert_eq!(plans[0].action, ResidencyPlanAction::Evict as u32);
     assert_eq!(plans[0].resource_id, 200);
@@ -1599,7 +1593,7 @@ fn heading_change_pins_current_cell_when_eviction_rollback_leaves_bucket_cursor_
     params.view_heading_bin = 1;
 
     state.plan_residency(&mut output, params).unwrap();
-    let plans = output.read_all::<ResidencyPlan>().unwrap();
+    let plans = output.read_all::<ResidencyPlan>();
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].action, ResidencyPlanAction::Evict as u32);
     assert_eq!(plans[0].resource_id, 2);

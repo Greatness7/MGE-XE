@@ -263,10 +263,10 @@ impl Server {
     /// Applies dynamic-visibility flags from the shared update vector.
     fn update_dyn_vis(&mut self) -> Result<(), HostError> {
         let params = unsafe { self.params().params.dyn_vis_params };
-        let vecs = &mut self.vecs;
+        let vec = get_vec_ref_from::<DynVisFlag>(&self.vecs, params.id)?;
         let distant_land = &mut self.distant_land;
-        let vec = get_vec_mut_from::<DynVisFlag>(vecs, params.id)?;
-        vec.for_each(|update| distant_land.update_dyn_vis_one(update))
+        vec.for_each(|update| distant_land.update_dyn_vis_one(update));
+        Ok(())
     }
 
     /// Builds distant-static quadtrees from the shared static and subset vectors.

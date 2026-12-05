@@ -705,9 +705,7 @@ impl DistantLandState {
         let existing_size = output.size();
         scratch.clear();
         scratch.reserve(existing_size as usize);
-        output
-            .for_each(|mesh| scratch.push(mesh))
-            .expect("reading existing render mesh data must succeed");
+        output.for_each(|mesh| scratch.push(mesh));
         self.collect_from_flags(
             world_space,
             scratch,

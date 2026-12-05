@@ -449,56 +449,36 @@ impl SharedVec {
         Ok(())
     }
 
-    /// Iterates each readable element in logical order.
-    ///
-    /// The loop re-checks `size()` before and after waiting so producers can append data
-    /// incrementally while the consumer drains the vector.
-    ///
-    /// # Errors
-    ///
-    /// Returns any wait error encountered while waiting for more data.
+    /// Calls `f` with each element present when the call starts, in logical order. It never waits
+    /// for a producer, so read a peer's batch only after the peer has finished writing it.
     ///
     /// # Panics
     ///
     /// Panics when `T` does not match the vector's negotiated element type.
-    pub fn for_each<T: Pod>(&mut self, mut f: impl FnMut(T)) -> Result<(), HostError> {
+    pub fn for_each<T: Pod>(&self, mut f: impl FnMut(T)) {
         assert!(self.is_type::<T>());
-        let mut index = 0;
-        while index < self.size() {
-            if index >= self.size() {
-                self.wait_read(MAX_WAIT)?;
-            }
-            if index >= self.size() {
-                break;
-            }
+        for index in 0..self.size() {
             f(self.get::<T>(index));
-            index += 1;
         }
-        Ok(())
     }
 
     /// Copies the logical contents into a native `Vec`.
-    ///
-    /// # Errors
-    ///
-    /// Returns any wait error encountered while reading.
     #[cfg(test)]
-    pub fn read_all<T: Pod>(&mut self) -> Result<Vec<T>, HostError> {
+    pub fn read_all<T: Pod>(&self) -> Vec<T> {
         let mut output = Vec::with_capacity(self.size() as usize);
-        self.for_each(|value| output.push(value))?;
-        Ok(output)
+        self.for_each(|value| output.push(value));
+        output
     }
 
     /// Sorts the stored `RenderMesh` elements in place using a scratch buffer.
     ///
     /// # Panics
     ///
-    /// Panics if reading back the already-populated vector fails.
+    /// Panics when the vector's elements aren't `RenderMesh`.
     pub fn sort_render_meshes(&mut self, scratch: &mut Vec<RenderMesh>, ordering: fn(&RenderMesh, &RenderMesh) -> Ordering) {
         scratch.clear();
         scratch.reserve(self.size() as usize);
-        self.for_each(|mesh| scratch.push(mesh))
-            .expect("reading existing render mesh data must succeed");
+        self.for_each(|mesh| scratch.push(mesh));
         scratch.sort_by(ordering);
         for (index, value) in scratch.iter().copied().enumerate() {
             self.set(index as u32, value);
@@ -655,7 +635,7 @@ mod tests {
 
         assert_eq!(vec.get::<u32>(0), 10);
         assert_eq!(vec.get::<u32>(2), 35);
-        assert_eq!(vec.read_all::<u32>().unwrap(), vec![10, 20, 35, 40]);
+        assert_eq!(vec.read_all::<u32>(), vec![10, 20, 35, 40]);
     }
 
     #[test]
