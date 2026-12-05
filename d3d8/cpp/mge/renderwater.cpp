@@ -163,7 +163,7 @@ void DistantLand::renderReflectedSky() {
         }
 
         // Adjust world transform, as skydome objects are positioned relative to the viewer
-        worldTransform = i.worldTransforms[0];
+        worldTransform = i.worldTransform;
         worldTransform._43 += adjustZ;
         if (i.texture == nullptr) {
             // Inflate sky mesh towards infinity, makes skypos in shader calculate correctly
@@ -216,7 +216,7 @@ void DistantLand::renderReflectedSky() {
         }
 
         // Adjust world transform, as skydome objects are positioned relative to the viewer
-        worldTransform = i.worldTransforms[0];
+        worldTransform = i.worldTransform;
         worldTransform._43 += adjustZ;
 
         effect->SetTexture(ehTex0, i.texture);

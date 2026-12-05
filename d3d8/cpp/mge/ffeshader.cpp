@@ -525,7 +525,7 @@ void FixedFunctionShader::renderMorrowindLegacy(
     } else if (rs->vertexBlendState) {
         effectFFE->SetMatrixArray(ehVertexBlendPalette, rs->worldViewTransforms, 4);
     } else {
-        effectFFE->SetMatrix(ehWorld, &rs->worldTransforms[0]);
+        effectFFE->SetMatrix(ehWorld, &rs->worldTransform);
         effectFFE->SetMatrix(ehWorldView, &rs->worldViewTransforms[0]);
     }
 

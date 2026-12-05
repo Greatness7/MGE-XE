@@ -298,7 +298,7 @@ pipeline relies on.
   own main-view bookkeeping only.
 - **Space convention** while the world or first-person scene is active: the real device and the FFE/PPL
   shaders see world matrices whose translation is `world - camera` and a rotation-only view.
-  `rs.worldTransforms` stays absolute for the sky and water replays, and `renderStage0` takes
+  `rs.worldTransform` stays absolute for the sky and water replays, and `renderStage0` takes
   `mwView` from `CameraRelative::absoluteView()` instead of the device. View space is unchanged,
   so depth, shadow receivers, fog and lighting consume the same values as before.
 - **Lights.** The engine uploads a light to the device only when the light's own revision

@@ -122,7 +122,7 @@ void DistantLand::renderSky() {
             device->SetRenderState(D3DRS_ALPHATESTENABLE, 0);
         }
 
-        effect->SetMatrix(ehWorld, &i.worldTransforms[0]);
+        effect->SetMatrix(ehWorld, &i.worldTransform);
         effect->CommitChanges();
 
         device->SetStreamSource(0, i.vb, i.vbOffset, i.vbStride);
@@ -146,7 +146,7 @@ void DistantLand::renderSky() {
         device->SetRenderState(D3DRS_SRCBLEND, i.srcBlend);
         device->SetRenderState(D3DRS_DESTBLEND, i.destBlend);
         device->SetRenderState(D3DRS_ALPHATESTENABLE, 1);
-        effect->SetMatrix(ehWorld, &i.worldTransforms[0]);
+        effect->SetMatrix(ehWorld, &i.worldTransform);
         effect->CommitChanges();
 
         device->SetStreamSource(0, i.vb, i.vbOffset, i.vbStride);

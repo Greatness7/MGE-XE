@@ -24,7 +24,7 @@
 // Space convention while the world or first-person scene is active:
 //   - the real device and MGE's FFE/PPL shaders see world matrices whose
 //     translation is (world - camera) and a rotation-only view;
-//   - RenderedState::worldTransforms stays absolute for the passes that replay
+//   - RenderedState::worldTransform stays absolute for the passes that replay
 //     Morrowind geometry against MGE's own absolute view (sky, water);
 //   - DistantLand::mwView stays absolute through absoluteView().
 // View space itself is unchanged: the camera is at the origin either way, so

@@ -25,10 +25,11 @@ struct RenderedState {
     DWORD fvf;
     DWORD zWrite, cullMode;
     DWORD vertexBlendState;
-    D3DXMATRIX worldTransforms[4];
+    // Replay reads only world matrix 0. Skinned draws replay through worldViewTransforms.
+    D3DXMATRIX worldTransform;
     D3DXMATRIX viewTransform;
     D3DXMATRIX worldViewTransforms[4];
-    D3DCOLORVALUE diffuseMaterial;
+    float materialAlpha;
     BYTE blendEnable, srcBlend, destBlend;
     BYTE alphaTest, alphaFunc, alphaRef;
 

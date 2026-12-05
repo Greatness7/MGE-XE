@@ -66,10 +66,7 @@ MGEProxyDevice::MGEProxyDevice(IDirect3DDevice9* real, ProxyD3D* d3d) : ProxyDev
     memset(&rs, 0, sizeof(rs));
     FixedFunctionShader::resetSkinningTransforms();
     rs.zWrite = true;
-    rs.diffuseMaterial.r = 1.0f;
-    rs.diffuseMaterial.g = 1.0f;
-    rs.diffuseMaterial.b = 1.0f;
-    rs.diffuseMaterial.a = 1.0f;
+    rs.materialAlpha = 1.0f;
     rs.cullMode = D3DCULL_CCW;
     rs.useLighting = true;
 
@@ -905,8 +902,10 @@ void captureTransform(D3DTRANSFORMSTATETYPE a, const D3DMATRIX* b) {
             }
             FixedFunctionShader::setSkinningWorldTransform(index, &world, &rs.viewTransform);
 
+            if (index == 0) {
+                rs.worldTransform = absolute;
+            }
             if (index < 4) {
-                rs.worldTransforms[index] = absolute;
                 CameraRelative::multiplyWorldView(&world, &rs.viewTransform, &rs.worldViewTransforms[index]);
             }
             return;
@@ -915,8 +914,10 @@ void captureTransform(D3DTRANSFORMSTATETYPE a, const D3DMATRIX* b) {
         const auto world = static_cast<const D3DXMATRIX*>(b);
         FixedFunctionShader::setSkinningWorldTransform(index, world, &rs.viewTransform);
 
+        if (index == 0) {
+            rs.worldTransform = *b;
+        }
         if (index < 4) {
-            rs.worldTransforms[index] = *b;
             D3DXMatrixMultiply(&rs.worldViewTransforms[index], world, &rs.viewTransform);
         }
         return;
@@ -979,7 +980,7 @@ void captureLight(DWORD a, const D3DLIGHT8* b) {
 
 void captureMaterial(const D3DMATERIAL8* a) {
     // Morrowind does not use specular lighting
-    rs.diffuseMaterial = a->Diffuse;
+    rs.materialAlpha = a->Diffuse.a;
     frs.material.diffuse = a->Diffuse;
     frs.material.ambient = a->Ambient;
     frs.material.emissive = a->Emissive;
