@@ -236,6 +236,43 @@ void DistantLand::renderDepthAdditional() {
     effect->SetMatrix(ehProj, &mwProj);
 }
 
+// Sets the main effect's colour routing, alpha texture and skinning for one recorded draw.
+// blendThreshold is the alpha cutoff for a blended draw without its own alpha test.
+// Returns whether the draw skins through the indexed palette.
+bool DistantLand::setRecordedDrawVariables(const RecordedState& record, float blendThreshold) {
+    // Fragment colour routing
+    bool alphaDependent = record.alphaTest || record.blendEnable;
+    effect->SetBool(ehHasVCol, alphaDependent && (record.fvf & D3DFVF_DIFFUSE) != 0);
+    effect->SetFloat(ehMaterialAlpha, alphaDependent ? record.materialAlpha : 1.0f);
+
+    // Only bind texture for alphas
+    if (alphaDependent && record.texture) {
+        effect->SetTexture(ehTex0, record.texture);
+        effect->SetBool(ehHasAlpha, true);
+        effect->SetFloat(ehAlphaRef, record.alphaTest ? (record.alphaRef / 255.0f) : blendThreshold);
+    } else {
+        effect->SetTexture(ehTex0, 0);
+        effect->SetBool(ehHasAlpha, false);
+        effect->SetFloat(ehAlphaRef, -1.0f);
+    }
+
+    // Skin using worldview matrices for numerical accuracy
+    const bool indexedSkinning = record.skinPaletteCount != 0;
+    effect->SetBool(ehHasBones, record.vertexBlendState != 0);
+    effect->SetInt(ehVertexBlendState, record.vertexBlendState);
+    if (indexedSkinning) {
+        effect->SetMatrixArray(
+            ehVertexBlendPalette,
+            recordedSkinPalettes.data() + record.skinPaletteOffset,
+            record.skinPaletteCount
+        );
+    } else {
+        effect->SetMatrixArray(ehVertexBlendPalette, record.worldViewTransforms, 4);
+    }
+
+    return indexedSkinning;
+}
+
 void DistantLand::renderDepthRecorded() {
     // Use an alpha threshold for solidity that isn't precisely equal to a commonly used value (such as 0.5).
     // Vertex interpolators can be slightly inaccurate and cause a value that should be constant across a triangle
@@ -250,36 +287,7 @@ void DistantLand::renderDepthRecorded() {
         }
 
         // Set variables in main effect; variables are shared via effect pool
-
-        // Fragment colour routing
-        bool alphaDependent = i.alphaTest || i.blendEnable;
-        effect->SetBool(ehHasVCol, alphaDependent && (i.fvf & D3DFVF_DIFFUSE) != 0);
-        effect->SetFloat(ehMaterialAlpha, alphaDependent ? i.materialAlpha : 1.0f);
-
-        // Only bind texture for alphas
-        if (alphaDependent && i.texture) {
-            effect->SetTexture(ehTex0, i.texture);
-            effect->SetBool(ehHasAlpha, true);
-            effect->SetFloat(ehAlphaRef, i.alphaTest ? (i.alphaRef / 255.0f) : solidThreshold);
-        } else {
-            effect->SetTexture(ehTex0, 0);
-            effect->SetBool(ehHasAlpha, false);
-            effect->SetFloat(ehAlphaRef, -1.0f);
-        }
-
-        // Skin using worldview matrices for numerical accuracy
-        const bool indexedSkinning = i.skinPaletteCount != 0;
-        effect->SetBool(ehHasBones, i.vertexBlendState != 0);
-        effect->SetInt(ehVertexBlendState, i.vertexBlendState);
-        if (indexedSkinning) {
-            effect->SetMatrixArray(
-                ehVertexBlendPalette,
-                recordedSkinPalettes.data() + i.skinPaletteOffset,
-                i.skinPaletteCount
-            );
-        } else {
-            effect->SetMatrixArray(ehVertexBlendPalette, i.worldViewTransforms, 4);
-        }
+        const bool indexedSkinning = setRecordedDrawVariables(i, solidThreshold);
 
         effectDepth->BeginPass(indexedSkinning ? PASS_RENDERMWDEPTH_INDEXED : PASS_RENDERMWDEPTH);
         effectDepth->CommitChanges();

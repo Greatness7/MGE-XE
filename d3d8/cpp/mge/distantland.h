@@ -406,6 +406,7 @@ public:
     static void renderDepth();
     static void renderDepthAdditional();
     static void renderDepthRecorded();
+    static bool setRecordedDrawVariables(const RecordedState& record, float blendThreshold);
     static HRESULT captureNativeDepthIntz(NativeDepthMode mode, const D3DXMATRIX& projection);
     static HRESULT resolveNativeDepthMsaa();
     static HRESULT captureNativeDepth(NativeDepthMode mode, const D3DXMATRIX& projection);

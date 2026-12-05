@@ -316,35 +316,7 @@ void DistantLand::renderShadow() {
             continue;
         }
 
-        // Fragment colour routing
-        bool alphaDependent = i.alphaTest || i.blendEnable;
-        effect->SetBool(ehHasVCol, alphaDependent && (i.fvf & D3DFVF_DIFFUSE) != 0);
-        effect->SetFloat(ehMaterialAlpha, alphaDependent ? i.materialAlpha : 1.0f);
-
-        // Only bind texture for alphas
-        if (alphaDependent && i.texture) {
-            effect->SetTexture(ehTex0, i.texture);
-            effect->SetBool(ehHasAlpha, true);
-            effect->SetFloat(ehAlphaRef, i.alphaTest ? (i.alphaRef / 255.0f) : alphaThreshold);
-        } else {
-            effect->SetTexture(ehTex0, 0);
-            effect->SetBool(ehHasAlpha, false);
-            effect->SetFloat(ehAlphaRef, -1.0f);
-        }
-
-        // Skin using worldview matrices for numerical accuracy
-        const bool indexedSkinning = i.skinPaletteCount != 0;
-        effect->SetBool(ehHasBones, i.vertexBlendState != 0);
-        effect->SetInt(ehVertexBlendState, i.vertexBlendState);
-        if (indexedSkinning) {
-            effect->SetMatrixArray(
-                ehVertexBlendPalette,
-                recordedSkinPalettes.data() + i.skinPaletteOffset,
-                i.skinPaletteCount
-            );
-        } else {
-            effect->SetMatrixArray(ehVertexBlendPalette, i.worldViewTransforms, 4);
-        }
+        const bool indexedSkinning = setRecordedDrawVariables(i, alphaThreshold);
 
         UINT pass;
         if (indexedSkinning) {
