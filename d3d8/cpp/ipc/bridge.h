@@ -43,7 +43,6 @@ struct ViewFrustum {
 enum VisibleSetSort : std::uint8_t {
     None,
     ByState,
-    ByTexture,
 };
 
 namespace IPC {
@@ -84,8 +83,8 @@ namespace IPC {
         None,
         AllocVec,
         FreeVec,
-        Exit,
-        UpdateDynVis,
+        // 3 is retired. The host rejects it as an unknown command.
+        UpdateDynVis = 4,
         InitDistantStatics,
         InitLandscape,
         SetWorldSpace,

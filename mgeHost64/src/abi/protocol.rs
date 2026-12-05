@@ -11,8 +11,6 @@ pub enum VisibleSetSort {
     None = 0,
     /// Sort by render state, primarily texture then vertex buffer.
     ByState = 1,
-    /// Sort by texture only.
-    ByTexture = 2,
 }
 
 impl VisibleSetSort {
@@ -20,7 +18,6 @@ impl VisibleSetSort {
     pub fn from_raw_lossy(value: u8) -> Self {
         match value {
             1 => Self::ByState,
-            2 => Self::ByTexture,
             _ => Self::None,
         }
     }
@@ -37,8 +34,7 @@ pub enum Command {
     AllocVec = 1,
     /// Free a shared vector.
     FreeVec = 2,
-    /// Exit the host process.
-    Exit = 3,
+    // 3 is retired, so `from_raw` rejects it.
     /// Apply dynamic-visibility updates.
     UpdateDynVis = 4,
     /// Initialize distant static quadtrees.
@@ -75,7 +71,6 @@ impl Command {
             0 => Some(Self::None),
             1 => Some(Self::AllocVec),
             2 => Some(Self::FreeVec),
-            3 => Some(Self::Exit),
             4 => Some(Self::UpdateDynVis),
             5 => Some(Self::InitDistantStatics),
             6 => Some(Self::InitLandscape),
@@ -366,6 +361,7 @@ mod tests {
     fn command_decoder_preserves_known_values_and_falls_back_to_none() {
         assert_eq!(Command::from_raw(0), Some(Command::None));
         assert_eq!(Command::from_raw(1), Some(Command::AllocVec));
+        assert_eq!(Command::from_raw(3), None);
         assert_eq!(Command::from_raw(10), Some(Command::SortVisibleSet));
         assert_eq!(Command::from_raw(11), Some(Command::SetHorizonConfig));
         assert_eq!(Command::from_raw(12), Some(Command::FinishHorizonFrame));
@@ -380,7 +376,7 @@ mod tests {
     fn visible_set_sort_decoder_preserves_known_values_and_falls_back_to_none() {
         assert_eq!(VisibleSetSort::from_raw_lossy(0), VisibleSetSort::None);
         assert_eq!(VisibleSetSort::from_raw_lossy(1), VisibleSetSort::ByState);
-        assert_eq!(VisibleSetSort::from_raw_lossy(2), VisibleSetSort::ByTexture);
+        assert_eq!(VisibleSetSort::from_raw_lossy(2), VisibleSetSort::None);
         assert_eq!(VisibleSetSort::from_raw_lossy(3), VisibleSetSort::None);
         assert_eq!(VisibleSetSort::from_raw_lossy(u8::MAX), VisibleSetSort::None);
     }

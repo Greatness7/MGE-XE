@@ -60,14 +60,13 @@ frames. See [distantland-lifecycle.md](distantland-lifecycle.md).
 | --- | --- | --- |
 | `AllocVec` | element size, window size, max capacity, initial capacity → `VecId`, mapping handle, sizes | Create a shared vector. |
 | `FreeVec` | `VecId` → `wasFreed` | Request release of a shared vector. The host keeps it mapped and returns `wasFreed = 0` while the 32-bit side still holds users or host ownership is not sole; the slot ID is recycled only once both sides have released. |
-| `Exit` | none | Shut the host down. |
 | `UpdateDynVis` | `VecId` of `DynVisFlag{groupIndex, enable}` | Apply dynamic-visibility group toggles to mesh instances. |
 | `InitDistantStatics` | `VecId`s of `DistantStatic[]` + `DistantSubset[]`, plus far/very-far min-size thresholds → `success` | Register static mesh metadata (with 32-bit D3D pointers, generated horizon footprints, and cumulative static LOD face counts); host re-reads `usage.data` itself and builds per-worldspace quadtrees using the client-sent thresholds. |
 | `InitLandscape` | `VecId` of `LandscapeBuffers{vb, ib}` + sort token → `success` | Register terrain buffers; host re-reads `terrain.bin` and builds the land quadtree. |
 | `SetWorldSpace` | cell name (64 chars) → `cellFound` | Switch the active worldspace for queries. |
 | `GetVisibleMeshesCoarse` | visible-set `VecId`, frustum, set flags, sort | Frustum-only query (used for `VIS_LAND`, `VIS_GRASS`, and shadow casters). |
 | `GetVisibleMeshes` | + view sphere and raw near/far static band endpoints | Frustum + distance/size query for statics bands; precise static queries use the endpoints to select the cumulative face count emitted for each mesh. |
-| `SortVisibleSet` | `VecId`, sort order (`ByState`/`ByTexture`) | Sort an already-filled set. |
+| `SortVisibleSet` | `VecId`, sort order (`ByState`) | Sort an already-filled set. |
 | `SetHorizonConfig` | live terrain horizon-culling tuning parameters | Push live horizon-culling config (see [horizon-culling.md](horizon-culling.md)). |
 | `FinishHorizonFrame` | none | Close the current render frame for the adaptive horizon gate: ticks the gate once with this frame's accumulated precise-static stats. Sent once per rendered frame while horizon culling is enabled (after both the main distant-static pass and any water-reflection static pass), independent of `SortVisibleSet`, so a frame with only a reflection query still ticks and stats never bleed across frames. |
 | `QueryOutputStatus` | status out parameter | Poll the startup-generation worker's published output state (`Pending`, `Ready`, or `Failed`). |

@@ -55,11 +55,6 @@ impl RenderMesh {
     pub fn compare_by_state(lhs: &Self, rhs: &Self) -> Ordering {
         lhs.tex.cmp(&rhs.tex).then(lhs.v_buffer.cmp(&rhs.v_buffer))
     }
-
-    /// Sort comparator resolving priority strictly by texture identifier.
-    pub fn compare_by_texture(lhs: &Self, rhs: &Self) -> Ordering {
-        lhs.tex.cmp(&rhs.tex)
-    }
 }
 
 /// Generated terrain-horizon culling footprint for one static subset.

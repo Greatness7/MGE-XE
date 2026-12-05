@@ -721,7 +721,6 @@ impl DistantLandState {
         output.reserve(final_size)?;
         match sort {
             VisibleSetSort::ByState => scratch.sort_by(RenderMesh::compare_by_state),
-            VisibleSetSort::ByTexture => scratch.sort_by(RenderMesh::compare_by_texture),
             VisibleSetSort::None => unreachable!("the unsorted path returns above"),
         }
         for (index, mesh) in scratch.iter().copied().enumerate() {
@@ -809,7 +808,6 @@ impl DistantLandState {
     pub fn sort_visible_set(&self, output: &mut SharedVec, scratch: &mut Vec<RenderMesh>, sort: VisibleSetSort) {
         match sort {
             VisibleSetSort::ByState => output.sort_render_meshes(scratch, RenderMesh::compare_by_state),
-            VisibleSetSort::ByTexture => output.sort_render_meshes(scratch, RenderMesh::compare_by_texture),
             VisibleSetSort::None => {}
         }
     }

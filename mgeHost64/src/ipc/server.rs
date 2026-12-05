@@ -112,8 +112,7 @@ impl Server {
         Ok(())
     }
 
-    /// Unknown commands are logged and ignored. Returns when the client exits or sends
-    /// `Command::Exit`.
+    /// Unknown commands are logged and ignored. Returns when the client process exits.
     pub fn listen(&mut self) -> Result<(), HostError> {
         loop {
             if let Err(error) = set_event(self.rpc_complete_event.raw()) {
@@ -140,10 +139,6 @@ impl Server {
                 Command::FreeVec => {
                     self.free_vec();
                     Self::log_nonfatal_rpc_error("FreeVec", Ok(()));
-                }
-                Command::Exit => {
-                    info!("Host process received exit command");
-                    return Ok(());
                 }
                 Command::UpdateDynVis => Self::log_nonfatal_rpc_error("UpdateDynVis", self.update_dyn_vis()),
                 Command::InitDistantStatics => {
