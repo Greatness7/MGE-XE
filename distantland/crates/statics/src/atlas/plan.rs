@@ -275,7 +275,8 @@ impl AtlasManager {
                 (canon0, AtlasAliasRelation::Complete(alias))
             }
         };
-        let canon0_set: IndexSet<String> = canon0.iter().cloned().collect();
+        let canon0_count = canon0.len();
+        let canon0_set: IndexSet<String> = canon0.into_iter().collect();
         let dims: HashMap<String, u32> = canon0_set
             .iter()
             .map(|key| (key.clone(), self.plan.dim_for(key, domain)))
@@ -288,8 +289,8 @@ impl AtlasManager {
         let stats = TextureDedupeDomainStats {
             input_count: keys.len(),
             canonical_count,
-            source_alias_count: keys.len() - canon0.len(),
-            decoded_alias_count: canon0.len() - canonical_count,
+            source_alias_count: keys.len() - canon0_count,
+            decoded_alias_count: canon0_count - canonical_count,
             missing_to_default_count: 0,
         };
         log_dedupe_stats(domain.as_str(), &stats);
