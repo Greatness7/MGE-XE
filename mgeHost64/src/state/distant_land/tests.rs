@@ -162,9 +162,9 @@ fn async_horizon_state_with(hierarchical: bool) -> DistantLandState {
     configuration.horizon_hierarchical_march = hierarchical;
     let mut state = DistantLandState::new(configuration);
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
-    state.enable_async_horizon();
+    state.horizon.enable_async();
     state
 }
 
@@ -173,9 +173,9 @@ fn adaptive_horizon_state() -> DistantLandState {
     configuration.horizon_adaptive_gate = true;
     let mut state = DistantLandState::new(configuration);
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
-    state.enable_async_horizon();
+    state.horizon.enable_async();
     state
 }
 
@@ -183,9 +183,9 @@ fn adaptive_horizon_state() -> DistantLandState {
 fn stalled_async_horizon_state() -> DistantLandState {
     let mut state = DistantLandState::new(horizon_test_configuration());
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
-    state.install_stalled_horizon_builder();
+    state.horizon.install_stalled_builder();
     state
 }
 
@@ -198,27 +198,27 @@ fn assert_async_eye_move_produces_same_table_as_sync(hierarchical: bool) {
 
     // Cold frame: synchronous build.
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 1);
+    assert_eq!(state.horizon.build_count_for_tests(), 1);
 
     // Eye move within the staleness cap: dispatched to the worker, no critical-path build.
     let moved = view_sphere_at(10.0, 0.0, 0.0);
     state.prepare_horizon(moved);
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         1,
         "eye move must not build on the critical path"
     );
 
-    state.flush_horizon_worker();
+    state.horizon.flush_worker();
     state.prepare_horizon(moved);
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         1,
         "pickup must not build synchronously"
     );
 
     let cached = state
-        .horizon_for_tests()
+        .horizon
         .cached_horizon_for_tests()
         .as_deref()
         .expect("table present after pickup");
@@ -241,7 +241,7 @@ fn async_eye_move_produces_same_table_as_sync_hierarchical() {
 fn stale_table_used_during_in_flight_rebuild() {
     let mut state = async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    let original = state.horizon_for_tests().cached_horizon_for_tests().clone().expect("table");
+    let original = state.horizon.cached_horizon_for_tests().clone().expect("table");
     assert_eye(original.eye, 0.0, 0.0, 0.0);
 
     let moved = view_sphere_at(10.0, 0.0, 0.0);
@@ -249,14 +249,14 @@ fn stale_table_used_during_in_flight_rebuild() {
 
     // Pickup only happens inside prepare_horizon, so the cache is still the original until then.
     assert!(Arc::ptr_eq(
-        state.horizon_for_tests().cached_horizon_for_tests().as_ref().unwrap(),
+        state.horizon.cached_horizon_for_tests().as_ref().unwrap(),
         &original
     ));
 
-    state.flush_horizon_worker();
+    state.horizon.flush_worker();
     state.prepare_horizon(moved); // pickup swaps in the fresh table
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         10.0,
         0.0,
         0.0,
@@ -268,17 +268,17 @@ fn generation_bump_discards_stale_async_result() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O, build 1
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // async A queued
-    state.run_worker_once(); // A result ready (old generation)
+    state.horizon.run_worker_once(); // A result ready (old generation)
 
     // Structural invalidation before pickup bumps the generation and clears the cache.
     state.replace_height_field(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
 
     // Cold pickup frame: the stale-generation result is discarded, a fresh sync build runs.
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 2);
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         0.0,
         0.0,
         0.0,
@@ -289,22 +289,19 @@ fn generation_bump_discards_stale_async_result() {
 fn eye_returning_to_valid_cache_ignores_late_async_result() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O
-    let o_table = state.horizon_for_tests().cached_horizon_for_tests().clone().unwrap();
+    let o_table = state.horizon.cached_horizon_for_tests().clone().unwrap();
 
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // async A, cache still O
-    state.run_worker_once(); // A result ready
+    state.horizon.run_worker_once(); // A result ready
 
     // Eye returns to within threshold of O before the pickup.
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
 
     assert!(
-        Arc::ptr_eq(
-            state.horizon_for_tests().cached_horizon_for_tests().as_ref().unwrap(),
-            &o_table
-        ),
+        Arc::ptr_eq(state.horizon.cached_horizon_for_tests().as_ref().unwrap(), &o_table),
         "a still-valid cache must not be replaced by a non-matching late result"
     );
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 1, "no needless rebuild");
+    assert_eq!(state.horizon.build_count_for_tests(), 1, "no needless rebuild");
 }
 
 #[test]
@@ -312,14 +309,14 @@ fn synchronous_build_supersedes_pending_async_request() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O, build 1
     state.prepare_horizon(view_sphere_at(20.0, 0.0, 0.0)); // async A queued (id N)
-    state.run_worker_once(); // A result ready, stamped with id N
+    state.horizon.run_worker_once(); // A result ready, stamped with id N
 
     // Teleport beyond the stale cap forces a synchronous build B, bumping latest_request_id.
     let b = view_sphere_at(1000.0, 0.0, 0.0);
     state.prepare_horizon(b); // stale_beyond_cap -> sync B (build 2), supersedes A
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 2);
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         1000.0,
         0.0,
         0.0,
@@ -328,12 +325,12 @@ fn synchronous_build_supersedes_pending_async_request() {
     // A's now-superseded result must not replace B, and must not trigger another build.
     state.prepare_horizon(b);
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         2,
         "stale result must not trigger a build"
     );
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         1000.0,
         0.0,
         0.0,
@@ -345,17 +342,17 @@ fn reentry_after_eye_leaves_field_builds_synchronously() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O, build 1
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // async A for eye (10,0,0)
-    state.run_worker_once(); // A result ready
+    state.horizon.run_worker_once(); // A result ready
 
     // Eye leaves the field: clears the cache and supersedes A (its result stays in the slot).
     state.prepare_horizon(view_sphere_at(100_000.0, 0.0, 0.0));
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
 
     // Re-enter at an eye A does NOT match: must build synchronously, not adopt A.
     state.prepare_horizon(view_sphere_at(30.0, 0.0, 0.0));
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 2);
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         30.0,
         0.0,
         0.0,
@@ -370,36 +367,34 @@ fn superseded_id_result_matching_current_eye_is_adopted() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O, build 1
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // async A (id = latest), pending set
-    let o_table = state.horizon_for_tests().cached_horizon_for_tests().clone().unwrap();
+    let o_table = state.horizon.cached_horizon_for_tests().clone().unwrap();
 
     // A result for the current eye but carrying a superseded id (an older request finished late).
-    state.inject_async_result(
+    state.horizon.inject_async_result(
         eye3(10.0, 0.0, 0.0),
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests() - 1,
+        state.horizon.generation_for_tests(),
+        state.horizon.request_id_for_tests() - 1,
+        &state.configuration,
     );
 
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0));
     assert!(
-        !Arc::ptr_eq(
-            state.horizon_for_tests().cached_horizon_for_tests().as_ref().unwrap(),
-            &o_table
-        ),
+        !Arc::ptr_eq(state.horizon.cached_horizon_for_tests().as_ref().unwrap(), &o_table),
         "a superseded-id result matching the current eye must replace the stale cache"
     );
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         10.0,
         0.0,
         0.0,
     );
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         1,
         "adopting the async result must not build synchronously"
     );
     assert!(
-        !state.horizon_for_tests().has_pending_for_tests(),
+        !state.horizon.has_pending_for_tests(),
         "adopting a usable result stops aging the request toward a starvation sync"
     );
 }
@@ -412,32 +407,27 @@ fn superseded_id_result_not_matching_current_eye_is_discarded() {
     let mut state = stalled_async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0)); // sync O, build 1
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // async A (id = latest), pending set
-    let o_table = state.horizon_for_tests().cached_horizon_for_tests().clone().unwrap();
+    let o_table = state.horizon.cached_horizon_for_tests().clone().unwrap();
 
     // A superseded result for a far-away eye (a much older request finished late).
-    state.inject_async_result(
+    state.horizon.inject_async_result(
         eye3(500.0, 0.0, 0.0),
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests() - 1,
+        state.horizon.generation_for_tests(),
+        state.horizon.request_id_for_tests() - 1,
+        &state.configuration,
     );
 
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0));
     assert!(
-        Arc::ptr_eq(
-            state.horizon_for_tests().cached_horizon_for_tests().as_ref().unwrap(),
-            &o_table
-        ),
+        Arc::ptr_eq(state.horizon.cached_horizon_for_tests().as_ref().unwrap(), &o_table),
         "a superseded-id result for a different eye must not replace the cache"
     );
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         1,
         "a discarded stale-id pickup must not build synchronously"
     );
-    assert!(
-        state.horizon_for_tests().has_pending_for_tests(),
-        "the current request stays pending"
-    );
+    assert!(state.horizon.has_pending_for_tests(), "the current request stays pending");
 }
 
 #[test]
@@ -447,15 +437,15 @@ fn eye_jump_beyond_stale_cap_builds_synchronously() {
 
     // A single-frame jump past MAX_STALE_DISTANCE must build synchronously despite async being on.
     state.prepare_horizon(view_sphere_at(MAX_STALE_DISTANCE + 40.0, 0.0, 0.0));
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 2);
     assert_eye(
-        state.horizon_for_tests().cached_horizon_for_tests().as_deref().unwrap().eye,
+        state.horizon.cached_horizon_for_tests().as_deref().unwrap().eye,
         MAX_STALE_DISTANCE + 40.0,
         0.0,
         0.0,
     );
     assert!(
-        !state.horizon_for_tests().has_pending_for_tests(),
+        !state.horizon.has_pending_for_tests(),
         "the synchronous build clears any pending request"
     );
 }
@@ -469,7 +459,7 @@ fn starved_worker_forces_synchronous_build_after_max_pending_frames() {
     let mut builds = Vec::new();
     for frame in 1..=(MAX_PENDING_FRAMES + 1) {
         state.prepare_horizon(view_sphere_at(2.0 + frame as f32, 0.0, 0.0));
-        builds.push(state.horizon_for_tests().build_count_for_tests());
+        builds.push(state.horizon.build_count_for_tests());
     }
 
     // The frame that reaches the pending-age cap forces exactly one synchronous rebuild.
@@ -479,7 +469,7 @@ fn starved_worker_forces_synchronous_build_after_max_pending_frames() {
     );
     assert_eq!(*builds.last().unwrap(), 2, "starved worker forces a synchronous rebuild");
     assert!(
-        !state.horizon_for_tests().has_pending_for_tests(),
+        !state.horizon.has_pending_for_tests(),
         "the synchronous build clears the pending request"
     );
 }
@@ -493,7 +483,7 @@ fn param_change_rebuilds_synchronously_even_with_async_enabled() {
     state.configuration.horizon_bias_z += 256.0;
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         2,
         "param change must not defer to the worker"
     );
@@ -503,32 +493,22 @@ fn param_change_rebuilds_synchronously_even_with_async_enabled() {
 fn structural_changes_bump_both_epochs_and_clear_cache() {
     let mut state = async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
-    let (gen0, id0) = (
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests(),
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
+    let (gen0, id0) = (state.horizon.generation_for_tests(), state.horizon.request_id_for_tests());
 
     // replace_height_field invalidates: cache cleared, both epochs bumped.
     state.replace_height_field(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert!(
-        state.horizon_for_tests().generation_for_tests() > gen0 && state.horizon_for_tests().request_id_for_tests() > id0
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert!(state.horizon.generation_for_tests() > gen0 && state.horizon.request_id_for_tests() > id0);
 
     // A failed disk rebuild (no terrain.bin in the test env) must still clear + bump.
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
-    let (gen1, id1) = (
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests(),
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
+    let (gen1, id1) = (state.horizon.generation_for_tests(), state.horizon.request_id_for_tests());
     assert!(state.build_height_field().is_err());
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert!(state.horizon_for_tests().height_field_for_tests().is_none());
-    assert!(
-        state.horizon_for_tests().generation_for_tests() > gen1 && state.horizon_for_tests().request_id_for_tests() > id1
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_none());
+    assert!(state.horizon.generation_for_tests() > gen1 && state.horizon.request_id_for_tests() > id1);
 }
 
 #[test]
@@ -553,7 +533,7 @@ fn absent_or_invalid_occlusion_asset_degrades_to_cleared_field() {
         meshes: Vec::new(),
     };
     assert!(state.build_height_field_from(&layout).is_ok());
-    assert!(state.horizon_for_tests().height_field_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_none());
 }
 
 #[test]
@@ -561,34 +541,24 @@ fn apply_horizon_config_paths_bump_epochs() {
     // Param-only change keeps the field but invalidates the cache and bumps both epochs.
     let mut state = async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    let (gen0, id0) = (
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests(),
-    );
+    let (gen0, id0) = (state.horizon.generation_for_tests(), state.horizon.request_id_for_tests());
     let mut params = horizon_params_from(state.configuration);
     params.bias_z += 100.0;
     state.apply_horizon_config(params).unwrap();
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert!(state.horizon_for_tests().height_field_for_tests().is_some());
-    assert!(
-        state.horizon_for_tests().generation_for_tests() > gen0 && state.horizon_for_tests().request_id_for_tests() > id0
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_some());
+    assert!(state.horizon.generation_for_tests() > gen0 && state.horizon.request_id_for_tests() > id0);
 
     // Disable path drops the field and bumps both epochs.
     let mut state = async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    let (gen0, id0) = (
-        state.horizon_for_tests().generation_for_tests(),
-        state.horizon_for_tests().request_id_for_tests(),
-    );
+    let (gen0, id0) = (state.horizon.generation_for_tests(), state.horizon.request_id_for_tests());
     let mut params = horizon_params_from(state.configuration);
     params.enabled = 0;
     state.apply_horizon_config(params).unwrap();
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert!(state.horizon_for_tests().height_field_for_tests().is_none());
-    assert!(
-        state.horizon_for_tests().generation_for_tests() > gen0 && state.horizon_for_tests().request_id_for_tests() > id0
-    );
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_none());
+    assert!(state.horizon.generation_for_tests() > gen0 && state.horizon.request_id_for_tests() > id0);
 }
 
 #[test]
@@ -606,15 +576,15 @@ fn apply_horizon_config_clears_frame_accumulator() {
     let params = horizon_params_from(state.configuration);
     state.apply_horizon_config(params).unwrap();
 
-    assert!(state.horizon_for_tests().frame_eye_for_tests().is_none());
-    assert_eq!(state.horizon_for_tests().frame_stats_for_tests().meshes_culled, 0);
-    assert_eq!(state.horizon_for_tests().frame_stats_for_tests().nodes_pruned, 0);
+    assert!(state.horizon.frame_eye_for_tests().is_none());
+    assert_eq!(state.horizon.frame_stats_for_tests().meshes_culled, 0);
+    assert_eq!(state.horizon.frame_stats_for_tests().nodes_pruned, 0);
 }
 
 #[test]
 fn worker_lifecycle_never_spawned_drops_cleanly() {
     let state = async_horizon_state();
-    assert!(!state.horizon_for_tests().has_builder_for_tests());
+    assert!(!state.horizon.has_builder_for_tests());
     drop(state); // no thread spawned, nothing to join
 }
 
@@ -623,7 +593,7 @@ fn worker_lifecycle_spawned_then_dropped_joins_cleanly() {
     let mut state = async_horizon_state();
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
     state.prepare_horizon(view_sphere_at(10.0, 0.0, 0.0)); // spawns worker + posts
-    assert!(state.horizon_for_tests().has_builder_for_tests());
+    assert!(state.horizon.has_builder_for_tests());
     drop(state); // Drop signals shutdown + joins; must not hang
 }
 
@@ -699,14 +669,14 @@ fn assert_prepare_horizon_reuses_cache_for_same_eye(hierarchical: bool) {
     configuration.horizon_hierarchical_march = hierarchical;
     let mut state = DistantLandState::new(configuration);
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
 
     state.prepare_horizon(horizon_view_sphere());
     state.prepare_horizon(horizon_view_sphere());
 
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 1);
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
+    assert_eq!(state.horizon.build_count_for_tests(), 1);
 }
 
 #[test]
@@ -724,19 +694,19 @@ fn adaptive_warming_posts_single_async_and_never_syncs() {
     let mut state = adaptive_horizon_state();
 
     state.prepare_horizon(horizon_view_sphere());
-    let request_id = state.horizon_for_tests().request_id_for_tests();
-    assert!(state.horizon_for_tests().has_pending_for_tests());
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 0);
+    let request_id = state.horizon.request_id_for_tests();
+    assert!(state.horizon.has_pending_for_tests());
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert_eq!(state.horizon.build_count_for_tests(), 0);
 
     state.prepare_horizon(horizon_view_sphere());
     assert_eq!(
-        state.horizon_for_tests().request_id_for_tests(),
+        state.horizon.request_id_for_tests(),
         request_id,
         "warming must not repost each frame"
     );
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         0,
         "warming must not build synchronously"
     );
@@ -747,12 +717,12 @@ fn adaptive_warming_adopts_cold_result_within_stale_cap() {
     let mut state = adaptive_horizon_state();
 
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    state.flush_horizon_worker();
+    state.horizon.flush_worker();
     state.prepare_horizon(view_sphere_at(MAX_STALE_DISTANCE - 1.0, 0.0, 0.0));
 
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
-    assert_eq!(state.horizon_gate_state_code(), 1);
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 0);
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
+    assert_eq!(state.horizon.gate_state_code(), 1);
+    assert_eq!(state.horizon.build_count_for_tests(), 0);
 }
 
 #[test]
@@ -760,12 +730,12 @@ fn adaptive_warming_rejects_cold_result_beyond_stale_cap() {
     let mut state = adaptive_horizon_state();
 
     state.prepare_horizon(view_sphere_at(0.0, 0.0, 0.0));
-    state.flush_horizon_worker();
+    state.horizon.flush_worker();
     state.prepare_horizon(view_sphere_at(MAX_STALE_DISTANCE + 1.0, 0.0, 0.0));
 
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert_eq!(state.horizon_gate_state_code(), 2);
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 0);
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert_eq!(state.horizon.gate_state_code(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 0);
 }
 
 #[test]
@@ -778,8 +748,8 @@ fn adaptive_warm_timeout_fails_probe() {
         state.finish_horizon_frame();
     }
 
-    assert_eq!(state.horizon_gate_state_code(), 3);
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
+    assert_eq!(state.horizon.gate_state_code(), 3);
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
 }
 
 #[test]
@@ -791,29 +761,29 @@ fn suspended_gate_posts_no_build_and_yields_no_horizon() {
         state.accumulate_horizon_frame_stats(horizon_view_sphere(), HorizonCullStats::default());
         state.finish_horizon_frame();
     }
-    assert_eq!(state.horizon_gate_state_code(), 3, "precondition: gate is suspended");
+    assert_eq!(state.horizon.gate_state_code(), 3, "precondition: gate is suspended");
 
-    let builds_before = state.horizon_for_tests().build_count_for_tests();
-    let had_builder = state.horizon_for_tests().has_builder_for_tests();
+    let builds_before = state.horizon.build_count_for_tests();
+    let had_builder = state.horizon.has_builder_for_tests();
 
     state.prepare_horizon(horizon_view_sphere());
     state.prepare_horizon(view_sphere_at(500.0, 0.0, 0.0));
 
     assert_eq!(
-        state.horizon_for_tests().build_count_for_tests(),
+        state.horizon.build_count_for_tests(),
         builds_before,
         "a suspended gate must never build"
     );
     assert!(
-        state.horizon_for_tests().cached_horizon_for_tests().is_none(),
+        state.horizon.cached_horizon_for_tests().is_none(),
         "a suspended gate must yield no horizon to traversal"
     );
     assert!(
-        !state.horizon_for_tests().has_pending_for_tests(),
+        !state.horizon.has_pending_for_tests(),
         "a suspended gate must never post an async build"
     );
     assert_eq!(
-        state.horizon_for_tests().has_builder_for_tests(),
+        state.horizon.has_builder_for_tests(),
         had_builder,
         "a suspended gate must not lazily spawn a builder"
     );
@@ -823,9 +793,9 @@ fn suspended_gate_posts_no_build_and_yields_no_horizon() {
 fn reflection_only_frames_still_tick_gate_without_main_static_pass() {
     // Reflection-only queries must still tick the gate.
     let mut state = adaptive_horizon_state();
-    state.horizon_mut_for_tests().gate_context_available_for_tests();
-    state.horizon_mut_for_tests().gate_warm_adopted_for_tests();
-    assert_eq!(state.horizon_gate_state_code(), 1);
+    state.horizon.gate_context_available_for_tests();
+    state.horizon.gate_warm_adopted_for_tests();
+    assert_eq!(state.horizon.gate_state_code(), 1);
 
     for _ in 0..(GATE_EVAL_WINDOW * 2) {
         // Only the reflection-style call runs this "frame" - no separate main-pass accumulation.
@@ -834,7 +804,7 @@ fn reflection_only_frames_still_tick_gate_without_main_static_pass() {
     }
 
     assert_eq!(
-        state.horizon_gate_state_code(),
+        state.horizon.gate_state_code(),
         3,
         "reflection-only frames must still tick the gate to suspension"
     );
@@ -844,8 +814,8 @@ fn reflection_only_frames_still_tick_gate_without_main_static_pass() {
 fn main_and_reflection_accumulation_in_one_frame_count_as_a_single_gate_tick() {
     // Main and reflection queries in one frame must produce one gate tick.
     let mut state = adaptive_horizon_state();
-    state.horizon_mut_for_tests().gate_context_available_for_tests();
-    state.horizon_mut_for_tests().gate_warm_adopted_for_tests();
+    state.horizon.gate_context_available_for_tests();
+    state.horizon.gate_warm_adopted_for_tests();
 
     for i in 0..GATE_EVAL_WINDOW {
         // Main pass: up to 3 unsorted precise queries (VIS_NEAR/FAR/VERY_FAR) into one accumulator.
@@ -857,7 +827,7 @@ fn main_and_reflection_accumulation_in_one_frame_count_as_a_single_gate_tick() {
 
         if i + 1 < GATE_EVAL_WINDOW {
             assert_eq!(
-                state.horizon_gate_state_code(),
+                state.horizon.gate_state_code(),
                 1,
                 "the eval window must not resolve before {GATE_EVAL_WINDOW} frames"
             );
@@ -865,7 +835,7 @@ fn main_and_reflection_accumulation_in_one_frame_count_as_a_single_gate_tick() {
     }
 
     assert_eq!(
-        state.horizon_gate_state_code(),
+        state.horizon.gate_state_code(),
         3,
         "exactly one window's worth of frames (not half) must resolve the probe"
     );
@@ -875,9 +845,9 @@ fn main_and_reflection_accumulation_in_one_frame_count_as_a_single_gate_tick() {
 fn context_lost_stats_do_not_leak_into_next_evaluation_window() {
     // Stats from a lost context must not leak into the next evaluation window.
     let mut state = adaptive_horizon_state();
-    state.horizon_mut_for_tests().gate_context_available_for_tests();
-    state.horizon_mut_for_tests().gate_warm_adopted_for_tests();
-    assert_eq!(state.horizon_gate_state_code(), 1);
+    state.horizon.gate_context_available_for_tests();
+    state.horizon.gate_warm_adopted_for_tests();
+    assert_eq!(state.horizon.gate_state_code(), 1);
 
     // A huge-benefit frame arrives, but context is lost before the frame closes.
     state.accumulate_horizon_frame_stats(
@@ -888,24 +858,24 @@ fn context_lost_stats_do_not_leak_into_next_evaluation_window() {
             ..HorizonCullStats::default()
         },
     );
-    state.horizon_mut_for_tests().gate_context_lost_for_tests();
+    state.horizon.gate_context_lost_for_tests();
     state.finish_horizon_frame();
     assert!(
-        state.horizon_for_tests().frame_eye_for_tests().is_none(),
+        state.horizon.frame_eye_for_tests().is_none(),
         "the per-frame accumulator must always reset on finish"
     );
 
     // Context returns; the gate re-warms and its evaluation window must start clean rather than
     // pre-loaded with the disabled frame's huge counts.
-    state.horizon_mut_for_tests().gate_context_available_for_tests();
-    state.horizon_mut_for_tests().gate_warm_adopted_for_tests();
+    state.horizon.gate_context_available_for_tests();
+    state.horizon.gate_warm_adopted_for_tests();
     for _ in 0..GATE_EVAL_WINDOW {
         state.accumulate_horizon_frame_stats(horizon_view_sphere(), HorizonCullStats::default());
         state.finish_horizon_frame();
     }
 
     assert_eq!(
-        state.horizon_gate_state_code(),
+        state.horizon.gate_state_code(),
         3,
         "a clean zero-benefit window must suspend, proving the earlier 999/999 frame was discarded"
     );
@@ -931,16 +901,16 @@ fn bias_only_change_rebuilds_cached_horizon() {
     // invalidate the cached table (it would otherwise be reused, leaving live tuning dead).
     let mut state = DistantLandState::new(horizon_test_configuration());
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
 
     state.prepare_horizon(horizon_view_sphere());
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 1);
+    assert_eq!(state.horizon.build_count_for_tests(), 1);
 
     state.configuration.horizon_bias_z += 256.0;
     state.prepare_horizon(horizon_view_sphere());
 
-    assert_eq!(state.horizon_for_tests().build_count_for_tests(), 2);
+    assert_eq!(state.horizon.build_count_for_tests(), 2);
 }
 
 #[test]
@@ -949,17 +919,17 @@ fn apply_horizon_config_bias_change_clears_cache_without_rebuilding_field() {
     // test environment, so any attempted rebuild would make apply_horizon_config return Err.)
     let mut state = DistantLandState::new(horizon_test_configuration());
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
     state.prepare_horizon(horizon_view_sphere());
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
 
     let mut params = horizon_params_from(state.configuration);
     params.bias_z += 100.0;
     state.apply_horizon_config(params).unwrap();
 
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
-    assert!(state.horizon_for_tests().height_field_for_tests().is_some());
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_some());
     assert_eq!(state.configuration.horizon_bias_z, params.bias_z);
 }
 
@@ -972,15 +942,15 @@ fn adaptive_config_change_moves_gate_to_warming() {
     params.bias_z += 100.0;
     state.apply_horizon_config(params).unwrap();
 
-    assert_eq!(state.horizon_gate_state_code(), 2);
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
+    assert_eq!(state.horizon.gate_state_code(), 2);
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
 }
 
 #[test]
 fn apply_horizon_config_clamps_and_disables_without_touching_disk() {
     let mut state = DistantLandState::new(horizon_test_configuration());
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
 
     let params = SetHorizonConfigParameters {
@@ -997,8 +967,8 @@ fn apply_horizon_config_clamps_and_disables_without_touching_disk() {
     state.apply_horizon_config(params).unwrap();
 
     assert!(!state.configuration.horizon_culling);
-    assert!(state.horizon_for_tests().height_field_for_tests().is_none());
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_none());
+    assert!(state.horizon.cached_horizon_for_tests().is_none());
     assert_eq!(state.configuration.horizon_bias_z, 0.0);
     assert_eq!(state.configuration.horizon_bins, 64);
 }
@@ -1008,13 +978,13 @@ fn height_field_needs_build_only_when_enabled_without_field() {
     let mut state = DistantLandState::new(horizon_test_configuration());
 
     // Enabled, no field yet ⇒ build.
-    assert!(state.horizon_for_tests().height_field_for_tests().is_none());
+    assert!(state.horizon.height_field_for_tests().is_none());
     assert!(state.height_field_needs_build());
 
     // Enabled, field present ⇒ no build. A runtime march-step (sample spacing) change must NOT
     // rebuild the field: the occluder grid is fixed at load time by the generated asset.
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
     assert!(!state.height_field_needs_build());
     state.configuration.horizon_sample_spacing += 512.0;
@@ -1051,7 +1021,7 @@ fn horizon_culling_applies_to_all_static_ranges() {
     });
     let mut culled = static_bucket_state(horizon_test_configuration());
     culled
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
     baseline.prepare_horizon(horizon_view_sphere());
     culled.prepare_horizon(horizon_view_sphere());
@@ -1067,10 +1037,10 @@ fn horizon_culling_applies_to_all_static_ranges() {
 fn horizon_culling_does_not_apply_to_interior_world_spaces() {
     let mut state = static_bucket_state(horizon_test_configuration());
     state
-        .horizon_mut_for_tests()
+        .horizon
         .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
     state.prepare_horizon(horizon_view_sphere());
-    assert!(state.horizon_for_tests().cached_horizon_for_tests().is_some());
+    assert!(state.horizon.cached_horizon_for_tests().is_some());
 
     state.world_space_indices.remove(CellName::EXTERIOR.as_bytes());
     state.world_space_indices.insert(CellName::from_bytes(b"interior"), 0);

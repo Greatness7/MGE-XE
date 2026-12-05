@@ -569,11 +569,6 @@ impl DistantLandState {
         self.horizon.finish_frame();
     }
 
-    #[cfg(test)]
-    pub fn horizon_gate_state_code(&self) -> u32 {
-        self.horizon.gate_state_code()
-    }
-
     fn height_field_needs_build(&self) -> bool {
         self.configuration.horizon_culling && self.horizon.height_field_is_none()
     }
@@ -827,44 +822,6 @@ fn collect_quadtree_meshes<S: MeshSink>(
     match view_sphere {
         Some(sphere) => tree.get_visible_meshes_with_bands(view_frustum, sphere, horizon, bands, sink, stats),
         None => tree.get_visible_meshes_coarse(view_frustum, sink),
-    }
-}
-
-/// Test-only hooks to drive the async build path deterministically.
-#[cfg(test)]
-impl DistantLandState {
-    /// Enables the real async build path for tests.
-    fn enable_async_horizon(&mut self) {
-        self.horizon.enable_async();
-    }
-
-    /// Installs a worker-less builder for deterministic result timing in tests.
-    fn install_stalled_horizon_builder(&mut self) {
-        self.horizon.install_stalled_builder();
-    }
-
-    /// Synchronously processes the newest queued request in tests.
-    fn run_worker_once(&self) {
-        self.horizon.run_worker_once();
-    }
-
-    /// Publishes a result stamped with explicit epochs in tests.
-    fn inject_async_result(&self, eye: D3dxVector3, generation: u64, request_id: u64) {
-        self.horizon
-            .inject_async_result(eye, generation, request_id, &self.configuration);
-    }
-
-    /// Waits for the real worker to publish a result in tests.
-    fn flush_horizon_worker(&self) {
-        self.horizon.flush_worker();
-    }
-
-    fn horizon_for_tests(&self) -> &HorizonRuntime {
-        &self.horizon
-    }
-
-    fn horizon_mut_for_tests(&mut self) -> &mut HorizonRuntime {
-        &mut self.horizon
     }
 }
 
