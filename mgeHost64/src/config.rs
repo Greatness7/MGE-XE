@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mge_config::{ConfigDocument, FILE_NAME};
+use mge_config::{ConfigDocument, DistantLandSettings, FILE_NAME};
 
 use crate::abi::USE_DISTANT_LAND;
 
@@ -39,21 +39,7 @@ pub struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
-        Self {
-            mge_flags: 0,
-            automatic_distant_land_rebuild: false,
-            horizon_culling: false,
-            horizon_bias_z: 512.0,
-            horizon_object_bias_z: 256.0,
-            horizon_near_units: 2048.0,
-            horizon_ring_step: 4096.0,
-            horizon_max_range: 49152.0,
-            horizon_bins: 512,
-            horizon_sample_spacing: 512.0,
-            horizon_adaptive_gate: true,
-            horizon_rebuild_eye_threshold: 16.0,
-            horizon_hierarchical_march: true,
-        }
+        Self::from_distant_land(&DistantLandSettings::default())
     }
 }
 
@@ -80,7 +66,11 @@ impl Configuration {
                 "MGE XE configuration value was clamped"
             );
         }
-        let distant = &document.settings().distant_land;
+        Self::from_distant_land(&document.settings().distant_land)
+    }
+
+    /// Projects the distant-land settings the host uses.
+    fn from_distant_land(distant: &DistantLandSettings) -> Self {
         Self {
             mge_flags: if distant.enabled { USE_DISTANT_LAND } else { 0 },
             automatic_distant_land_rebuild: distant.automatic_rebuild,

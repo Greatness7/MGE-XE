@@ -1027,7 +1027,10 @@ fn height_field_needs_build_only_when_enabled_without_field() {
 
 #[test]
 fn absent_height_field_keeps_precise_static_output_byte_identical() {
-    let baseline = static_bucket_state(Configuration::default());
+    let baseline = static_bucket_state(Configuration {
+        horizon_culling: false,
+        ..Configuration::default()
+    });
     let mut enabled_without_field = static_bucket_state(horizon_test_configuration());
     enabled_without_field.prepare_horizon(horizon_view_sphere());
 
@@ -1042,7 +1045,10 @@ fn absent_height_field_keeps_precise_static_output_byte_identical() {
 
 #[test]
 fn horizon_culling_applies_to_all_static_ranges() {
-    let mut baseline = static_bucket_state(Configuration::default());
+    let mut baseline = static_bucket_state(Configuration {
+        horizon_culling: false,
+        ..Configuration::default()
+    });
     let mut culled = static_bucket_state(horizon_test_configuration());
     culled
         .horizon_mut_for_tests()
