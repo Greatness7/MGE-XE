@@ -116,25 +116,26 @@ pub struct TerrainCell<'a> {
 pub type TerrainCells<'a> = IndexMap<(i32, i32), TerrainCell<'a>>;
 
 impl<'a> TerrainCell<'a> {
-    /// Retains a `Landscape` record as a compact terrain cell with sensible fallbacks for missing data.
-    pub fn from_landscape(landscape: &tes3::esp::Landscape, texture_table: TerrainTextureTable<'a>) -> Self {
+    /// Moves a `Landscape` record's payloads into a compact terrain cell, with sensible fallbacks for
+    /// missing data.
+    pub fn from_landscape(landscape: tes3::esp::Landscape, texture_table: TerrainTextureTable<'a>) -> Self {
         use tes3::esp::LandscapeFlags;
 
         let grid = landscape.grid;
         let flags = landscape.landscape_flags;
         let heights = landscape.decode_vertex_heights();
         let normals = if flags.contains(LandscapeFlags::USES_VERTEX_HEIGHTS_AND_NORMALS) {
-            TerrainNormals::Encoded(landscape.vertex_normals.data.clone())
+            TerrainNormals::Encoded(landscape.vertex_normals.data)
         } else {
             TerrainNormals::Default
         };
         let colors = if flags.contains(LandscapeFlags::USES_VERTEX_COLORS) {
-            TerrainColors::Encoded(landscape.vertex_colors.data.clone())
+            TerrainColors::Encoded(landscape.vertex_colors.data)
         } else {
             TerrainColors::Default
         };
         let texture_indices = if flags.contains(LandscapeFlags::USES_TEXTURES) {
-            landscape.texture_indices.data.clone()
+            landscape.texture_indices.data
         } else {
             Box::new([[0; 16]; 16])
         };
@@ -195,7 +196,7 @@ mod tests {
 
         let expected_normals = landscape.decode_vertex_normals();
         let expected_colors = landscape.decode_vertex_colors();
-        let cell = TerrainCell::from_landscape(&landscape, Arc::default());
+        let cell = TerrainCell::from_landscape(landscape, Arc::default());
 
         assert!(matches!(&cell.normals, TerrainNormals::Encoded(_)));
         assert!(matches!(&cell.colors, TerrainColors::Encoded(_)));
@@ -211,7 +212,7 @@ mod tests {
 
     #[test]
     fn absent_payloads_remain_distinct_from_encoded_zeroes() {
-        let absent = TerrainCell::from_landscape(&Landscape::default(), Arc::default());
+        let absent = TerrainCell::from_landscape(Landscape::default(), Arc::default());
         assert!(matches!(&absent.normals, TerrainNormals::Default));
         assert!(matches!(&absent.colors, TerrainColors::Default));
         assert_eq!(absent.normals.get(0), Vec3::Z);
@@ -219,7 +220,7 @@ mod tests {
 
         let mut encoded = Landscape::default();
         encoded.landscape_flags = LandscapeFlags::USES_VERTEX_HEIGHTS_AND_NORMALS | LandscapeFlags::USES_VERTEX_COLORS;
-        let encoded = TerrainCell::from_landscape(&encoded, Arc::default());
+        let encoded = TerrainCell::from_landscape(encoded, Arc::default());
         assert!(matches!(&encoded.normals, TerrainNormals::Encoded(_)));
         assert!(matches!(&encoded.colors, TerrainColors::Encoded(_)));
         assert_eq!(encoded.normals.get(0), Vec3::Z);

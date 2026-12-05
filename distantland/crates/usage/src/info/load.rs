@@ -399,7 +399,9 @@ impl<'a> UsageInfo<'a> {
 
         let texture_table = std::sync::Arc::new(texture_table);
 
-        for landscape in plugin.objects_of_type::<Landscape>() {
+        // Extracting the records lets each cell take its payloads, about 26 KB a cell, instead of
+        // copying them.
+        for landscape in plugin.extract_objects_of_type::<Landscape>() {
             let grid = landscape.grid;
             // Match MGE-XE: skip if DELETED, or if flags are explicitly set but
             // the vertex-heights bit is not. When `landscape_flags` is empty we
