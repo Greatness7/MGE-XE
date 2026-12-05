@@ -56,8 +56,8 @@ the fixed `Data Files\distantland\terrain.bin`:
   DDS textures, validating the texture contract (formats, dimensions divisible by the
   tile layout, mip counts). `validateTerrainTextureContract` logs precise failures.
 - The client copies header-derived shader constants into `DistantLand::terrainConstants`
-  (`TerrainRuntimeConstants`, 64-byte ABI-checked struct) and binds them to `XE Main.fx`
-  (`ehTerrain*` handles) when terrain renders; it forces sampler states for the terrain
+  (`TerrainRuntimeConstants`) and binds them to `XE Main.fx` (`ehTerrain*` handles) when
+  terrain renders; it forces sampler states for the terrain
   textures explicitly each frame, from the `terrainSamplerStates` table in
   `distantterrain.cpp` that the startup sampler check also reads.
 - The client registers buffer pointers with the host (`InitLandscape` RPC); the host re-parses

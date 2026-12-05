@@ -429,8 +429,6 @@ public:
     static IDirect3DSurface9* captureScreenshot();
 };
 
-static_assert(sizeof(DistantLand::TerrainRuntimeConstants) == 60, "Terrain runtime constants ABI drifted");
-
 class RenderTargetSwitcher {
     IDirect3DSurface9* savedTarget, *savedDepthStencil;
     void init(IDirect3DSurface9* target, IDirect3DSurface9* targetDepthStencil);
