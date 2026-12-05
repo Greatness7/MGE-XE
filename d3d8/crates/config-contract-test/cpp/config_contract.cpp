@@ -2,6 +2,7 @@
 #include <cstdio>
 
 #include "mge/configuration.cpp"
+#include "mge/mmefunctiondefs.h"
 
 namespace LOG {
 bool open(const char*) {
@@ -85,4 +86,16 @@ extern "C" void mge_config_contract_set_camera_zoom(float value) {
 
 extern "C" float mge_config_contract_camera_zoom() {
     return Configuration.CameraEffects.zoom;
+}
+
+extern "C" std::size_t mge_config_contract_input_count() {
+    return MGEINPUT_MAXMACROS;
+}
+
+extern "C" std::size_t mge_config_contract_trigger_count() {
+    return MGEINPUT_MAXTRIGGERS;
+}
+
+extern "C" std::size_t mge_config_contract_graphics_function_count() {
+    return MGEINPUT_GRAPHICSFUNCS;
 }

@@ -20,6 +20,10 @@ fn main() {
         "cargo:rerun-if-changed={}",
         d3d8_cpp_dir.join("mge/configuration.h").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        d3d8_cpp_dir.join("mge/mmefunctiondefs.h").display()
+    );
 
     cc::Build::new()
         .cpp(true)

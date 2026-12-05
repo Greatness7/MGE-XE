@@ -38,6 +38,9 @@ unsafe extern "C" {
     fn mge_config_contract_dl_address() -> *const u8;
     fn mge_config_contract_set_camera_zoom(value: f32);
     fn mge_config_contract_camera_zoom() -> f32;
+    fn mge_config_contract_input_count() -> usize;
+    fn mge_config_contract_trigger_count() -> usize;
+    fn mge_config_contract_graphics_function_count() -> usize;
 }
 
 fn main() {
@@ -157,6 +160,25 @@ fn main() {
         dont_save, expected_dont_save,
         "DONT_SAVE ownership changed without updating the explicit contract"
     );
+
+    // The DLL sizes its input tables with these counts, and mge-config bounds stored ids with its own copies.
+    unsafe {
+        assert_eq!(
+            mge_config_contract_input_count(),
+            mge_config::INPUT_COUNT,
+            "MGEINPUT_MAXMACROS"
+        );
+        assert_eq!(
+            mge_config_contract_trigger_count(),
+            mge_config::TRIGGER_COUNT,
+            "MGEINPUT_MAXTRIGGERS"
+        );
+        assert_eq!(
+            mge_config_contract_graphics_function_count(),
+            usize::from(mge_config::GRAPHICS_FUNCTION_COUNT),
+            "MGEINPUT_GRAPHICSFUNCS"
+        );
+    }
 
     std::env::set_current_dir(&original_dir).expect("restore current directory");
     fs::remove_dir_all(&root).expect("remove contract-test directory");

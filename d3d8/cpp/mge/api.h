@@ -228,5 +228,4 @@ namespace api {
     typedef MGEAPIv3 MGEAPI_ExportVersion;
 
 	inline MGEAPIv1* api = nullptr;
-	inline const MacroFunctions* macros = nullptr;
 }

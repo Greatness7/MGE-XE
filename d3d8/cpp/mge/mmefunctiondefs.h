@@ -129,7 +129,7 @@ enum GraphicsFuncs {
     GF_MoveRight3PC = 51,
     GF_MoveDown3PC = 52,
     GF_MoveUp3PC = 53,
-    MGEINPUT_GRAPHICSFUNCS          // Handy way of getting the number of elements in an enum
+    MGEINPUT_GRAPHICSFUNCS          // One past the largest id, which sizes a table indexed by id
 };
 
 struct FD_Console {
