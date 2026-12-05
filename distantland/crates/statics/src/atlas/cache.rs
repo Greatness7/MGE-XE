@@ -1,38 +1,5 @@
 use super::*;
 
-/// Computes BLAKE3 content fingerprints for each texture in `textures`.
-///
-/// Loose files are fingerprinted via memory-mapped I/O; BSA assets are read into memory first.
-/// The returned `Vec` is parallel to `textures` (same length and order).
-pub(crate) fn collect_fingerprints(textures: &IndexSet<String>, vfs: &Vfs) -> Vec<(u64, Hash)> {
-    let fingerprints: Vec<_> = textures
-        .par_iter()
-        .filter_map(|key| {
-            let source = vfs.maps.textures.get(crate::vfs::NormalizedStr::from_normalized(key))?;
-            match source {
-                AssetSource::Loose { path } => {
-                    let size = fs::metadata(path).ok()?.len();
-                    let hash = Hasher::new().update_mmap(path).ok()?.finalize();
-                    Some((size, hash))
-                }
-                AssetSource::Bsa { .. } => {
-                    let asset = vfs.resolve_texture(key)?;
-                    let bytes = vfs.read_asset_bytes(&asset).ok()?;
-                    let hash = Hasher::new().update(bytes.as_ref()).finalize();
-                    Some((bytes.len() as u64, hash))
-                }
-                AssetSource::Embedded { bytes } => {
-                    let hash = Hasher::new().update(bytes).finalize();
-                    Some((bytes.len() as u64, hash))
-                }
-            }
-        })
-        .collect();
-
-    assert!(textures.len() == fingerprints.len());
-    fingerprints
-}
-
 pub(crate) fn build_fingerprint_entries(
     textures: &IndexSet<String>,
     fingerprints: &[(u64, Hash)],

@@ -119,6 +119,13 @@ fn make_test_vfs(dir: &Path) -> Vfs {
     }
 }
 
+/// Fingerprints `textures` in order, through the probe that generation uses.
+fn collect_fingerprints(textures: &IndexSet<String>, vfs: &Vfs) -> Vec<(u64, Hash)> {
+    let textures = AtlasTextureSet::new(textures.clone(), IndexSet::default());
+    let source_info = sizing::collect_static_texture_source_info(vfs, &textures).unwrap();
+    sizing::fingerprints_from_source_info(&source_info, &textures).opaque
+}
+
 fn make_subset(vfs: &Vfs, texture: &str, has_alpha: bool) -> Subset {
     make_subset_with_flags(vfs, texture, has_alpha, false)
 }

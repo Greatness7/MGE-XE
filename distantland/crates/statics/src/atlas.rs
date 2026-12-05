@@ -1,6 +1,5 @@
 //! Static texture atlas generation and cache reuse.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use blake3::{Hash, Hasher};
@@ -19,7 +18,7 @@ use crate::model::UvBound;
 use crate::texture_dedupe::{
     TextureDedupeDomainStats, TextureDedupeMode, build_alias_map, decoded_fingerprint, source_fingerprint,
 };
-use crate::vfs::{ResolvedAsset, directory_map::AssetSource};
+use crate::vfs::ResolvedAsset;
 use crate::{DistantStatics, IndexSet, Vfs};
 use tracing::{error, info, trace};
 
@@ -35,7 +34,7 @@ mod types;
 mod uv;
 mod write;
 
-use cache::{build_fingerprint_entries, collect_fingerprints, validate_cache};
+use cache::{build_fingerprint_entries, validate_cache};
 use sizing::{AtlasDomain, SizingPlan};
 use types::{
     ATLAS_BORDER_PADDING, ATLAS_TEXTURE_EXTRUSION, ATLAS_TEXTURE_PADDING, AtlasFamilyConfig, AtlasSharedConfig,
