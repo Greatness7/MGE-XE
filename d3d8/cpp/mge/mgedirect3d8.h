@@ -4,6 +4,8 @@
 
 
 
+constexpr UINT MorrowindRequiredD3DVersion = 120;
+
 class MGEProxyD3D : public ProxyD3D {
 public:
     MGEProxyD3D(IDirect3D9* real);

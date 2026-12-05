@@ -10,8 +10,6 @@
 
 
 
-static const UINT MorrowindRequiredD3DVersion = 120;
-
 MGEProxyD3D::MGEProxyD3D(IDirect3D9* real) : ProxyD3D(real, MorrowindRequiredD3DVersion) {
     // Force pixel shaders off, to simplify water override
     d3d8Caps.VertexShaderVersion = 0;
@@ -53,7 +51,6 @@ HRESULT _stdcall MGEProxyD3D::CreateDevice(UINT a, D3DDEVTYPE b, HWND c, DWORD d
     }
 
     D3DMULTISAMPLE_TYPE msaaSamples = (D3DMULTISAMPLE_TYPE)Configuration.AALevel;
-    DWORD msaaQuality = 0;
 
     // Override device parameters; Morrowind checks the modified parameters on return
     if (e->Flags & D3DPRESENTFLAG_LOCKABLE_BACKBUFFER) {
@@ -72,7 +69,7 @@ HRESULT _stdcall MGEProxyD3D::CreateDevice(UINT a, D3DDEVTYPE b, HWND c, DWORD d
     pp.BackBufferFormat = e->BackBufferFormat;
     pp.BackBufferCount = e->BackBufferCount;
     pp.MultiSampleType = e->MultiSampleType;
-    pp.MultiSampleQuality = msaaQuality;
+    pp.MultiSampleQuality = 0;
     pp.SwapEffect = e->SwapEffect;
     pp.hDeviceWindow = e->hDeviceWindow;
     pp.Windowed = e->Windowed;

@@ -6,6 +6,7 @@
 #include "support/detachingthread.h"
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <mutex>
 #include <string>
@@ -78,7 +79,7 @@ struct LightState {
     // Shadowed D3DRS_AMBIENT == 0xffffffff, avoiding per-draw readback from the device
     bool ambientWhite;
     std::unordered_map<DWORD, Light> lights;
-    std::unordered_map<DWORD, bool> lightsTransformed;
+    std::unordered_set<DWORD> lightsTransformed;
     std::vector<DWORD> active;
 };
 

@@ -409,7 +409,7 @@ void FixedFunctionShader::buildPplDrawData(
                     &rs->viewTransform);
             }
 
-            lightrs->lightsTransformed[i] = true;
+            lightrs->lightsTransformed.insert(i);
         }
 
         if (light->type == D3DLIGHT_POINT) {
