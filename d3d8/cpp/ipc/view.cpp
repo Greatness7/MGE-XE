@@ -222,11 +222,6 @@ namespace IPC {
 	}
 
 	template<typename T>
-	T* VecView<T>::operator->() const {
-		return &m_buffer[m_subIndex];
-	}
-
-	template<typename T>
 	VecView<T>& VecView<T>::operator++() {
 		m_index++;
 		m_subIndex++;
@@ -240,60 +235,6 @@ namespace IPC {
 		}
 
 		return *this;
-	}
-
-	template<typename T>
-	VecView<T> VecView<T>::operator++(int) {
-		auto beforeIncrement = *this;
-		++(*this);
-		return beforeIncrement;
-	}
-
-	template<typename T>
-	VecView<T>& VecView<T>::operator--() {
-		m_index--;
-		m_subIndex--;
-		if (m_index < m_currentWindowIndex) {
-			m_subIndex = m_windowSize - 1;
-			slide_window(m_currentWindow - 1);
-		}
-
-		return *this;
-	}
-
-	template<typename T>
-	VecView<T> VecView<T>::operator--(int) {
-		auto beforeDecrement = *this;
-		--(*this);
-		return beforeDecrement;
-	}
-
-	template<typename T>
-	bool VecView<T>::operator==(const VecView<T>& other) const {
-		return m_shared == other.m_shared && m_index == other.m_index;
-	}
-
-	template<typename T>
-	bool VecView<T>::operator!=(const VecView<T>& other) const {
-		return m_shared != other.m_shared || m_index != other.m_index;
-	}
-
-	template<typename T>
-	VecView<T> VecView<T>::begin() const {
-		VecView it(*this);
-		it.set_index(0);
-		return it;
-	}
-
-	template<typename T>
-	VecView<T> VecView<T>::end() const {
-		VecView it(*this);
-		it.m_index = m_shared->size;
-		it.m_subIndex = it.m_index % m_windowSize;
-		it.m_currentWindow = it.m_index / m_windowSize;
-		it.m_currentWindowIndex = it.m_index - it.m_subIndex;
-		it.m_nextWindowIndex = it.m_currentWindowIndex + m_windowSize;
-		return it;
 	}
 
 	template<typename T>
@@ -320,19 +261,6 @@ namespace IPC {
 	}
 
 	template<typename T>
-	bool VecView<T>::at_end() {
-		if (m_index >= m_shared->size) {
-			wait_read();
-		}
-		return m_index >= m_shared->size;
-	}
-
-	template<typename T>
-	bool VecView<T>::is_valid() const noexcept {
-		return m_shared != nullptr && m_buffer != nullptr;
-	}
-
-	template<typename T>
 	T& VecView<T>::operator[](std::uint32_t i) {
 		set_index(i);
 		return m_buffer[m_subIndex];
@@ -342,11 +270,6 @@ namespace IPC {
 	T& VecView<T>::front() {
 		set_index(0);
 		return *m_buffer;
-	}
-
-	template<typename T>
-	T& VecView<T>::back() {
-		return (*this)[m_shared->size - 1];
 	}
 
 	template<typename T>
@@ -360,15 +283,6 @@ namespace IPC {
 		m_buffer[m_subIndex] = value;
 		m_index = m_shared->size++;
 		return true;
-	}
-
-	template<typename T>
-	std::optional<T> VecView<T>::pop_back() {
-		if (m_shared->size == 0)
-			return std::nullopt;
-
-		m_index = --m_shared->size;
-		return (*this)[m_index];
 	}
 
 	template<typename T>

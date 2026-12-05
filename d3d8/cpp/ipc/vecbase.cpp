@@ -89,14 +89,6 @@ namespace IPC {
 		return m_shared->size;
 	}
 
-	std::uint32_t VecBase::max_size() const noexcept {
-		return m_maxSize;
-	}
-
-	std::uint32_t VecBase::capacity() const {
-		return (m_shared->committedBytes / m_windowBytes) * m_windowSize;
-	}
-
 	bool VecBase::empty() const {
 		return m_shared->size == 0;
 	}

@@ -63,8 +63,6 @@ namespace IPC {
 		VecBase& operator=(const VecBase&) = delete;
 
 		std::uint32_t size() const;
-		std::uint32_t max_size() const noexcept;
-		std::uint32_t capacity() const;
 		bool empty() const;
 
 		void start_write();

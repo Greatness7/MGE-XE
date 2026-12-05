@@ -45,9 +45,9 @@ void IpcClientVector::end_read() {
 }
 
 bool IpcClientVector::at_end() {
-	// Test the element next() is about to return, not the one it last returned. The view's
-	// at_end tests its own cursor, which lags by one for the whole walk after the first next(),
-	// so using it ran one element past the published size and read whatever bytes an earlier,
+	// Test the element next() is about to return, not the one it last returned. The view's own
+	// cursor lags by one for the whole walk after the first next(), so testing that cursor ran
+	// one element past the published size and read whatever bytes an earlier,
 	// larger population had left at that offset -- a live-looking RenderMesh naming a vertex
 	// buffer the streaming path had already released.
 	if (m_nextIndex >= m_view.size()) {

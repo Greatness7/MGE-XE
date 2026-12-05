@@ -5,10 +5,7 @@
 #include "ipc/vecbase.h"
 #include "support/winheader.h"
 
-#include <cstddef>
 #include <cstdint>
-#include <iterator>
-#include <optional>
 
 namespace IPC {
 	/**
@@ -36,10 +33,8 @@ namespace IPC {
 	* elements, a VecView is its own iterator. A VecView may be copied, and each copy holds its own window into the
 	* vector. This allows for multiple iterators over the vector pointing at different elements. However, setting
 	* up the new window involves reserving and mapping memory, so copying a VecView is a non-trivial operation.
-	* To support efficient iteration, the at_end method allows checking if the VecView is pointing to the last
-	* element in the vector without having to construct an end iterator. Finally, the fact that each VecView maps
-	* its own view into the vector means that pointers to the same element obtained from different VecViews will
-	* not compare equal. However, two VecViews pointed to the same element of the same vector will compare equal.
+	* Finally, the fact that each VecView maps its own view into the vector means that pointers to the same element
+	* obtained from different VecViews will not compare equal.
 	* 
 	* VecView does NOT support thread-safe writing. Only one thread/process should write to the shared vector at any
 	* given time. It is possible to have one side read elements from the vector as the other side populates them
@@ -80,50 +75,27 @@ namespace IPC {
 		friend class Client;
 
 	public:
-		// this type is its own iterator because only a portion of the vector is mapped
-		// at any given time, so a separate iterator object wouldn't be able to freely
-		// traverse the elements. this class already has all the logic for adjusting
-		// the view window, which is what the iterator would need to do, so we might
-		// as well use this as the iterator directly.
-		using iterator_category = std::bidirectional_iterator_tag;
-		using difference_type = std::ptrdiff_t;
-		using value_type = T;
-		using pointer = T*;
-		using reference = T&;
-		typedef VecView<T> iterator;
-
 		VecView();
 		~VecView();
 		VecView(const VecView<T>&);
 		VecView(VecView<T>&&) noexcept;
 		VecView<T>& operator=(const VecView<T>&);
 
-		reference operator*() const;
-		pointer operator->() const;
-
+		// this type is its own iterator because only a portion of the vector is mapped
+		// at any given time, so a separate iterator object wouldn't be able to freely
+		// traverse the elements. this class already has all the logic for adjusting
+		// the view window, which is what the iterator would need to do, so we might
+		// as well use this as the iterator directly.
+		T& operator*() const;
 		VecView& operator++();
-		VecView operator++(int);
-
-		VecView& operator--();
-		VecView operator--(int);
-
-		bool operator==(const VecView<T>&) const;
-		bool operator!=(const VecView<T>&) const;
-
-		VecView<T> begin() const;
-		VecView<T> end() const;
 
 		bool set_index(std::uint32_t i);
-		bool at_end();
-		bool is_valid() const noexcept;
 
 		T& operator[](std::uint32_t i);
 		T& front();
-		T& back();
 		void truncate(std::uint32_t numElements);
 
 		bool push_back(const T& value);
-		std::optional<T> pop_back();
 
 		bool reserve(std::uint32_t count);
 	};
