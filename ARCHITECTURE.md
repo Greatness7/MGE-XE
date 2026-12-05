@@ -386,7 +386,7 @@ Full protocol description: [docs/architecture/ipc.md](docs/architecture/ipc.md).
   `rpcComplete`). One RPC at a time: write parameters → signal start → host dispatches on
   `Command` → host signals complete.
 - Bulk data moves through **shared vectors** (`SharedVec` on the Rust side; `vecbase`/
-  `view`/`vecwrap` on the C++ side): named-mapping-backed, growable, type-tagged arrays
+  `view` on the C++ side): named-mapping-backed, growable, type-tagged arrays
   addressed by `VecId`, with sliding-window views on the 32-bit side (using
   `MapViewOfFile3`/`VirtualAlloc2`, hence the Windows 8/10+ requirement).
 - ABI rules: every shared struct is `#pragma pack(4)` / `#[repr(C)]`, uses `ptr32`

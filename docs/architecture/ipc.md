@@ -6,7 +6,7 @@ over shared memory. Companion to [`ARCHITECTURE.md`](../../ARCHITECTURE.md) §6.
 Code:
 
 - 32-bit client (C++): `d3d8/cpp/ipc/`. `client.*` (RPC client + process launch), `bridge.h`
-  (wire types), `vecbase.*`/`view.*`/`vecwrap.*` (shared-vector views), `dlshare.*`
+  (wire types), `vecbase.*`/`view.*` (shared-vector views), `dlshare.*`
   (distant-land file helpers + shared state).
 - 64-bit server (Rust): `mgeHost64/src/ipc/`. `server.rs` (dispatch loop),
   `shared_vec.rs` (vector implementation); ABI mirrors in `mgeHost64/src/abi/`.
@@ -116,9 +116,9 @@ The bulk-data primitive is a growable typed array in a named shared mapping, ide
   (`IPC::initImports`); missing APIs disable distant land (pre-Win10 systems).
   The 64-bit host has no such constraint. It maps whole `SEC_RESERVE` mappings with
   plain `MapViewOfFile`/`VirtualAlloc` (`win::map_view`, `win::commit_pages`).
-- `IpcClientVector` + `vecwrap.*` wrap a `VecView<RenderMesh>` with a forward cursor
-  (`restart`/`first`/`next`) that never dereferences across a window remap; `VisibleSet`
-  (`mge/visibleset.*`) drives it as the D3D draw loop.
+- `VisibleSet` (`mge/visibleset.*`) walks a `VecView<RenderMesh>` with a forward cursor
+  (`Reset`/`First`/`Next`) that never dereferences across a window remap, as the D3D draw
+  loop.
 
 The client keeps five long-lived vectors (allocated in the upload pump's `IpcSetup` phase): visible
 sets for land, distant statics, grass, and an extra set (reflections/shadows), plus the

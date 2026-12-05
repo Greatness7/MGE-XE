@@ -8,11 +8,11 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     IDirect3DVertexBuffer9* last_buffer = 0;
 
     if (parallelRead) {
-        visible_set.start_read();
+        view.start_read();
     }
-    visible_set.restart();
-    while (!visible_set.at_end()) {
-        const RenderMesh& mesh = visible_set.next();
+    Reset();
+    while (!AtEnd()) {
+        const RenderMesh& mesh = Next();
         if (mesh.faces <= 0) {
             continue;
         }
@@ -26,7 +26,7 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     }
 
     if (parallelRead) {
-        visible_set.end_read();
+        view.end_read();
     }
 }
 
@@ -63,11 +63,11 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     effect->CommitChanges();
 
     if (parallelRead) {
-        visible_set.start_read();
+        view.start_read();
     }
-    visible_set.restart();
-    while (!visible_set.at_end()) {
-        const RenderMesh& mesh = visible_set.next();
+    Reset();
+    while (!AtEnd()) {
+        const RenderMesh& mesh = Next();
         if (mesh.faces <= 0) {
             continue;
         }
@@ -132,7 +132,7 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     }
 
     if (parallelRead) {
-        visible_set.end_read();
+        view.end_read();
     }
 
     // These are shared across every effect in the pool, so leaving them at the last mesh's
@@ -143,4 +143,45 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     if (animate_uv_handle) {
         effectPool->SetBool(*animate_uv_handle, false);
     }
+}
+
+void VisibleSet::SetVector(const IPC::VecView<RenderMesh>& vector) {
+    view = vector;
+    Reset();
+}
+
+void VisibleSet::Reset() {
+    view.set_index(0);
+    is_at_beginning = true;
+    next_index = 0;
+}
+
+const RenderMesh& VisibleSet::First() {
+    is_at_beginning = true;
+    next_index = 0;
+    return view.front();
+}
+
+const RenderMesh& VisibleSet::Next() {
+    // Return the current element before advancing so a window remap cannot invalidate the result.
+    if (is_at_beginning) {
+        is_at_beginning = false;
+        next_index = 1;
+        return view.front();
+    } else {
+        ++next_index;
+        return *++view;
+    }
+}
+
+bool VisibleSet::AtEnd() {
+    // Test the element Next() is about to return, not the one it last returned. The view's own
+    // cursor lags by one for the whole walk after the first Next(), so testing that cursor ran
+    // one element past the published size and read whatever bytes an earlier,
+    // larger population had left at that offset -- a live-looking RenderMesh naming a vertex
+    // buffer the streaming path had already released.
+    if (next_index >= view.size()) {
+        view.wait_read();
+    }
+    return next_index >= view.size();
 }

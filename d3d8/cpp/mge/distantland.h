@@ -5,7 +5,6 @@
 #include "mwbridge.h"
 #include "specificrender.h"
 #include "ipc/client.h"
-#include "ipc/vecwrap.h"
 #include "ipc/dlshare.h"
 
 #include <string>

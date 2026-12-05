@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ipc/vecwrap.h"
+#include "ipc/view.h"
 
 #include <cstdint>
 #include <unordered_map>
@@ -21,7 +21,9 @@ namespace DistantLoaders {
 
 // VisibleSet - Draw loop over a set of visible meshes streamed from the 64-bit host.
 // Holds the batching state (buffer/texture/UV animation) that lets a run of meshes
-// share device state, and iterates via IpcClientVector's windowed cursor.
+// share device state, and a forward cursor over the host's windowed RenderMesh vector.
+// The client never writes these vectors; the 64-bit host appends the visible set and
+// the client walks it.
 class VisibleSet {
 public:
     void Render(IDirect3DDevice9* device,
@@ -43,41 +45,33 @@ public:
                 bool parallelRead = false);
 
     void RemoveAll() {
-        visible_set.clear();
+        view.clear();
     }
 
-    void SetVector(const IpcClientVector& vector) {
-        visible_set = vector;
-    }
+    void SetVector(const IPC::VecView<RenderMesh>& vector);
 
     std::uint32_t Size() const {
-        return visible_set.size();
+        return view.size();
     }
 
     bool Empty() const {
-        return visible_set.size() == 0;
+        return view.size() == 0;
     }
 
     void Truncate(std::uint32_t count) {
-        visible_set.truncate(count);
+        view.truncate(count);
     }
 
-    void Reset() {
-        visible_set.restart();
-    }
-
-    const RenderMesh& First() {
-        return visible_set.first();
-    }
-
-    const RenderMesh& Next() {
-        return visible_set.next();
-    }
-
-    bool AtEnd() {
-        return visible_set.at_end();
-    }
+    void Reset();
+    const RenderMesh& First();
+    const RenderMesh& Next();
+    bool AtEnd();
 
 private:
-    IpcClientVector visible_set;
+    IPC::VecView<RenderMesh> view;
+    bool is_at_beginning = true;
+    // Index of the element Next() will return. The view's own cursor cannot serve this role:
+    // Next() returns the element it is already sitting on before advancing, so once iteration
+    // has begun the view's cursor names the element already handed out, one behind this.
+    std::uint32_t next_index = 0;
 };

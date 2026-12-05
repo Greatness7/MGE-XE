@@ -486,25 +486,25 @@ bool DistantLand::initIpcVectors() {
     if (!maybeLandVec.has_value()) return false;
     auto& landVec = maybeLandVec.value();
     visLandSharedId = landVec.id();
-    visLandShared.SetVector((IpcClientVector(landVec)));
+    visLandShared.SetVector(landVec);
 
     auto maybeDistantVec = ipcClient.allocVecBlocking<RenderMesh>(1, 200000, 1);
     if (!maybeDistantVec.has_value()) return false;
     auto& distantVec = maybeDistantVec.value();
     visDistantSharedId = distantVec.id();
-    visDistantShared.SetVector((IpcClientVector(distantVec)));
+    visDistantShared.SetVector(distantVec);
 
     auto maybeGrassVec = ipcClient.allocVecBlocking<RenderMesh>(MaxGrassElements, MaxGrassElements, MaxGrassElements);
     if (!maybeGrassVec.has_value()) return false;
     auto& grassVec = maybeGrassVec.value();
     visGrassSharedId = grassVec.id();
-    visGrassShared.SetVector((IpcClientVector(grassVec)));
+    visGrassShared.SetVector(grassVec);
 
     auto maybeExtraVec = ipcClient.allocVecBlocking<RenderMesh>(1, 200000, 1);
     if (!maybeExtraVec.has_value()) return false;
     auto& extraVec = maybeExtraVec.value();
     visExtraSharedId = extraVec.id();
-    visExtraShared.SetVector((IpcClientVector(extraVec)));
+    visExtraShared.SetVector(extraVec);
 
     // Room for every group the statics format allows, so one scan's changes always fit.
     auto maybeDynVisVec = ipcClient.allocVecBlocking<IPC::DynVisFlag>(1, std::numeric_limits<std::uint16_t>::max(), 1);
