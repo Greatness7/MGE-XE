@@ -216,12 +216,53 @@ static_assert(offsetof(Cell, waterLevelOrRegion) == 0x90, "TES3::Cell::waterLeve
 //-----------------------------------------------------------------------------
 
 struct Weather {
-    char pad_00[0x4];    // 0x00
-    int index;           // 0x04
-    char pad_08[0x310];  // 0x08
+    char pad_00[0x4];               // 0x00
+    int index;                      // 0x04
+    char pad_08[0x4];               // 0x08
+    float glareView;                // 0x0C
+    char pad_10[0x4];               // 0x10
+    NI::Point3 ambientSunriseCol;   // 0x14
+    NI::Point3 ambientDayCol;       // 0x20
+    NI::Point3 ambientSunsetCol;    // 0x2C
+    NI::Point3 ambientNightCol;     // 0x38
+    NI::Point3 fogSunriseCol;       // 0x44
+    NI::Point3 fogDayCol;           // 0x50
+    NI::Point3 fogSunsetCol;        // 0x5C
+    NI::Point3 fogNightCol;         // 0x68
+    NI::Point3 skySunriseCol;       // 0x74
+    NI::Point3 skyDayCol;           // 0x80
+    NI::Point3 skySunsetCol;        // 0x8C
+    NI::Point3 skyNightCol;         // 0x98
+    NI::Point3 sunSunriseCol;       // 0xA4
+    NI::Point3 sunDayCol;           // 0xB0
+    NI::Point3 sunSunsetCol;        // 0xBC
+    NI::Point3 sunNightCol;         // 0xC8
+    char pad_D4[0x28];              // 0xD4
+    float cloudsSpeed;              // 0xFC
+    float windSpeed;                // 0x100
+    char pad_104[0x214];            // 0x104
 };
 static_assert(sizeof(Weather) == 0x318, "TES3::Weather failed size validation");
 static_assert(offsetof(Weather, index) == 0x4, "TES3::Weather::index failed offset validation");
+static_assert(offsetof(Weather, glareView) == 0xC, "TES3::Weather::glareView failed offset validation");
+static_assert(offsetof(Weather, ambientSunriseCol) == 0x14, "TES3::Weather::ambientSunriseCol failed offset validation");
+static_assert(offsetof(Weather, ambientDayCol) == 0x20, "TES3::Weather::ambientDayCol failed offset validation");
+static_assert(offsetof(Weather, ambientSunsetCol) == 0x2C, "TES3::Weather::ambientSunsetCol failed offset validation");
+static_assert(offsetof(Weather, ambientNightCol) == 0x38, "TES3::Weather::ambientNightCol failed offset validation");
+static_assert(offsetof(Weather, fogSunriseCol) == 0x44, "TES3::Weather::fogSunriseCol failed offset validation");
+static_assert(offsetof(Weather, fogDayCol) == 0x50, "TES3::Weather::fogDayCol failed offset validation");
+static_assert(offsetof(Weather, fogSunsetCol) == 0x5C, "TES3::Weather::fogSunsetCol failed offset validation");
+static_assert(offsetof(Weather, fogNightCol) == 0x68, "TES3::Weather::fogNightCol failed offset validation");
+static_assert(offsetof(Weather, skySunriseCol) == 0x74, "TES3::Weather::skySunriseCol failed offset validation");
+static_assert(offsetof(Weather, skyDayCol) == 0x80, "TES3::Weather::skyDayCol failed offset validation");
+static_assert(offsetof(Weather, skySunsetCol) == 0x8C, "TES3::Weather::skySunsetCol failed offset validation");
+static_assert(offsetof(Weather, skyNightCol) == 0x98, "TES3::Weather::skyNightCol failed offset validation");
+static_assert(offsetof(Weather, sunSunriseCol) == 0xA4, "TES3::Weather::sunSunriseCol failed offset validation");
+static_assert(offsetof(Weather, sunDayCol) == 0xB0, "TES3::Weather::sunDayCol failed offset validation");
+static_assert(offsetof(Weather, sunSunsetCol) == 0xBC, "TES3::Weather::sunSunsetCol failed offset validation");
+static_assert(offsetof(Weather, sunNightCol) == 0xC8, "TES3::Weather::sunNightCol failed offset validation");
+static_assert(offsetof(Weather, cloudsSpeed) == 0xFC, "TES3::Weather::cloudsSpeed failed offset validation");
+static_assert(offsetof(Weather, windSpeed) == 0x100, "TES3::Weather::windSpeed failed offset validation");
 
 struct Moon {
     char pad_00[0x10];               // 0x00

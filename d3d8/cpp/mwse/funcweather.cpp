@@ -3,28 +3,30 @@
 #include "mge/mwbridge.h"
 #include "mge/configuration.h"
 #include "mge/distantland.h"
+#include "tes3/tes3types.h"
 
 
 
-struct MWWeather {
-    struct RGBfloat {
-        float r, g, b;
-    };
+// The four colour setters share their arguments and differ only in the colours they write,
+// one for each time_enum: Sunrise = 0, Day = 1, Sunset = 2, Night = 3
+using WeatherColour = NI::Point3 TES3::Weather::*;
 
-    void* vtbl;
-    int id;
-    float transitionDelta, glareView;
-    int unk0;
+static bool setWeatherColour(mwseInstruction* _this, const WeatherColour (&colours)[4]) {
+    VMREGTYPE weather_id, time_enum, r, g, b;
 
-    RGBfloat ambientCol[4];
-    RGBfloat fogCol[4];
-    RGBfloat skyCol[4];
-    RGBfloat sunCol[4];
-    RGBfloat sunsetDiscCol;
+    if (!_this->vmPop(&weather_id)) { return false; }
+    if (!_this->vmPop(&time_enum)) { return false; }
+    if (!_this->vmPop(&r)) { return false; }
+    if (!_this->vmPop(&g)) { return false; }
+    if (!_this->vmPop(&b)) { return false; }
 
-    int unk1[7];
-    float cloudSpeed, windSpeed;
-};
+    TES3::Weather* w = (TES3::Weather*)MWBridge::get()->GetWthrStruct(weather_id);
+    if (w && time_enum >= 0 && time_enum <= 3) {
+        w->*colours[time_enum] = { r / 255.0f, g / 255.0f, b / 255.0f };
+    }
+
+    return true;
+}
 
 
 MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetSkyColour)
@@ -32,21 +34,10 @@ MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetSkyColour)
 // SetWeatherSky <byte weatherID> <byte time_enum> <long red> <long green> <long blue>
 // time_enum -> Sunrise = 0, Day = 1, Sunset = 2, Night = 3
 bool mwseSetSkyColour::execute(mwseInstruction* _this) {
-    VMREGTYPE weather_id, time_enum, r, g, b;
-
-    if (!_this->vmPop(&weather_id)) { return false; }
-    if (!_this->vmPop(&time_enum)) { return false; }
-    if (!_this->vmPop(&r)) { return false; }
-    if (!_this->vmPop(&g)) { return false; }
-    if (!_this->vmPop(&b)) { return false; }
-
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    if (w && time_enum >= 0 && time_enum <= 3) {
-        MWWeather::RGBfloat col = { r / 255.0f , g / 255.0f , b / 255.0f };
-        w->skyCol[time_enum] = col;
-    }
-
-    return true;
+    static constexpr WeatherColour colours[] = {
+        &TES3::Weather::skySunriseCol, &TES3::Weather::skyDayCol, &TES3::Weather::skySunsetCol, &TES3::Weather::skyNightCol
+    };
+    return setWeatherColour(_this, colours);
 }
 
 
@@ -54,21 +45,10 @@ MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetFogColour)
 
 // SetWeatherFog <byte weatherID> <byte time_enum> <long red> <long green> <long blue>
 bool mwseSetFogColour::execute(mwseInstruction* _this) {
-    VMREGTYPE weather_id, time_enum, r, g, b;
-
-    if (!_this->vmPop(&weather_id)) { return false; }
-    if (!_this->vmPop(&time_enum)) { return false; }
-    if (!_this->vmPop(&r)) { return false; }
-    if (!_this->vmPop(&g)) { return false; }
-    if (!_this->vmPop(&b)) { return false; }
-
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    if (w && time_enum >= 0 && time_enum <= 3) {
-        MWWeather::RGBfloat col = { r / 255.0f , g / 255.0f , b / 255.0f };
-        w->fogCol[time_enum] = col;
-    }
-
-    return true;
+    static constexpr WeatherColour colours[] = {
+        &TES3::Weather::fogSunriseCol, &TES3::Weather::fogDayCol, &TES3::Weather::fogSunsetCol, &TES3::Weather::fogNightCol
+    };
+    return setWeatherColour(_this, colours);
 }
 
 
@@ -76,21 +56,10 @@ MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetAmbientColour)
 
 // SetWeatherAmbient <byte weatherID> <byte time_enum> <long red> <long green> <long blue>
 bool mwseSetAmbientColour::execute(mwseInstruction* _this) {
-    VMREGTYPE weather_id, time_enum, r, g, b;
-
-    if (!_this->vmPop(&weather_id)) { return false; }
-    if (!_this->vmPop(&time_enum)) { return false; }
-    if (!_this->vmPop(&r)) { return false; }
-    if (!_this->vmPop(&g)) { return false; }
-    if (!_this->vmPop(&b)) { return false; }
-
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    if (w && time_enum >= 0 && time_enum <= 3) {
-        MWWeather::RGBfloat col = { r / 255.0f , g / 255.0f , b / 255.0f };
-        w->ambientCol[time_enum] = col;
-    }
-
-    return true;
+    static constexpr WeatherColour colours[] = {
+        &TES3::Weather::ambientSunriseCol, &TES3::Weather::ambientDayCol, &TES3::Weather::ambientSunsetCol, &TES3::Weather::ambientNightCol
+    };
+    return setWeatherColour(_this, colours);
 }
 
 
@@ -98,21 +67,10 @@ MWSEINSTRUCTION_DECLARE_VTABLE(mwseSetSunColour)
 
 // SetWeatherSun <byte weatherID> <byte time_enum> <long red> <long green> <long blue>
 bool mwseSetSunColour::execute(mwseInstruction* _this) {
-    VMREGTYPE weather_id, time_enum, r, g, b;
-
-    if (!_this->vmPop(&weather_id)) { return false; }
-    if (!_this->vmPop(&time_enum)) { return false; }
-    if (!_this->vmPop(&r)) { return false; }
-    if (!_this->vmPop(&g)) { return false; }
-    if (!_this->vmPop(&b)) { return false; }
-
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
-    if (w && time_enum >= 0 && time_enum <= 3) {
-        MWWeather::RGBfloat col = { r / 255.0f , g / 255.0f , b / 255.0f };
-        w->sunCol[time_enum] = col;
-    }
-
-    return true;
+    static constexpr WeatherColour colours[] = {
+        &TES3::Weather::sunSunriseCol, &TES3::Weather::sunDayCol, &TES3::Weather::sunSunsetCol, &TES3::Weather::sunNightCol
+    };
+    return setWeatherColour(_this, colours);
 }
 
 
@@ -177,7 +135,7 @@ bool mwseSetWeatherGlare::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&weather_id)) { return false; }
     if (!_this->vmPop(&x)) { return false; }
 
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
+    TES3::Weather* w = (TES3::Weather*)MWBridge::get()->GetWthrStruct(weather_id);
     if (w) {
         w->glareView = x;
     }
@@ -196,9 +154,9 @@ bool mwseSetWeatherCloudSpeed::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&weather_id)) { return false; }
     if (!_this->vmPop(&x)) { return false; }
 
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
+    TES3::Weather* w = (TES3::Weather*)MWBridge::get()->GetWthrStruct(weather_id);
     if (w) {
-        w->cloudSpeed = x;
+        w->cloudsSpeed = x;
     }
 
     return true;
@@ -215,7 +173,7 @@ bool mwseSetWeatherWindSpeed::execute(mwseInstruction* _this) {
     if (!_this->vmPop(&weather_id)) { return false; }
     if (!_this->vmPop(&x)) { return false; }
 
-    MWWeather* w = (MWWeather*)MWBridge::get()->GetWthrStruct(weather_id);
+    TES3::Weather* w = (TES3::Weather*)MWBridge::get()->GetWthrStruct(weather_id);
     if (w) {
         w->windSpeed = x;
     }
