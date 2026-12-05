@@ -337,15 +337,7 @@ bool DistantLand::init() {
     LOG::logline(">> Starting Distant Land init");
 
     // Reset upload-pump / readiness gate state for a fresh init.
-    pumpActive = false;
-    uploadPhase = UploadPhase::None;
-    staticsPhaseStarted = false;
-    outputStatusQueryPending = false;
-    outputWaitStartedMs = 0;
-    outputWaitNextLogMs = 30000;
-    landscapeHostVecId = IPC::InvalidVector;
-    staticsHostVecId = IPC::InvalidVector;
-    subsetsHostVecId = IPC::InvalidVector;
+    resetUploadPump();
     uploadComplete = false;
     mergedStreamingCapBytes = 0;
     automaticStreamingCapActive = false;
@@ -1382,14 +1374,11 @@ bool DistantLand::initShadow() {
     return true;
 }
 
-// Resumable distant-statics loader. All loop state lives here so the per-subset
-// upload can yield (when its frame budget is spent) and resume on a later frame.
-// The output records are buffered into plain std::vectors; on the shared-memory
-// path they are streamed into IPC vectors once at phase completion (the ~2.5 GiB
-// of geometry never enters these vectors. It is copied straight into D3D buffers).
-void DistantLand::armUploadPump() {
-    pumpActive = true;
-    uploadPhase = UploadPhase::HostWait;
+// Return the pump to idle. This frees nothing, so the staging vector ids it drops must already be
+// freed or their host stopped. abortUploadPump also stops the residency reader and the statics loader.
+void DistantLand::resetUploadPump() {
+    pumpActive = false;
+    uploadPhase = UploadPhase::None;
     staticsPhaseStarted = false;
     outputStatusQueryPending = false;
     outputWaitStartedMs = 0;
@@ -1397,6 +1386,17 @@ void DistantLand::armUploadPump() {
     landscapeHostVecId = IPC::InvalidVector;
     staticsHostVecId = IPC::InvalidVector;
     subsetsHostVecId = IPC::InvalidVector;
+}
+
+// Resumable distant-statics loader. All loop state lives here so the per-subset
+// upload can yield (when its frame budget is spent) and resume on a later frame.
+// The output records are buffered into plain std::vectors; on the shared-memory
+// path they are streamed into IPC vectors once at phase completion (the ~2.5 GiB
+// of geometry never enters these vectors. It is copied straight into D3D buffers).
+void DistantLand::armUploadPump() {
+    resetUploadPump();
+    pumpActive = true;
+    uploadPhase = UploadPhase::HostWait;
     LOG::logline("-- Distant land upload pump armed");
 }
 
@@ -1516,15 +1516,7 @@ void DistantLand::drainUploadPump() {
 void DistantLand::abortUploadPump() {
     // Join the reader before anything it reads from can go away. Idempotent.
     DistantLoaders::haltResidency();
-    pumpActive = false;
-    uploadPhase = UploadPhase::None;
-    staticsPhaseStarted = false;
-    outputStatusQueryPending = false;
-    outputWaitStartedMs = 0;
-    outputWaitNextLogMs = 30000;
-    landscapeHostVecId = IPC::InvalidVector;
-    staticsHostVecId = IPC::InvalidVector;
-    subsetsHostVecId = IPC::InvalidVector;
+    resetUploadPump();
     abortStaticsPhase();
 }
 

@@ -754,6 +754,22 @@ namespace {
                 return false;
             }
 
+            // Releases the failed mesh's buffers and every finished mesh's, and frees the shared vector
+            auto abandonUpload = [&](IDirect3DVertexBuffer9* failedVb, IDirect3DIndexBuffer9* failedIb) {
+                if (failedIb) {
+                    failedIb->Release();
+                }
+                if (failedVb) {
+                    failedVb->Release();
+                }
+                buffers.end_write();
+                for (auto& mesh : uploadedMeshes) {
+                    mesh.vb->Release();
+                    mesh.ib->Release();
+                }
+                DistantLand::ipcClient.freeVecBlocking(id);
+            };
+
             buffers.start_write();
             for (size_t meshIndex = 0; meshIndex < terrainFile.layouts.size(); ++meshIndex) {
                 const auto& layout = terrainFile.layouts[meshIndex];
@@ -766,12 +782,7 @@ namespace {
 
                 UINT vertexUploadBytes = 0;
                 if (!tryConvertUploadBytes(layout.vertexDataBytes, vertexUploadBytes)) {
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(nullptr, nullptr);
                     LOG::logline("!! terrain.bin shared mesh %zu vertex payload exceeds the Direct3D upload limit", meshIndex);
                     LOG::flush();
                     return false;
@@ -787,38 +798,21 @@ namespace {
                     0
                 );
                 if (hr != D3D_OK) {
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(nullptr, nullptr);
                     LOG::logline("!! Failed to create terrain vertex buffer for shared mesh %zu", meshIndex);
                     LOG::flush();
                     return false;
                 }
                 hr = vb->Lock(0, 0, &lockdata, 0);
                 if (hr != D3D_OK) {
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, nullptr);
                     LOG::logline("!! Failed to lock terrain vertex buffer for shared mesh %zu", meshIndex);
                     LOG::flush();
                     return false;
                 }
                 if (!terrainFile.mapping.copyRange(layout.vertexDataOffset, layout.vertexDataBytes, lockdata)) {
                     vb->Unlock();
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, nullptr);
                     MappedFileUtil::LogMappingFailure("Terrain init: failed to map shared terrain vertex data", terrainFile.mapping);
                     LOG::flush();
                     return false;
@@ -829,26 +823,14 @@ namespace {
 
                 bool useIndex16 = false;
                 if (!validateTerrainIndexData(terrainFile.mapping, layout, meshIndex, "Terrain init: failed to map shared terrain index data", useIndex16)) {
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, nullptr);
                     return false;
                 }
 
                 const std::uint64_t uploadedIndexBytes = static_cast<std::uint64_t>(layout.header.triangleCount) * 3u * (useIndex16 ? sizeof(std::uint16_t) : sizeof(std::uint32_t));
                 UINT indexUploadBytes = 0;
                 if (!tryConvertUploadBytes(uploadedIndexBytes, indexUploadBytes)) {
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, nullptr);
                     LOG::logline("!! terrain.bin shared mesh %zu index payload exceeds the Direct3D upload limit", meshIndex);
                     LOG::flush();
                     return false;
@@ -863,41 +845,21 @@ namespace {
                     0
                 );
                 if (hr != D3D_OK) {
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, nullptr);
                     LOG::logline("!! Failed to create terrain index buffer for shared mesh %zu", meshIndex);
                     LOG::flush();
                     return false;
                 }
                 hr = ib->Lock(0, 0, &lockdata, 0);
                 if (hr != D3D_OK) {
-                    ib->Release();
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, ib);
                     LOG::logline("!! Failed to lock terrain index buffer for shared mesh %zu", meshIndex);
                     LOG::flush();
                     return false;
                 }
                 if (!copyTerrainIndexData(terrainFile.mapping, layout, lockdata, "Terrain init: failed to map shared terrain index data")) {
                     ib->Unlock();
-                    ib->Release();
-                    vb->Release();
-                    buffers.end_write();
-                    for (auto& mesh : uploadedMeshes) {
-                        mesh.vb->Release();
-                        mesh.ib->Release();
-                    }
-                    DistantLand::ipcClient.freeVecBlocking(id);
+                    abandonUpload(vb, ib);
                     return false;
                 }
                 ib->Unlock();
@@ -1081,12 +1043,6 @@ bool DistantLand::initLandscape() {
         return false;
     }
 
-    TerrainDecl = terrainDecl;
-    texTerrainAtlas = terrainAtlas;
-    texTerrainMaterial = terrainMaterial;
-    texTerrainMaterialFlags = terrainMaterialFlags;
-    texTerrainPatchAlbedo = terrainPatchAlbedo;
-    texTerrainBlendPatterns = terrainBlendPatterns;
     LOG::logline(
         "-- Terrain format: magic=%.8s version=%lu vertex_stride=%lu file_index_format=auto atlas_size=%lu material_size=%lux%lu",
         reinterpret_cast<const char*>(terrainHeader.magic),

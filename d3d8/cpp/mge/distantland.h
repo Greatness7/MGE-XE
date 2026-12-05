@@ -332,6 +332,7 @@ public:
     static void release();
 
     // Upload pump (Blocker 4)
+    static void resetUploadPump();
     static void armUploadPump();
     static void pumpUploadTick(int budgetMs);
     static void drainUploadPump();
