@@ -87,7 +87,7 @@ fn weighted_matching_beats_greedy_split_join_claiming() {
     // g0-s0 retains three keys, while the tempting lower-slot g1-s0 edge retains two.
     // Greedily claiming g1-s0 leaves only one retained binding; the optimum keeps four.
     let edges = vec![(1, 0, 2), (0, 0, 3), (0, 1, 2)];
-    let matching = min_cost_positive_matching(2, 2, &edges).unwrap();
+    let matching = min_cost_positive_matching(2, 2, edges).unwrap();
     assert_eq!(matching, vec![(0, 1), (1, 0)]);
 }
 

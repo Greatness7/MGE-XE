@@ -497,14 +497,7 @@ fn maximum_weight_matching(
             }
         }
     }
-    edges.sort_unstable_by(|left, right| {
-        prior[left.1]
-            .slot
-            .slot_id
-            .cmp(&prior[right.1].slot.slot_id)
-            .then_with(|| groups[left.0].group_key.cmp(&groups[right.0].group_key))
-    });
-    min_cost_positive_matching(groups.len(), prior.len(), &edges)
+    min_cost_positive_matching(groups.len(), prior.len(), edges)
 }
 
 /// Grows a content size to the page area it reserves, adding padding and extrusion on both edges.

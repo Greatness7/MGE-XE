@@ -34,10 +34,13 @@ fn add_flow_edge(graph: &mut [Vec<FlowEdge>], from: usize, to: usize, capacity: 
 ///
 /// Weights are encoded as negative costs scaled above any tie-break contribution, so augmentation
 /// continues while paths remain profitable and stops at the first non-negative shortest path.
+///
+/// The edges can arrive in any order, because the search sorts them by slot and then group. Give
+/// each group and slot pair at most one edge, so that order is total.
 pub(super) fn min_cost_positive_matching(
     group_count: usize,
     slot_count: usize,
-    edges: &[(usize, usize, usize)],
+    mut edges: Vec<(usize, usize, usize)>,
 ) -> anyhow::Result<Vec<(usize, usize)>> {
     let source = 0;
     let group_base = 1;
@@ -60,9 +63,8 @@ pub(super) fn min_cost_positive_matching(
         .and_then(|value| value.checked_add(1))
         .context("atlas matching score overflow")?;
     let mut edge_positions = Vec::with_capacity(edges.len());
-    let mut sorted_edges = edges.to_vec();
-    sorted_edges.sort_unstable_by_key(|&(group, slot, _)| (slot, group));
-    for &(group, slot, weight) in &sorted_edges {
+    edges.sort_unstable_by_key(|&(group, slot, _)| (slot, group));
+    for &(group, slot, weight) in &edges {
         let primary = (weight as i128)
             .checked_mul(scale)
             .context("atlas matching weight overflow")?;
