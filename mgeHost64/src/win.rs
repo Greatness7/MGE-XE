@@ -89,15 +89,11 @@ fn parse_handle_token(value: &str, field: &str, command: &str) -> Result<usize, 
     })
 }
 
+/// Parses a handle token as hexadecimal, with or without a `0x` prefix. The launcher formats each
+/// handle with `%p`, which the MSVC runtime writes as bare hex digits.
 fn parse_pointer(value: &str) -> Option<usize> {
-    let trimmed = value.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
-        usize::from_str_radix(hex, 16).ok()
-    } else if trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        usize::from_str_radix(trimmed, 16).ok()
-    } else {
-        trimmed.parse::<usize>().ok()
-    }
+    let digits = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
+    usize::from_str_radix(digits, 16).ok()
 }
 
 pub fn allocation_granularity() -> u32 {
