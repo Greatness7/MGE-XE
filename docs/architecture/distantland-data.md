@@ -58,7 +58,8 @@ the fixed `Data Files\distantland\terrain.bin`:
 - The client copies header-derived shader constants into `DistantLand::terrainConstants`
   (`TerrainRuntimeConstants`, 64-byte ABI-checked struct) and binds them to `XE Main.fx`
   (`ehTerrain*` handles) when terrain renders; it forces sampler states for the terrain
-  textures explicitly (`renderexterior.cpp`).
+  textures explicitly each frame, from the `terrainSamplerStates` table in
+  `distantterrain.cpp` that the startup sampler check also reads.
 - The client registers buffer pointers with the host (`InitLandscape` RPC); the host re-parses
   `terrain.bin` itself for bounds and builds the land quadtree (`state/loading.rs::init_landscape`).
   When terrain horizon culling is enabled, the host loads `terrain_occlusion.bin` as the required
