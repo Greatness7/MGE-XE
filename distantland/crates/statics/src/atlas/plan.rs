@@ -1,6 +1,7 @@
 use super::*;
 
 use anyhow::Context;
+use hashbrown::HashSet;
 use tex_packer_core::Page;
 
 use crate::atlas::cache::fingerprints_match;
@@ -165,6 +166,13 @@ impl AtlasManager {
             .flatten()
             .map(|domain| domain.prepared_source_bytes)
             .sum::<u64>();
+        // Publication holds only the sources of built pages.
+        let retained_source_bytes = domains
+            .into_iter()
+            .flatten()
+            .flat_map(|domain| domain.images.values())
+            .map(|image| image.as_raw().len() as u64)
+            .sum::<u64>();
         let max_page_bytes = domains
             .into_iter()
             .flatten()
@@ -204,7 +212,7 @@ impl AtlasManager {
             zero_page_write_reconciliation_count,
             publication_bytes_estimate,
             planning_peak_bytes: prepared_source_bytes,
-            publication_peak_bytes: prepared_source_bytes.saturating_add(max_page_bytes.saturating_mul(4)),
+            publication_peak_bytes: retained_source_bytes.saturating_add(max_page_bytes.saturating_mul(4)),
         };
         Ok(AtlasPublishPlan {
             opaque: opaque.publish,
@@ -354,12 +362,23 @@ impl AtlasManager {
 fn domain_publish(
     prefix: &'static str,
     pages: Vec<crate::atlas::reconcile::ReconciledPage>,
-    images: HashMap<String, image::RgbaImage>,
+    mut images: HashMap<String, image::RgbaImage>,
     prepared_source_bytes: u64,
 ) -> Option<AtlasDomainPublishPlan> {
     if pages.is_empty() {
         return None;
     }
+
+    // Only built pages are composed, so the sources on carried pages go now instead of staying
+    // decoded through the statics stage until publication.
+    let built_keys: HashSet<&str> = pages
+        .iter()
+        .filter(|page| page.dirty)
+        .flat_map(|page| &page.page.frames)
+        .map(|frame| frame.key.as_str())
+        .collect();
+    images.retain(|key, _| built_keys.contains(key.as_str()));
+
     Some(AtlasDomainPublishPlan {
         prefix,
         pages: pages
