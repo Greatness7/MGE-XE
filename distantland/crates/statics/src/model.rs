@@ -187,20 +187,15 @@ pub struct Subset {
 
 /// Returns whether the bit-distinct union of two subsets' bounds still fits the palette cap.
 ///
-/// Both inputs are already bit-distinct, and both are capped, so the linear scan is bounded by
-/// `UV_BOUND_PALETTE_CAP` squared in the worst case and by the ~6-entry mean in practice.
+/// Both inputs are already bit-distinct, so the union is `a` plus each bound of `b` that `a`
+/// lacks. Both are capped, so the scan is bounded by `UV_BOUND_PALETTE_CAP` squared in the worst
+/// case and by the ~6-entry mean in practice.
 pub(crate) fn uv_bound_union_fits(a: &[UvBound], b: &[UvBound]) -> bool {
-    let mut keys: Vec<[u32; 4]> = a.iter().map(|bound| bound.bits()).collect();
-    for bound in b {
-        let key = bound.bits();
-        if !keys.contains(&key) {
-            keys.push(key);
-            if keys.len() > UV_BOUND_PALETTE_CAP as usize {
-                return false;
-            }
-        }
-    }
-    true
+    let added = b
+        .iter()
+        .filter(|bound| !a.iter().any(|known| known.bits() == bound.bits()))
+        .count();
+    a.len() + added <= UV_BOUND_PALETTE_CAP as usize
 }
 
 /// Unions `source` into `destination`, keeping the destination bit-distinct.
