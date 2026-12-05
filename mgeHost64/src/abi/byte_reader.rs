@@ -43,22 +43,4 @@ impl<'a> ByteReader<'a> {
         self.offset = end;
         Ok(slice)
     }
-
-    pub(crate) fn skip(&mut self, count: usize) -> Result<(), ByteReadError> {
-        let start = self.offset;
-        let end = start.checked_add(count).ok_or(ByteReadError {
-            offset: start,
-            needed: count,
-            remaining: self.remaining(),
-        })?;
-        if self.bytes.get(start..end).is_none() {
-            return Err(ByteReadError {
-                offset: start,
-                needed: count,
-                remaining: self.remaining(),
-            });
-        }
-        self.offset = end;
-        Ok(())
-    }
 }

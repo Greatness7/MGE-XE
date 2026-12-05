@@ -1,10 +1,13 @@
 use super::{
-    BoundingSphere, ByteReadError, ByteReader, D3dxVector3, SIZE_OF_TERRAIN_VERT, TERRAIN_FILE_INDEX_FORMAT_AUTO,
-    TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION,
+    BoundingSphere, D3dxVector3, SIZE_OF_TERRAIN_VERT, TERRAIN_FILE_INDEX_FORMAT_AUTO, TERRAIN_FILE_MAGIC,
+    TERRAIN_FILE_VERSION,
 };
 use bytemuck::{Pod, Zeroable};
+use std::io::{self, Read, Seek, SeekFrom};
 use thiserror::Error;
 
+// The parser reads TerrainFileHeader by its size, and a test holds that size to this constant
+#[cfg(test)]
 pub const TERRAIN_HEADER_SIZE: usize = 116;
 pub const TERRAIN_MESH_HEADER_SIZE: usize = 48;
 
@@ -167,15 +170,13 @@ pub enum TerrainFormatError {
     IntegerOverflow(&'static str),
     #[error("terrain.bin has {total} bytes but the mesh payloads consume only {consumed}")]
     TrailingBytes { consumed: usize, total: usize },
+    #[error("terrain.bin could not be read: {0}")]
+    Io(io::ErrorKind),
 }
 
-impl From<ByteReadError> for TerrainFormatError {
-    fn from(error: ByteReadError) -> Self {
-        Self::UnexpectedEof {
-            offset: error.offset,
-            needed: error.needed,
-            remaining: error.remaining,
-        }
+impl From<io::Error> for TerrainFormatError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error.kind())
     }
 }
 
@@ -303,20 +304,56 @@ fn validate_header(header: &TerrainFileHeader) -> Result<(), TerrainFormatError>
     Ok(())
 }
 
-fn read_header(reader: &mut ByteReader<'_>) -> Result<TerrainFileHeader, TerrainFormatError> {
-    Ok(bytemuck::pod_read_unaligned(reader.read_exact_bytes(TERRAIN_HEADER_SIZE)?))
+/// Walks a whole `terrain.bin` by offset. Each read and skip is checked against the length before
+/// the source is touched, so a short file fails with `UnexpectedEof` rather than an I/O error.
+struct HeaderReader<'a, R> {
+    source: &'a mut R,
+    offset: usize,
+    len: usize,
 }
 
-fn read_mesh_header(reader: &mut ByteReader<'_>) -> Result<TerrainMeshHeader, TerrainFormatError> {
-    Ok(bytemuck::pod_read_unaligned(
-        reader.read_exact_bytes(TERRAIN_MESH_HEADER_SIZE)?,
-    ))
+impl<'a, R: Read + Seek> HeaderReader<'a, R> {
+    fn new(source: &'a mut R) -> Result<Self, TerrainFormatError> {
+        let len = source.seek(SeekFrom::End(0))?;
+        let len = usize::try_from(len).map_err(|_| TerrainFormatError::IntegerOverflow("terrain.bin length"))?;
+        Ok(Self { source, offset: 0, len })
+    }
+
+    fn remaining(&self) -> usize {
+        self.len - self.offset
+    }
+
+    fn skip(&mut self, count: usize) -> Result<(), TerrainFormatError> {
+        match self.offset.checked_add(count) {
+            Some(end) if end <= self.len => {
+                self.offset = end;
+                Ok(())
+            }
+            _ => Err(TerrainFormatError::UnexpectedEof {
+                offset: self.offset,
+                needed: count,
+                remaining: self.remaining(),
+            }),
+        }
+    }
+
+    fn read<T: Pod>(&mut self) -> Result<T, TerrainFormatError> {
+        let start = self.offset;
+        self.skip(size_of::<T>())?;
+
+        let mut value = T::zeroed();
+        self.source.seek(SeekFrom::Start(start as u64))?;
+        self.source.read_exact(bytemuck::bytes_of_mut(&mut value))?;
+        Ok(value)
+    }
 }
 
-/// Parses `terrain.bin` and records the exact byte offsets of each mesh payload.
-pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, TerrainFormatError> {
-    let mut reader = ByteReader::new(bytes);
-    let header = read_header(&mut reader)?;
+/// Reads `terrain.bin`'s file and mesh headers from `source`, which holds the whole file, seeking
+/// past each mesh payload rather than reading it. The payloads must end exactly at the end of
+/// `source`.
+pub fn parse_terrain_file_layout<R: Read + Seek>(source: &mut R) -> Result<TerrainFileLayout, TerrainFormatError> {
+    let mut reader = HeaderReader::new(source)?;
+    let header: TerrainFileHeader = reader.read()?;
     validate_header(&header)?;
 
     // Every mesh starts with a header, so a count whose headers alone overrun the file is corrupt.
@@ -324,7 +361,7 @@ pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, Terr
     let mesh_headers_size = (header.mesh_count as usize).saturating_mul(TERRAIN_MESH_HEADER_SIZE);
     if mesh_headers_size > reader.remaining() {
         return Err(TerrainFormatError::UnexpectedEof {
-            offset: reader.offset(),
+            offset: reader.offset,
             needed: mesh_headers_size,
             remaining: reader.remaining(),
         });
@@ -332,13 +369,13 @@ pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, Terr
 
     let mut meshes = Vec::with_capacity(header.mesh_count as usize);
     for _ in 0..header.mesh_count {
-        let mesh_header = read_mesh_header(&mut reader)?;
-        let vertex_data_offset = reader.offset();
+        let mesh_header: TerrainMeshHeader = reader.read()?;
+        let vertex_data_offset = reader.offset;
         #[cfg(not(test))]
         let _ = vertex_data_offset;
         let vertex_data_size = mesh_header.vertex_data_bytes()?;
         reader.skip(vertex_data_size)?;
-        let index_data_offset = reader.offset();
+        let index_data_offset = reader.offset;
         #[cfg(not(test))]
         let _ = index_data_offset;
         let index_data_size = mesh_header.index_data_bytes()?;
@@ -354,10 +391,10 @@ pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, Terr
         });
     }
 
-    if reader.offset() != bytes.len() {
+    if reader.offset != reader.len {
         return Err(TerrainFormatError::TrailingBytes {
-            consumed: reader.offset(),
-            total: bytes.len(),
+            consumed: reader.offset,
+            total: reader.len,
         });
     }
 
@@ -367,6 +404,7 @@ pub fn parse_terrain_file_layout(bytes: &[u8]) -> Result<TerrainFileLayout, Terr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     fn push_u32(bytes: &mut Vec<u8>, value: u32) {
         bytes.extend_from_slice(&value.to_le_bytes());
@@ -492,7 +530,7 @@ mod tests {
             TERRAIN_HEADER_SIZE + TERRAIN_MESH_HEADER_SIZE + 3 * SIZE_OF_TERRAIN_VERT as usize + 6
         );
 
-        let layout = parse_terrain_file_layout(&bytes).expect("fixture must parse");
+        let layout = parse_terrain_file_layout(&mut Cursor::new(&bytes)).expect("fixture must parse");
         assert_eq!(layout.header.magic, TERRAIN_FILE_MAGIC);
         assert_eq!(layout.header.version, TERRAIN_FILE_VERSION);
         assert_eq!(layout.header.vertex_stride, SIZE_OF_TERRAIN_VERT);
@@ -558,7 +596,7 @@ mod tests {
         let mut bytes = build_minimal_fixture();
         bytes[104..108].copy_from_slice(&16u32.to_le_bytes());
 
-        let error = parse_terrain_file_layout(&bytes).expect_err("vertex stride must be validated");
+        let error = parse_terrain_file_layout(&mut Cursor::new(&bytes)).expect_err("vertex stride must be validated");
         assert_eq!(error, TerrainFormatError::UnsupportedVertexStride(16));
     }
 
@@ -567,13 +605,41 @@ mod tests {
         let mut bytes = build_minimal_fixture();
         bytes[112..116].copy_from_slice(&u32::MAX.to_le_bytes());
 
-        let error = parse_terrain_file_layout(&bytes).expect_err("mesh count must fit in the file");
+        let error = parse_terrain_file_layout(&mut Cursor::new(&bytes)).expect_err("mesh count must fit in the file");
         assert_eq!(
             error,
             TerrainFormatError::UnexpectedEof {
                 offset: TERRAIN_HEADER_SIZE,
                 needed: u32::MAX as usize * TERRAIN_MESH_HEADER_SIZE,
                 remaining: bytes.len() - TERRAIN_HEADER_SIZE,
+            }
+        );
+    }
+
+    #[test]
+    fn parser_rejects_a_truncated_payload_and_trailing_bytes() {
+        let fixture = build_minimal_fixture();
+        let index_data_offset = TERRAIN_HEADER_SIZE + TERRAIN_MESH_HEADER_SIZE + 60;
+
+        let truncated = &fixture[..fixture.len() - 1];
+        let error = parse_terrain_file_layout(&mut Cursor::new(truncated)).expect_err("payload must fit in the file");
+        assert_eq!(
+            error,
+            TerrainFormatError::UnexpectedEof {
+                offset: index_data_offset,
+                needed: 6,
+                remaining: 5,
+            }
+        );
+
+        let mut padded = fixture.clone();
+        padded.push(0);
+        let error = parse_terrain_file_layout(&mut Cursor::new(&padded)).expect_err("payloads must end the file");
+        assert_eq!(
+            error,
+            TerrainFormatError::TrailingBytes {
+                consumed: fixture.len(),
+                total: padded.len(),
             }
         );
     }

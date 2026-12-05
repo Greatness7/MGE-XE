@@ -504,16 +504,13 @@ impl DistantLandState {
     ) -> Result<(), HostError> {
         let total_start = Instant::now();
         let mut file = open_readonly_file(terrain_path)?;
-        let file_size = file.metadata()?.len();
-        let mut terrain_bytes = Vec::with_capacity(file_size as usize);
-        file.read_to_end(&mut terrain_bytes)?;
         let mut read_headers_ms = 0.0;
         let mut skip_vertex_index_ms = 0.0;
         let mut total_vertices = 0_usize;
         let mut total_triangles = 0_usize;
         let mut skipped_bytes = 0_usize;
         let parse_start = Instant::now();
-        let terrain = parse_terrain_file_layout(&terrain_bytes)
+        let terrain = parse_terrain_file_layout(&mut file)
             .map_err(|err| HostError::init(format!("Failed to parse {TERRAIN_FILE_NAME}: {err}")))?;
         read_headers_ms += elapsed_ms(parse_start);
         let mut meshes = vec![LandMesh::default(); terrain.meshes.len()];
@@ -609,12 +606,6 @@ impl DistantLandState {
             "Terrain load summary: mesh_count={} total_vertices={} total_triangles={} skipped_bytes={}",
             terrain.header.mesh_count, total_vertices, total_triangles, skipped_bytes
         );
-        info!(
-            "Terrain memory use: file_bytes={} skipped_bytes={} approx_total_mb={:.2}",
-            file_size,
-            skipped_bytes,
-            (file_size as f64 + skipped_bytes as f64) / (1 << 20) as f64
-        );
         // Terrain visibility queries still require a selected world space. Establish the
         // exterior here so the client may deliberately omit InitDistantStatics while keeping
         // landscape rendering available; a later statics init rebuilds the world-space map.
@@ -641,10 +632,7 @@ impl DistantLandState {
         // and the epoch bumped (culling self-no-ops), matching build_height_field_from's contract.
         self.replace_height_field(None);
         let mut file = open_readonly_file(format!("Data Files\\distantland\\{TERRAIN_FILE_NAME}"))?;
-        let file_size = file.metadata()?.len();
-        let mut terrain_bytes = Vec::with_capacity(file_size as usize);
-        file.read_to_end(&mut terrain_bytes)?;
-        let terrain = parse_terrain_file_layout(&terrain_bytes)
+        let terrain = parse_terrain_file_layout(&mut file)
             .map_err(|err| HostError::init(format!("Failed to parse {TERRAIN_FILE_NAME}: {err}")))?;
         self.build_height_field_from(&terrain)
     }
