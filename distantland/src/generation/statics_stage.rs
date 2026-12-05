@@ -62,8 +62,6 @@ enum StaticsPublishMode {
 
 /// Complete static-bundle decision and prepared miss inputs.
 pub(super) struct StaticsStagePlan {
-    static_mesh_shards: [StaticShardState; STATIC_MESH_SHARD_COUNT],
-    optimized_mesh_bounds: Vec<(String, OptimizedMeshBounds)>,
     mode: StaticsPublishMode,
 }
 
@@ -228,14 +226,6 @@ fn convert_statics_stage(
 }
 
 impl StaticsStagePlan {
-    pub(super) fn static_mesh_shards(&self) -> [StaticShardState; STATIC_MESH_SHARD_COUNT] {
-        self.static_mesh_shards.clone()
-    }
-
-    pub(super) fn optimized_mesh_bounds(&self) -> Vec<(String, OptimizedMeshBounds)> {
-        self.optimized_mesh_bounds.clone()
-    }
-
     pub(super) fn is_hit(&self) -> bool {
         matches!(self.mode, StaticsPublishMode::Reuse { .. })
     }
@@ -255,12 +245,13 @@ impl StaticsStagePlan {
     }
 }
 
+/// Plans the static bundle and records its shard states and optimized bounds in `current_state`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_statics_bundle(
     ctx: &StageContext<'_>,
     generation_span: &Span,
     static_bundle_fingerprint: [u8; 32],
-    current_state: &GenerationState,
+    current_state: &mut GenerationState,
     previous_state: Option<&GenerationState>,
     diff: &GenerationDiff,
     binding_deltas: &AtlasTextureSet<Option<crate::statics::atlas::BindingDelta>>,
@@ -287,9 +278,9 @@ pub(super) fn prepare_statics_bundle(
         cache.static_shards.reuse_mode = StaticReuseMode::CarriedBundle;
         cache.static_shards.shard_count = STATIC_MESH_SHARD_COUNT;
         cache.static_shards.carried_shard_count = STATIC_MESH_SHARD_COUNT;
+        current_state.static_mesh_shards = state.static_mesh_shards.clone();
+        current_state.optimized_mesh_bounds = state.optimized_mesh_bounds.clone();
         return Ok(StaticsStagePlan {
-            static_mesh_shards: state.static_mesh_shards.clone(),
-            optimized_mesh_bounds: state.optimized_mesh_bounds.clone(),
             mode: StaticsPublishMode::Reuse {
                 usage: base_usage.expect("state hit has usage inventory").clone(),
                 shards: base_shards
@@ -542,9 +533,9 @@ pub(super) fn prepare_statics_bundle(
                 spliced.final_counts.2.saturating_sub(spliced.merged_counts.2),
             );
             record_optimize_metrics(cache, initial_static_count, &optimized_meshes, selective_optimize);
+            current_state.static_mesh_shards = spliced.static_mesh_shards;
+            current_state.optimized_mesh_bounds = optimized_mesh_bounds;
             return Ok(StaticsStagePlan {
-                static_mesh_shards: spliced.static_mesh_shards,
-                optimized_mesh_bounds,
                 mode: StaticsPublishMode::Rebuild {
                     usage_bytes,
                     previous_usage: base_usage.cloned(),
@@ -723,9 +714,9 @@ pub(super) fn prepare_statics_bundle(
     cache.static_shards.written_shard_count = written_shard_ids.len();
     cache.static_shards.written_shard_ids = written_shard_ids;
 
+    current_state.static_mesh_shards = static_mesh_shards;
+    current_state.optimized_mesh_bounds = optimized_mesh_bounds;
     Ok(StaticsStagePlan {
-        static_mesh_shards,
-        optimized_mesh_bounds,
         mode: StaticsPublishMode::Rebuild {
             usage_bytes,
             previous_usage: base_usage.cloned(),

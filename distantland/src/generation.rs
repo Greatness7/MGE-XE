@@ -855,7 +855,7 @@ fn run_generation(
         &ctx,
         &generation_span,
         static_bundle_fingerprint,
-        &current_state,
+        &mut current_state,
         previous_state.state(),
         &diff,
         atlas_plan.binding_deltas(),
@@ -868,8 +868,6 @@ fn run_generation(
         &mut cache,
         reporter,
     )?;
-    current_state.static_mesh_shards = statics_plan.static_mesh_shards();
-    current_state.optimized_mesh_bounds = statics_plan.optimized_mesh_bounds();
     let commit_plan = CommitPlan::new(
         atlas_plan,
         statics_plan,
