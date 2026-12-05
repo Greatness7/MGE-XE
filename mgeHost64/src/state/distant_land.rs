@@ -83,8 +83,11 @@ pub struct ResidencyResource {
     pub streamable: bool,
     pub resident: bool,
     pub unavailable: bool,
+    /// Center of a streamable resource's placement, which the planner measures distances from.
     pub center: D3dxVector3,
-    pub mesh_refs: Vec<DynamicMeshRef>,
+    /// The single exterior placement of a streamable resource. Ordinary statics never stream, so
+    /// nothing records theirs.
+    pub placement: Option<DynamicMeshRef>,
 }
 
 #[derive(Default)]
@@ -201,12 +204,18 @@ impl DistantLandState {
     ///
     /// # Errors
     ///
-    /// Returns an error for an unknown resource id, an unrecognized commit state, or a `Resident`
-    /// commit carrying a null buffer pointer.
+    /// Returns an error for an unknown resource id, a resource that isn't streamed, an unrecognized
+    /// commit state, or a `Resident` commit carrying a null buffer pointer.
     pub fn validate_residency_commit(&self, commit: ResidencyCommit) -> Result<(), HostError> {
         if commit.resource_id as usize >= self.residency_resources.len() {
             return Err(HostError::listen(format!(
                 "Residency resource {} not found",
+                commit.resource_id
+            )));
+        }
+        if !self.residency_resources[commit.resource_id as usize].streamable {
+            return Err(HostError::listen(format!(
+                "Residency resource {} isn't streamed",
                 commit.resource_id
             )));
         }
@@ -222,7 +231,7 @@ impl DistantLandState {
         }
     }
 
-    /// Applies one acknowledged client resource transition to every quadtree placement.
+    /// Applies one acknowledged client resource transition to the resource and its placement.
     ///
     /// # Errors
     ///
@@ -232,9 +241,9 @@ impl DistantLandState {
         self.validate_residency_commit(commit)?;
 
         let resource_id = commit.resource_id as usize;
-        let refs = &self.residency_resources[resource_id].mesh_refs;
+        let placement = self.residency_resources[resource_id].placement;
         if commit.state == ResidencyCommitState::Resident as u32 {
-            for reference in refs {
+            if let Some(reference) = placement {
                 let mesh = self.world_spaces[reference.world]
                     .tree_mut(reference.tree)
                     .mesh_mut(reference.mesh);
@@ -245,12 +254,10 @@ impl DistantLandState {
             let resource = &mut self.residency_resources[resource_id];
             resource.resident = true;
             resource.unavailable = false;
-            if resource.streamable {
-                self.resident_streamable.insert(commit.resource_id);
-            }
+            self.resident_streamable.insert(commit.resource_id);
         } else {
             // Unloaded or Unavailable; validation rejected every other state.
-            for reference in refs {
+            if let Some(reference) = placement {
                 self.world_spaces[reference.world]
                     .tree_mut(reference.tree)
                     .mesh_mut(reference.mesh)

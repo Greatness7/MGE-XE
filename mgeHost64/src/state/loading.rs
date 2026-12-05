@@ -272,12 +272,9 @@ impl DistantLandState {
         )?;
         let exterior = self.world_space_indices.get(CellName::EXTERIOR.as_bytes()).copied();
         for (resource_id, resource) in self.residency_resources.iter().enumerate() {
-            if resource.streamable
-                && (resource.mesh_refs.len() != 1 || exterior != resource.mesh_refs.first().map(|reference| reference.world))
-            {
+            if resource.streamable && !resource.placement.is_some_and(|reference| Some(reference.world) == exterior) {
                 return Err(HostError::init(format!(
-                    "Streamable merged resource {resource_id} has {} placements or is not exterior-only",
-                    resource.mesh_refs.len()
+                    "Streamable merged resource {resource_id} has no placement or is not exterior-only"
                 )));
             }
         }
@@ -785,12 +782,20 @@ fn init_distant_statics_qt(
             );
             quadtree_mesh.resident = resource.resident;
             let mesh = target.insert_mesh(quadtree_mesh);
-            resource.center = bound_sphere.center;
-            resource.mesh_refs.push(DynamicMeshRef {
-                world: world_space_index,
-                tree: target_kind,
-                mesh,
-            });
+            if resource.streamable {
+                if resource.placement.is_some() {
+                    return Err(HostError::init(format!(
+                        "Streamable merged resource {} has more than one placement",
+                        subset.resource_id
+                    )));
+                }
+                resource.center = bound_sphere.center;
+                resource.placement = Some(DynamicMeshRef {
+                    world: world_space_index,
+                    tree: target_kind,
+                    mesh,
+                });
+            }
             match target_kind {
                 StaticTreeKind::Near => summary.near_count += 1,
                 StaticTreeKind::Far => summary.far_count += 1,
@@ -853,6 +858,44 @@ mod tests {
 
         assert!(state.load_vis_groups_server(&mut reader).is_err());
         assert!(state.dynamic_vis_groups.is_empty());
+    }
+
+    /// A streamable merged resource draws through exactly one placement, so a second is corrupt.
+    #[test]
+    fn a_streamable_resource_rejects_a_second_placement() {
+        let mut distant_statics = SharedVec::create_for_tests::<DistantStatic>(1, 1).unwrap();
+        distant_statics
+            .push(DistantStatic {
+                kind: STATIC_NEAR,
+                num_subsets: 1,
+                ..Zeroable::zeroed()
+            })
+            .unwrap();
+        let mut distant_subsets = SharedVec::create_for_tests::<DistantSubset>(1, 1).unwrap();
+        distant_subsets.push(DistantSubset::zeroed()).unwrap();
+        let place = |placements: &[UsedDistantStatic]| {
+            let mut resources = vec![crate::state::distant_land::ResidencyResource {
+                streamable: true,
+                ..Default::default()
+            }];
+            init_distant_statics_qt(
+                &mut [],
+                &mut resources,
+                0,
+                &mut WorldSpace::default(),
+                &distant_statics,
+                &distant_subsets,
+                placements,
+                0.0,
+                0.0,
+            )
+            .map(|_| resources)
+        };
+
+        let placement = UsedDistantStatic::default();
+        let resources = place(&[placement]).expect("one placement is valid");
+        assert!(resources[0].placement.is_some());
+        assert!(place(&[placement, placement]).is_err());
     }
 
     #[test]

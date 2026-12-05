@@ -1784,7 +1784,7 @@ fn only_resident_placements_reach_a_visible_set() {
     let mesh = add_visible_mesh(tree, 20, 0, 10.0);
     tree.mesh_mut(mesh).resident = false;
     tree.calc_volume();
-    state.residency_resources[0].mesh_refs.push(DynamicMeshRef {
+    state.residency_resources[0].placement = Some(DynamicMeshRef {
         world: 0,
         tree: StaticTreeKind::Near,
         mesh,
@@ -1854,7 +1854,7 @@ fn commit_validation_rejects_without_touching_state() {
     let mut state = residency_state(1);
     state.world_spaces[0].near_statics.set_box(400.0, D3dxVector2::default());
     let mesh = add_visible_mesh(&mut state.world_spaces[0].near_statics, 20, 0, 10.0);
-    state.residency_resources[0].mesh_refs.push(DynamicMeshRef {
+    state.residency_resources[0].placement = Some(DynamicMeshRef {
         world: 0,
         tree: StaticTreeKind::Near,
         mesh,
@@ -1883,9 +1883,15 @@ fn commit_validation_rejects_without_touching_state() {
         state.validate_residency_commit(accepted).unwrap();
     }
 
+    // A second resource that isn't streamed, which the client never commits.
+    state.residency_resources.push(ResidencyResource::default());
     for rejected in [
         ResidencyCommit {
             resource_id: 7,
+            ..resident(0x1000, 0x2000)
+        },
+        ResidencyCommit {
+            resource_id: 1,
             ..resident(0x1000, 0x2000)
         },
         resident(0, 0x2000),
