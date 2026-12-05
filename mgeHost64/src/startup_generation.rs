@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use distantland::{
     GenerationJob, GenerationOutcome, GenerationReport, GenerationStage, OutputStatus, OutputStatusKind, ProgressReporter,
@@ -9,7 +9,8 @@ use distantland::{
 use tracing::{error, info, info_span, warn};
 
 use crate::config::Configuration;
-use crate::win::NamedMutex;
+use crate::error::HostError;
+use crate::win::{NamedMutex, NamedMutexGuard};
 
 const STARTUP_JOB_PATH: &str = "mgeXE.toml";
 const RUNTIME_OUTPUT_ROOT: &str = "Data Files";
@@ -72,66 +73,53 @@ pub fn ensure_distant_land_ready(configuration: &mut Configuration, morrowind_ro
         }
     };
 
-    let guard = match mutex.try_acquire() {
-        Ok(Some(guard)) => guard,
+    // `_guard` keeps the mutex until `run_generation` returns, so a second host waits instead of generating too.
+    let (_guard, status) = match mutex.try_acquire() {
+        Ok(Some(guard)) => (guard, status),
         Ok(None) => {
-            wait_for_generation_mutex_owner(&mutex);
-            info!("Re-checking distant-land output status after startup generation worker finished");
-            match info_span!("check_output_status", phase = "after_worker_wait").in_scope(|| check_output_status(&job)) {
-                Ok(status) => {
-                    log_output_status(&status);
-                    if !status.should_generate() {
-                        return DistantLandStartupStatus::AlreadyValid;
-                    }
-                    match mutex.acquire_for(MUTEX_WAIT_CHUNK_MS) {
-                        Ok(Some(guard)) => {
-                            let result = run_generation(configuration, &job, status);
-                            drop(guard);
-                            return result;
-                        }
-                        Ok(None) => {
-                            warn!("Startup generation mutex was still owned after worker wait");
-                            return DistantLandStartupStatus::StatusCheckFailed;
-                        }
-                        Err(err) => {
-                            error!(error = %err, "Failed to acquire startup generation mutex after worker wait");
-                            return handle_generation_failure(configuration, &job);
-                        }
-                    }
+            let guard = match wait_for_generation_mutex(&mutex) {
+                Ok(guard) => guard,
+                Err(err) => {
+                    error!(error = %err, "Failed while waiting for startup generation mutex");
+                    return handle_generation_failure(configuration, &job);
                 }
+            };
+
+            // The host that held the mutex may have generated the output already.
+            info!("Re-checking distant-land output status after startup generation worker finished");
+            let recheck =
+                info_span!("check_output_status", phase = "after_worker_wait").in_scope(|| check_output_status(&job));
+            let status = match recheck {
+                Ok(status) => status,
                 Err(err) => {
                     warn!(error = %format!("{err:#}"), "Distant-land output status check failed after worker wait");
                     return DistantLandStartupStatus::StatusCheckFailed;
                 }
+            };
+            log_output_status(&status);
+            if !status.should_generate() {
+                return DistantLandStartupStatus::AlreadyValid;
             }
+            (guard, status)
         }
         Err(err) => {
             error!(error = %err, "Failed to acquire distant-land generation mutex");
             return handle_generation_failure(configuration, &job);
         }
     };
-    let result = run_generation(configuration, &job, status);
-    drop(guard);
-    result
+    run_generation(configuration, &job, status)
 }
 
-fn wait_for_generation_mutex_owner(mutex: &NamedMutex) {
+/// Waits for the host that holds the generation mutex to release it, logging once a second, and
+/// returns the guard.
+fn wait_for_generation_mutex(mutex: &NamedMutex) -> Result<NamedMutexGuard<'_>, HostError> {
     let mut elapsed_seconds = 0u64;
     loop {
         info!(elapsed_seconds, "Waiting for startup distant-land generation worker");
-        match mutex.acquire_for(MUTEX_WAIT_CHUNK_MS) {
-            Ok(Some(guard)) => {
-                drop(guard);
-                return;
-            }
-            Ok(None) => {
-                elapsed_seconds += 1;
-            }
-            Err(err) => {
-                error!(error = %err, "Failed while waiting for startup generation mutex");
-                return;
-            }
+        if let Some(guard) = mutex.acquire_for(MUTEX_WAIT_CHUNK_MS)? {
+            return Ok(guard);
         }
+        elapsed_seconds += 1;
     }
 }
 
@@ -262,40 +250,20 @@ fn log_generation_report(report: &GenerationReport) {
     }
 }
 
+/// Compares two paths after resolving them, ignoring ASCII case as Windows does.
 fn paths_equivalent(left: &Path, right: &Path) -> bool {
-    let left = comparable_path(left);
-    let right = comparable_path(right);
-    paths_equal(&left, &right)
+    comparable_path(left).as_os_str().eq_ignore_ascii_case(comparable_path(right))
 }
 
+/// Resolves links when `path` exists. Otherwise it only makes the path absolute and resolves `.` and
+/// `..` without reading the disk.
 fn comparable_path(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| normalize_path(path))
-}
+    let resolved = fs::canonicalize(path)
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf());
 
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normalized.pop() {
-                    normalized.push(component.as_os_str());
-                }
-            }
-            _ => normalized.push(component.as_os_str()),
-        }
-    }
-    normalized
-}
-
-#[cfg(windows)]
-fn paths_equal(left: &Path, right: &Path) -> bool {
-    left.to_string_lossy().eq_ignore_ascii_case(&right.to_string_lossy())
-}
-
-#[cfg(not(windows))]
-fn paths_equal(left: &Path, right: &Path) -> bool {
-    left == right
+    // Rebuilding from components drops the trailing separator that `absolute` keeps.
+    resolved.components().collect()
 }
 
 fn generation_mutex_name(morrowind_root: &Path) -> String {
