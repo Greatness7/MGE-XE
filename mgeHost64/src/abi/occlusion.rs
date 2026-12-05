@@ -1,4 +1,3 @@
-use super::{ByteReadError, ByteReader};
 use bytemuck::{Pod, Zeroable};
 use thiserror::Error;
 
@@ -91,33 +90,24 @@ pub enum OcclusionFormatError {
     },
 }
 
-impl From<ByteReadError> for OcclusionFormatError {
-    fn from(error: ByteReadError) -> Self {
-        Self::UnexpectedEof {
-            offset: error.offset,
-            needed: error.needed,
-            remaining: error.remaining,
-        }
-    }
-}
-
 /// Parses `terrain_occlusion.bin` and copies its base grid into an owned `f32` vector.
 pub fn parse_terrain_occlusion(bytes: &[u8]) -> Result<TerrainOcclusionData, OcclusionFormatError> {
-    let mut reader = ByteReader::new(bytes);
-    let header = read_header(&mut reader)?;
+    let header: TerrainOcclusionFileHeader =
+        bytemuck::pod_read_unaligned(read_bytes(bytes, 0, TERRAIN_OCCLUSION_HEADER_SIZE)?);
     validate_header(&header)?;
 
     let len = checked_product_usize(header.base_nx as usize, header.base_ny as usize, "base sample count")?;
     let byte_count = checked_product_usize(len, size_of_f32(), "base byte count")?;
-    let payload = reader.read_exact_bytes(byte_count)?;
+    let payload = read_bytes(bytes, TERRAIN_OCCLUSION_HEADER_SIZE, byte_count)?;
     let mut max_z = Vec::with_capacity(len);
     for chunk in payload.chunks_exact(size_of_f32()) {
         max_z.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
 
-    if reader.offset() != bytes.len() {
+    let consumed = TERRAIN_OCCLUSION_HEADER_SIZE + byte_count;
+    if consumed != bytes.len() {
         return Err(OcclusionFormatError::TrailingBytes {
-            consumed: reader.offset(),
+            consumed,
             total: bytes.len(),
         });
     }
@@ -125,10 +115,16 @@ pub fn parse_terrain_occlusion(bytes: &[u8]) -> Result<TerrainOcclusionData, Occ
     Ok(TerrainOcclusionData { header, max_z })
 }
 
-fn read_header(reader: &mut ByteReader<'_>) -> Result<TerrainOcclusionFileHeader, OcclusionFormatError> {
-    Ok(bytemuck::pod_read_unaligned(
-        reader.read_exact_bytes(TERRAIN_OCCLUSION_HEADER_SIZE)?,
-    ))
+/// Returns the `count` bytes at `offset`.
+fn read_bytes(bytes: &[u8], offset: usize, count: usize) -> Result<&[u8], OcclusionFormatError> {
+    offset
+        .checked_add(count)
+        .and_then(|end| bytes.get(offset..end))
+        .ok_or(OcclusionFormatError::UnexpectedEof {
+            offset,
+            needed: count,
+            remaining: bytes.len().saturating_sub(offset),
+        })
 }
 
 fn validate_header(header: &TerrainOcclusionFileHeader) -> Result<(), OcclusionFormatError> {
@@ -276,10 +272,14 @@ mod tests {
 
         let mut truncated = bytes.clone();
         truncated.pop();
-        assert!(matches!(
+        assert_eq!(
             parse_terrain_occlusion(&truncated).expect_err("truncated"),
-            OcclusionFormatError::UnexpectedEof { .. }
-        ));
+            OcclusionFormatError::UnexpectedEof {
+                offset: TERRAIN_OCCLUSION_HEADER_SIZE,
+                needed: 4 * size_of_f32(),
+                remaining: 4 * size_of_f32() - 1,
+            }
+        );
 
         let mut trailing = bytes;
         trailing.push(0);

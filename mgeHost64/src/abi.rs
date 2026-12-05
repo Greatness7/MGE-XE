@@ -1,4 +1,3 @@
-mod byte_reader;
 pub mod constants;
 pub mod math;
 pub mod occlusion;
@@ -8,7 +7,6 @@ pub mod shared;
 pub mod strings;
 pub mod terrain;
 
-pub(crate) use byte_reader::{ByteReadError, ByteReader};
 pub use constants::*;
 pub use math::*;
 pub use occlusion::*;
