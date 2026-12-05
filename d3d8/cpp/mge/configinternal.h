@@ -16,13 +16,9 @@ enum vtype {
     t_bit,
     t_bool,
     t_uint8,
-    t_int8,
-    t_uint16,
-    t_int16,
     t_uint32,
     t_int32,
     t_float,
-    t_double,
     t_string,
     t_set
 };

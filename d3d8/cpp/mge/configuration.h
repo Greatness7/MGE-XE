@@ -9,8 +9,6 @@
 // MGE Generic flags
 #define MGE_DISABLED_BIT        0
 #define MGE_DISABLED            MASK(MGE_DISABLED_BIT)
-#define FOG_ENABLED_BIT         1
-#define FOG_ENABLED             MASK(FOG_ENABLED_BIT)
 #define FPS_COUNTER_BIT         2
 #define FPS_COUNTER             MASK(FPS_COUNTER_BIT)
 #define DISPLAY_MESSAGES_BIT    3
@@ -19,8 +17,6 @@
 #define USE_HW_SHADER           MASK(USE_HW_SHADER_BIT)
 #define NO_MW_SUNGLARE_BIT      5
 #define NO_MW_SUNGLARE          MASK(NO_MW_SUNGLARE_BIT)
-#define INPUT_LAG_FIX_BIT       6
-#define INPUT_LAG_FIX           MASK(INPUT_LAG_FIX_BIT)
 #define USE_MENU_CACHING_BIT    7
 #define USE_MENU_CACHING        MASK(USE_MENU_CACHING_BIT)
 #define ZOOM_ASPECT_BIT         8
@@ -37,8 +33,6 @@
 #define CROSSHAIR_AUTOHIDE      MASK(CROSSHAIR_AUTOHIDE_BIT)
 #define SKIP_INTRO_BIT          14
 #define SKIP_INTRO              MASK(SKIP_INTRO_BIT)
-#define CPU_IDLE_BIT            15
-#define CPU_IDLE                MASK(CPU_IDLE_BIT)
 // Distant Land flags
 #define USE_DISTANT_WATER_BIT   16
 #define USE_DISTANT_WATER       MASK(USE_DISTANT_WATER_BIT)
@@ -46,16 +40,12 @@
 #define USE_DISTANT_LAND        MASK(USE_DISTANT_LAND_BIT)
 #define USE_DISTANT_STATICS_BIT 18
 #define USE_DISTANT_STATICS     MASK(USE_DISTANT_STATICS_BIT)
-#define NO_INTERIOR_DL_BIT      19
-#define NO_INTERIOR_DL          MASK(NO_INTERIOR_DL_BIT)
 #define REFLECTIVE_WATER_BIT    20
 #define REFLECTIVE_WATER        MASK(REFLECTIVE_WATER_BIT)
 #define REFLECT_NEAR_BIT        21
 #define REFLECT_NEAR            MASK(REFLECT_NEAR_BIT)
 #define REFLECT_INTERIOR_BIT    22
 #define REFLECT_INTERIOR        MASK(REFLECT_INTERIOR_BIT)
-#define NOT_USING_DL_BIT        23
-#define NOT_USING_DL            MASK(NOT_USING_DL_BIT)
 #define NO_MW_MGE_BLEND_BIT     24
 #define NO_MW_MGE_BLEND         MASK(NO_MW_MGE_BLEND_BIT)
 #define REFLECT_SKY_BIT         25

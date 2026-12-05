@@ -14,15 +14,11 @@ mod d3d8_exports;
 const T_BIT: u32 = 0;
 const T_BOOL: u32 = 1;
 const T_UINT8: u32 = 2;
-const T_INT8: u32 = 3;
-const T_UINT16: u32 = 4;
-const T_INT16: u32 = 5;
-const T_UINT32: u32 = 6;
-const T_INT32: u32 = 7;
-const T_FLOAT: u32 = 8;
-const T_DOUBLE: u32 = 9;
-const T_STRING: u32 = 10;
-const T_SET: u32 = 11;
+const T_UINT32: u32 = 3;
+const T_INT32: u32 = 4;
+const T_FLOAT: u32 = 5;
+const T_STRING: u32 = 6;
+const T_SET: u32 = 7;
 const DONT_SAVE: c_ulong = 1 << 7;
 
 unsafe extern "C" {
@@ -132,7 +128,7 @@ fn main() {
                 let actual = read_multisz(unsafe { mge_config_contract_binding_buffer(index) }, size);
                 assert_eq!(actual, lines, "{path} rendered-line mismatch");
             }
-            T_BIT | T_BOOL | T_UINT8 | T_INT8 | T_UINT16 | T_INT16 | T_UINT32 | T_INT32 | T_FLOAT | T_DOUBLE => {
+            T_BIT | T_BOOL | T_UINT8 | T_UINT32 | T_INT32 | T_FLOAT => {
                 let expected_value = expected
                     .get_number(path)
                     .unwrap_or_else(|| panic!("{path}: missing numeric schema binding"));

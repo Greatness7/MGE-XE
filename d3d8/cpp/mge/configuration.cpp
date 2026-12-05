@@ -117,15 +117,6 @@ bool applyDocument(ConfigurationStruct& target) {
         case t_uint8:
             *static_cast<unsigned __int8*>(destination) = static_cast<unsigned __int8>(value);
             break;
-        case t_int8:
-            *static_cast<signed __int8*>(destination) = static_cast<signed __int8>(value);
-            break;
-        case t_uint16:
-            *static_cast<unsigned __int16*>(destination) = static_cast<unsigned __int16>(value);
-            break;
-        case t_int16:
-            *static_cast<signed __int16*>(destination) = static_cast<signed __int16>(value);
-            break;
         case t_uint32:
             *static_cast<unsigned __int32*>(destination) = static_cast<unsigned __int32>(value);
             break;
@@ -134,9 +125,6 @@ bool applyDocument(ConfigurationStruct& target) {
             break;
         case t_float:
             *static_cast<float*>(destination) = static_cast<float>(value);
-            break;
-        case t_double:
-            *static_cast<double*>(destination) = value;
             break;
         case t_string:
         case t_set:
@@ -156,20 +144,12 @@ double currentNumber(const iniSetting& setting) {
         return *static_cast<bool*>(setting.variable) ? 1.0 : 0.0;
     case t_uint8:
         return *static_cast<unsigned __int8*>(setting.variable);
-    case t_int8:
-        return *static_cast<signed __int8*>(setting.variable);
-    case t_uint16:
-        return *static_cast<unsigned __int16*>(setting.variable);
-    case t_int16:
-        return *static_cast<signed __int16*>(setting.variable);
     case t_uint32:
         return *static_cast<unsigned __int32*>(setting.variable);
     case t_int32:
         return *static_cast<signed __int32*>(setting.variable);
     case t_float:
         return *static_cast<float*>(setting.variable);
-    case t_double:
-        return *static_cast<double*>(setting.variable);
     case t_string:
     case t_set:
         return 0.0;
