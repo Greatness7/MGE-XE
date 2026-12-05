@@ -297,7 +297,6 @@ impl AtlasManager {
         let texture_fingerprints = build_fingerprint_entries(keys, fingerprints);
         let prepared_source_bytes = prepared.prepared_source_bytes;
         let mut images = prepared.images;
-        let prior_bindings = prior.map(|family| family.bindings.clone());
 
         let (allocated, plan_mode) = if let Some(prior) = prior {
             match reconcile_family(
@@ -313,34 +312,20 @@ impl AtlasManager {
                     // Reuse the prepared images instead of decoding the domain again.
                     trace!(domain = domain.as_str(), %error, "Atlas reconciliation failed closed; fresh-packing family");
                     (
-                        fresh_allocate_family(
-                            family_config.clone(),
-                            layout_input_digest,
-                            &groups,
-                            texture_fingerprints.clone(),
-                            shared,
-                        )?,
+                        fresh_allocate_family(family_config, layout_input_digest, &groups, texture_fingerprints, shared)?,
                         AtlasFamilyPlanMode::Fresh,
                     )
                 }
             }
         } else {
             (
-                fresh_allocate_family(
-                    family_config.clone(),
-                    layout_input_digest,
-                    &groups,
-                    texture_fingerprints,
-                    shared,
-                )?,
+                fresh_allocate_family(family_config, layout_input_digest, &groups, texture_fingerprints, shared)?,
                 AtlasFamilyPlanMode::Fresh,
             )
         };
         apply_provider_renames(&mut images, &allocated.provider_renames)?;
 
-        let binding_delta = prior_bindings
-            .as_deref()
-            .map(|previous| binding_delta(previous, &allocated.cache.bindings));
+        let binding_delta = prior.map(|prior| binding_delta(&prior.bindings, &allocated.cache.bindings));
         let layout_hit = prior.is_some_and(|prior| prior.layout_input_digest == layout_input_digest);
         let built_page_count = allocated.pages.iter().filter(|page| page.dirty).count();
         let carried_page_count = allocated.pages.len() - built_page_count;
