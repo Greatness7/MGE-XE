@@ -148,6 +148,8 @@ pub struct SharedVec {
     pub id: VecId,
     pub layout: SharedVecLayout,
     _mapping: OwnedHandle,
+    update_event: OwnedHandle,
+    complete_event: OwnedHandle,
     _header_view: MappedView,
     _buffer_view: MappedView,
     shared: NonNull<VecShare>,
@@ -205,15 +207,12 @@ impl SharedVec {
             shared.as_ptr().write(initial_header);
         }
 
-        // Ownership of the raw handles moves into the shared header. They are later reclaimed
-        // from the stored 64-bit values when the final owner drops the vector.
-        std::mem::forget(update_event);
-        std::mem::forget(complete_event);
-
         let mut result = Self {
             id,
             layout,
             _mapping: mapping,
+            update_event,
+            complete_event,
             _header_view: header_view,
             _buffer_view: buffer_view,
             shared,
@@ -275,8 +274,7 @@ impl SharedVec {
 
     /// Checks whether this vector mapping is no longer required by the 32-bit client process and can be fully dropped.
     pub fn can_free(&self) -> bool {
-        let shared = self.shared();
-        shared.users32.load(AtomicOrdering::Acquire) == 0 && shared.users64.load(AtomicOrdering::Acquire) == 1
+        self.shared().users32.load(AtomicOrdering::Acquire) == 0
     }
 
     /// Returns the number of elements logically present in the vector.
@@ -348,8 +346,7 @@ impl SharedVec {
     ///
     /// Returns an error when the update event cannot be signaled.
     pub fn update_write(&self) -> Result<(), HostError> {
-        let handle = self.shared().update_event64.to_u64() as HANDLE;
-        set_event(handle)
+        set_event(self.update_event.raw())
     }
 
     /// Finishes the current write batch, if any.
@@ -362,8 +359,7 @@ impl SharedVec {
             return Ok(());
         }
         self.writing = false;
-        let handle = self.shared().complete_event64.to_u64() as HANDLE;
-        set_event(handle)
+        set_event(self.complete_event.raw())
     }
 
     /// Marks the start of a read phase and waits for pending writes to settle.
@@ -382,10 +378,7 @@ impl SharedVec {
     ///
     /// Returns any wait error from the underlying synchronization primitives.
     pub fn wait_read(&mut self, milliseconds: u32) -> Result<(), HostError> {
-        let handles = [
-            self.shared().update_event64.to_u64() as HANDLE,
-            self.shared().complete_event64.to_u64() as HANDLE,
-        ];
+        let handles = [self.update_event.raw(), self.complete_event.raw()];
         wait_read_impl(self.shared(), handles, milliseconds, wait_multiple)
     }
 
@@ -506,25 +499,18 @@ impl SharedVec {
 
 impl Drop for SharedVec {
     fn drop(&mut self) {
-        let previous = self.shared().users64.fetch_sub(1, AtomicOrdering::AcqRel);
-        if previous == 0 {
-            self.shared().users64.store(0, AtomicOrdering::Release);
-            return;
-        }
-        if previous > 1 || self.shared().users32.load(AtomicOrdering::Acquire) > 0 {
+        // The mapping and events the host owns close with the fields. Only host shutdown drops a
+        // vector the client still holds, and then the client's duplicates stay open.
+        let shared = self.shared();
+        if shared.users32.load(AtomicOrdering::Acquire) > 0 {
             return;
         }
 
-        let shared = self.shared();
-        // This is the last host-side owner and the client has already released its references,
-        // so we can retire the duplicated 32-bit handles and then reclaim the native events.
-        close_remote_handle(shared.client_process.to_u64() as HANDLE, shared.update_event32);
-        close_remote_handle(shared.client_process.to_u64() as HANDLE, shared.complete_event32);
-        close_remote_handle(shared.client_process.to_u64() as HANDLE, shared.shared_mem32);
-        let update = shared.update_event64.to_u64() as HANDLE;
-        let complete = shared.complete_event64.to_u64() as HANDLE;
-        let _ = OwnedHandle(update);
-        let _ = OwnedHandle(complete);
+        // The client has already released its references, so retire the duplicated 32-bit handles.
+        let client_process = shared.client_process.to_u64() as HANDLE;
+        close_remote_handle(client_process, shared.update_event32);
+        close_remote_handle(client_process, shared.complete_event32);
+        close_remote_handle(client_process, shared.shared_mem32);
     }
 }
 
