@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Align, Align2, Button, Frame, Layout, ScrollArea, Ui, Window};
 use rust_i18n::t;
 
-use crate::{plugins::same_path, style};
+use crate::{
+    plugins::{PluginKind, same_path},
+    style,
+};
 
 use super::GeneratorState;
 use super::widgets::selectable_label;
@@ -154,8 +157,7 @@ fn has_plugins(dir: &Path) -> bool {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return false;
     };
-    read_dir.flatten().any(|entry| {
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        name.ends_with(".esm") || name.ends_with(".esp")
-    })
+    read_dir
+        .flatten()
+        .any(|entry| PluginKind::from_filename(&entry.file_name().to_string_lossy()).is_some())
 }

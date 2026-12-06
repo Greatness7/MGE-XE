@@ -27,7 +27,7 @@ impl Pane {
 }
 
 impl GuiApp {
-    pub(crate) fn show_main_ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    pub(crate) fn show_main_ui(&mut self, ui: &mut egui::Ui) {
         ui.scope(|ui| {
             let body_item_spacing_y = ui.spacing().item_spacing.y;
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -55,7 +55,7 @@ impl GuiApp {
                     ui.spacing_mut().item_spacing.y = body_item_spacing_y;
                     match selected_pane {
                         Pane::Graphics => self.show_graphics(ui),
-                        Pane::DistantLand => self.show_distant_land(ui, frame),
+                        Pane::DistantLand => self.show_distant_land(ui),
                         Pane::InGame => self.show_in_game(ui),
                         Pane::Config => self.show_config(ui),
                         Pane::Instructions => self.show_instructions(ui),

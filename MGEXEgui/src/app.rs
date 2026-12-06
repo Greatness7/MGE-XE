@@ -22,6 +22,21 @@ use crate::{
 /// How long a non-error status message stays on screen.
 const STATUS_LIFETIME: Duration = Duration::from_secs(5);
 
+/// What a load of the settings and the generation job leaves for the toast: the
+/// settings warnings, then the job's, then the legacy-job notice.
+pub(crate) fn load_warnings(store: &SettingsStore, job_load: &job::JobLoad) -> Vec<String> {
+    let mut warnings = store
+        .warnings()
+        .iter()
+        .map(|warning| format!("{}: {}", warning.path, warning.message))
+        .collect::<Vec<_>>();
+    warnings.extend(job_load.warnings.iter().cloned());
+    if job_load.legacy_present {
+        warnings.push(t!("generator.messages.legacy_job_notice").into_owned());
+    }
+    warnings
+}
+
 pub struct GuiApp {
     pub store: SettingsStore,
     pub settings: AppSettings,
@@ -42,11 +57,6 @@ impl GuiApp {
         style::install(&creation.egui_ctx);
         let (store, mut settings) = SettingsStore::load(root.clone())?;
         let config_diagnostic = store.diagnostic().map(str::to_owned);
-        let mut load_warnings = store
-            .warnings()
-            .iter()
-            .map(|warning| format!("{}: {}", warning.path, warning.message))
-            .collect::<Vec<_>>();
         localization::apply_saved_locale(&mut settings.mge.gui.language);
         let shader_catalog = ShaderCatalog::scan(&root);
 
@@ -60,9 +70,8 @@ impl GuiApp {
         settings.mge.distant_land.enabled &= distant_status.complete;
 
         let job_load = job::load(&root);
+        let load_warnings = load_warnings(&store, &job_load);
         let job_error = job_load.error;
-        let legacy_job_present = job_load.legacy_present;
-        load_warnings.extend(job_load.warnings);
 
         let mut app = Self {
             store,
@@ -85,13 +94,8 @@ impl GuiApp {
             // replaces: the host reads this same file at game launch and stops
             // at `JobInvalid`, so the damage is not confined to the GUI.
             app.set_error(error);
-        } else {
-            if legacy_job_present {
-                load_warnings.push(t!("generator.messages.legacy_job_notice").into_owned());
-            }
-            if !load_warnings.is_empty() {
-                app.set_warning(load_warnings.join("\n"));
-            }
+        } else if !load_warnings.is_empty() {
+            app.set_warning(load_warnings.join("\n"));
         }
         Ok(app)
     }
@@ -298,9 +302,9 @@ impl eframe::App for GuiApp {
     // `show_generator`, and the key remapper polls its own `KeyCapture` from
     // `show_remap_dialog`. Nothing is left to pump centrally.
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.show_main_ui(ui, frame);
-        self.show_dialogs(ui.ctx(), frame);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show_main_ui(ui);
+        self.show_dialogs(ui.ctx());
         self.show_status_toast(ui.ctx());
     }
 

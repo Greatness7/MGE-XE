@@ -10,6 +10,8 @@ use std::time::Duration;
 use distantland::output_index::{OutputValidation, open_output_snapshot};
 use distantland::{MGE_DL_VERSION, OutputPaths};
 
+use crate::distant::read_version;
+
 /// Prompt text for a tree that is incomplete, corrupt, or from an older MGE.
 pub const MSG_OLD_OR_CORRUPT: &str = "generator.precheck.old_or_corrupt";
 
@@ -42,9 +44,7 @@ pub fn classify(paths: &OutputPaths) -> ExistingTree {
     if !paths.distantland_dir.exists() {
         return ExistingTree::Reuse;
     }
-    let version = std::fs::read(&paths.version_path)
-        .ok()
-        .and_then(|bytes| (bytes.len() == 1).then_some(bytes[0]));
+    let version = read_version(&paths.version_path);
     if version.is_some_and(|version| version > MGE_DL_VERSION) {
         return ExistingTree::RefuseNewer;
     }

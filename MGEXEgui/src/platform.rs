@@ -4,9 +4,7 @@ use anyhow::{Context, Result};
 use rust_i18n::t;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 use windows::Win32::Graphics::Direct3D9::{D3D_SDK_VERSION, D3DADAPTER_DEFAULT, D3DCAPS9, D3DDEVTYPE_HAL, Direct3DCreate9};
-use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIFactory1,
-};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
     Graphics::Gdi::{DEVMODEW, EnumDisplaySettingsW},
@@ -77,10 +75,9 @@ pub fn gpu_dedicated_video_memory_bytes() -> Option<u64> {
     let mut best = None;
     for index in 0.. {
         // SAFETY: `factory` is a valid COM object; EnumAdapters1 is a normal call on it.
-        let adapter = match unsafe { factory.EnumAdapters1(index) } {
-            Ok(adapter) => adapter,
-            Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
-            Err(_) => break,
+        // `DXGI_ERROR_NOT_FOUND` marks the end of the list; any other error ends the walk too.
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
+            break;
         };
         // SAFETY: `adapter` is a valid COM object; GetDesc1 is a normal call on it.
         let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {

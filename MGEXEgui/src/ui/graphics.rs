@@ -1,14 +1,13 @@
-use std::path::Path;
+use std::{ops::RangeInclusive, path::Path};
 
 use eframe::egui::{self, Align, Button, ComboBox, Context, Id, Key, Layout, Modal, RichText, Ui};
-use mge_config::{Alignment, RenderSettings, Settings};
+use mge_config::{Alignment, FOV_RANGE, RenderSettings, Settings};
 use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
     config::{
-        self, AA_VALUES, ANISO_VALUES, FOG_VALUES, FOV_MAX, FOV_MIN, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES,
-        VSYNC_VALUES,
+        self, AA_VALUES, ANISO_VALUES, FOG_VALUES, SS_FORMAT_VALUES, SS_SUFFIX_PREVIEWS, SS_SUFFIX_VALUES, VSYNC_VALUES,
     },
     platform::{DisplayMode, RegistrySettings},
     style,
@@ -48,6 +47,21 @@ const RES_LABEL_GAP: f32 = 6.0;
 /// `bOK` / `bCancel`: `85 × 23`, the same width the shader dialogs use.
 const RES_BTN_W: f32 = 85.0;
 const REFRESH_DEFAULT: &str = "graphics.display.default";
+
+/// Width of a label column that fits the widest of the translated captions
+/// `keys`, kept within `bounds` so a long translation cannot take the row over.
+fn label_column_width(ui: &Ui, keys: &[&str], bounds: RangeInclusive<f32>) -> f32 {
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    keys.iter()
+        .map(|key| {
+            ui.painter()
+                .layout_no_wrap(t!(*key).into_owned(), font_id.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(*bounds.start(), f32::max)
+        .min(*bounds.end())
+}
 
 fn display_card(
     ui: &mut Ui,
@@ -134,7 +148,7 @@ fn display_card(
                         "anti_alias",
                         &mut settings.graphics.anti_aliasing,
                         &AA_VALUES,
-                        Some(PIPE_COMBO_W),
+                        PIPE_COMBO_W,
                     );
                     ui.label(t!("graphics.display.antialiasing"));
                 });
@@ -145,19 +159,13 @@ fn display_card(
                         "anisotropy",
                         &mut settings.graphics.anisotropy,
                         &ANISO_VALUES,
-                        Some(PIPE_COMBO_W),
+                        PIPE_COMBO_W,
                     );
                     ui.label(t!("graphics.display.anisotropic_filtering"));
                 });
                 tooltip(row.response, t!("graphics.display.anisotropic_filtering_tip"));
                 let row = ui.horizontal(|ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "vsync",
-                        &mut settings.graphics.vsync,
-                        &VSYNC_VALUES,
-                        Some(PIPE_COMBO_W),
-                    );
+                    combo_value_localized_sized(ui, "vsync", &mut settings.graphics.vsync, &VSYNC_VALUES, PIPE_COMBO_W);
                     ui.label(t!("graphics.display.vsync"));
                 });
                 tooltip(row.response, t!("graphics.display.vsync_tip"));
@@ -242,22 +250,16 @@ fn renderer_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, scre
         // `ComboBox::width` sizes the interior only; the arrow and padding add
         // roughly 24px on top, so keep this well inside `BAND_W`.
         const COMBO_W: f32 = 108.0;
-        let font_id = egui::TextStyle::Body.resolve(ui.style());
-        let right_label_w = [
-            "graphics.renderer.horizontal_fov",
-            "graphics.renderer.fps_limiter",
-            "graphics.renderer.ui_scaling",
-            "graphics.renderer.fog_mode",
-        ]
-        .into_iter()
-        .map(|key| {
-            ui.painter()
-                .layout_no_wrap(t!(key).into_owned(), font_id.clone(), egui::Color32::PLACEHOLDER)
-                .size()
-                .x
-        })
-        .fold(92.0_f32, f32::max)
-        .min(130.0);
+        let right_label_w = label_column_width(
+            ui,
+            &[
+                "graphics.renderer.horizontal_fov",
+                "graphics.renderer.fps_limiter",
+                "graphics.renderer.ui_scaling",
+                "graphics.renderer.fog_mode",
+            ],
+            92.0..=130.0,
+        );
         let right_w = BAND_W + ui.spacing().item_spacing.x + right_label_w;
 
         ui.horizontal_top(|ui| {
@@ -292,7 +294,7 @@ fn renderer_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, scre
                                 tooltip(
                                     ui.add(
                                         egui::DragValue::new(&mut settings.render.fov)
-                                            .range(FOV_MIN..=FOV_MAX)
+                                            .range(FOV_RANGE.0..=FOV_RANGE.1)
                                             .speed(0.1)
                                             .fixed_decimals(1),
                                     ),
@@ -340,13 +342,7 @@ fn renderer_card(ui: &mut Ui, settings: &mut Settings, fps_limit: &mut u32, scre
 
                     let row = ui.horizontal(|ui| {
                         control_cell(ui, BAND_W, |ui| {
-                            combo_value_localized_sized(
-                                ui,
-                                "fog_mode",
-                                &mut settings.render.fog_mode,
-                                &FOG_VALUES,
-                                Some(COMBO_W),
-                            );
+                            combo_value_localized_sized(ui, "fog_mode", &mut settings.render.fog_mode, &FOG_VALUES, COMBO_W);
                         });
                         ui.label(t!("graphics.renderer.fog_mode"));
                     });
@@ -366,21 +362,15 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path) {
         const SS_TRAIL_W: f32 = 130.0;
         let row_height = ui.spacing().interact_size.y;
         let gap = ui.spacing().item_spacing.x;
-        let font_id = egui::TextStyle::Body.resolve(ui.style());
-        let label_w = [
-            "graphics.screenshots.file_prefix",
-            "graphics.screenshots.file_format",
-            "graphics.screenshots.output_directory",
-        ]
-        .into_iter()
-        .map(|key| {
-            ui.painter()
-                .layout_no_wrap(t!(key).into_owned(), font_id.clone(), egui::Color32::PLACEHOLDER)
-                .size()
-                .x
-        })
-        .fold(96.0_f32, f32::max)
-        .min(160.0);
+        let label_w = label_column_width(
+            ui,
+            &[
+                "graphics.screenshots.file_prefix",
+                "graphics.screenshots.file_format",
+                "graphics.screenshots.output_directory",
+            ],
+            96.0..=160.0,
+        );
         let field_w = (ui.available_width() - label_w - SS_TRAIL_W - gap * 2.0).max(150.0);
 
         ui.horizontal(|ui| {
@@ -401,7 +391,7 @@ fn screenshots_card(ui: &mut Ui, render: &mut RenderSettings, root: &Path) {
                         "screenshot_format",
                         &mut render.screenshot_format,
                         &SS_FORMAT_VALUES,
-                        Some(50.0),
+                        50.0,
                     ) {
                         tooltip(response, t!("graphics.screenshots.format_tip"));
                     }

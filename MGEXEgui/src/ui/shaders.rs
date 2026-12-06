@@ -10,6 +10,8 @@
 
 mod editor;
 
+use std::path::PathBuf;
+
 use eframe::egui::{
     Align, Button, CentralPanel, Context, DragValue, Frame, Label, Layout, Margin, Panel, RichText, ScrollArea, Ui, Vec2,
     ViewportBuilder, ViewportCommand, ViewportId, vec2,
@@ -54,27 +56,6 @@ const LIST_MARGIN: f32 = 2.0;
 /// for Polish and Russian effect labels beside their combo boxes.
 const COLLAPSED_SIZE: [f32; 2] = [382.0, 344.0];
 const EXPANDED_SIZE: [f32; 2] = [776.0, 456.0];
-
-/// Combo ids, one per entry of `EFFECT_OPTIONS`. The combo helper wants a
-/// `&'static str` salt, so these cannot be generated from the loop index.
-const EFFECT_COMBO_IDS: &[&str] = &[
-    "shader_effect_hdr",
-    "shader_effect_ssao",
-    "shader_effect_bloom",
-    "shader_effect_sunshafts",
-    "shader_effect_dof",
-    "shader_effect_water_sunshafts",
-    "shader_effect_caustics",
-];
-const EFFECT_TIP_KEYS: &[&str] = &[
-    "shaders.effects.hdr_tip",
-    "shaders.effects.ssao_tip",
-    "shaders.effects.bloom_tip",
-    "shaders.effects.sunshafts_tip",
-    "shaders.effects.depth_of_field_tip",
-    "shaders.effects.underwater_sunshafts_tip",
-    "shaders.effects.interior_caustics_tip",
-];
 
 pub(crate) struct ShaderDialogs {
     pub(crate) catalog: ShaderCatalog,
@@ -221,13 +202,8 @@ impl GuiApp {
         match request {
             Some(EditorRequest::New) => self.ui.shaders.editor = Some(ShaderEditorState::new(ShaderEditor::new())),
             Some(EditorRequest::Catalog(index)) => {
-                if let Some(shader) = self.ui.shaders.catalog.shaders.get(index).cloned() {
-                    match ShaderEditor::open(&shader) {
-                        Ok(doc) => self.ui.shaders.editor = Some(ShaderEditorState::new(doc)),
-                        Err(error) => {
-                            self.set_error(t!("shaders.messages.open_failed", error = format!("{error:#}")).into_owned())
-                        }
-                    }
+                if let Some(shader) = self.ui.shaders.catalog.shaders.get(index) {
+                    self.open_shader_source(shader.path.clone());
                 }
             }
             Some(EditorRequest::Browse) => {
@@ -236,12 +212,7 @@ impl GuiApp {
                     .add_filter(t!("shaders.file.effect").as_ref(), &["fx"])
                     .pick_file()
                 {
-                    match ShaderEditor::open_path(path) {
-                        Ok(doc) => self.ui.shaders.editor = Some(ShaderEditorState::new(doc)),
-                        Err(error) => {
-                            self.set_error(t!("shaders.messages.open_failed", error = format!("{error:#}")).into_owned())
-                        }
-                    }
+                    self.open_shader_source(path);
                 }
             }
             None => {}
@@ -256,6 +227,13 @@ impl GuiApp {
             }
             Some(Act::Close) => {}
             None => self.ui.shaders.setup = Some(state),
+        }
+    }
+
+    fn open_shader_source(&mut self, path: PathBuf) {
+        match ShaderEditor::open_path(path) {
+            Ok(doc) => self.ui.shaders.editor = Some(ShaderEditorState::new(doc)),
+            Err(error) => self.set_error(t!("shaders.messages.open_failed", error = format!("{error:#}")).into_owned()),
         }
     }
 }
@@ -274,7 +252,7 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
         let shown_preset = preset;
         tooltip(
             labeled_row(ui, t!("shaders.setup.quality_preset").as_ref(), |ui| {
-                combo_index_localized_sized(ui, "shader_preset", &mut preset, labels.as_slice(), Some(COMBO_W));
+                combo_index_localized_sized(ui, "shader_preset", &mut preset, labels.as_slice(), COMBO_W);
             }),
             t!("shaders.setup.quality_preset_tip"),
         );
@@ -294,15 +272,10 @@ fn options_pane(ui: &mut Ui, catalog: &ShaderCatalog, state: &mut ShaderSetupSta
         for (index, effect) in EFFECT_OPTIONS.iter().enumerate() {
             tooltip(
                 labeled_row(ui, t!(effect.label).as_ref(), |ui| {
-                    combo_index_localized_sized(
-                        ui,
-                        EFFECT_COMBO_IDS[index],
-                        &mut selections[index],
-                        effect.options,
-                        Some(COMBO_W),
-                    );
+                    // The caption key is unique per dropdown, so it doubles as the combo id.
+                    combo_index_localized_sized(ui, effect.label, &mut selections[index], effect.options, COMBO_W);
                 }),
-                t!(EFFECT_TIP_KEYS[index]),
+                t!(effect.tip),
             );
             // The legacy form drew the exposure spinner directly under the HDR
             // combo it belongs to, not with the other numeric settings.

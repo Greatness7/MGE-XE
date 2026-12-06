@@ -146,7 +146,7 @@ fn append_console_key(command: &mut Vec<KeyPress>, code: u8, input: KeyInputType
     }
 }
 
-fn macro_keyboard(ui: &mut Ui, state: &MacroEditorState, origin: eframe::egui::Pos2) -> Option<usize> {
+fn macro_keyboard(ui: &mut Ui, state: &MacroEditorState, origin: egui::Pos2) -> Option<usize> {
     let mut clicked = None;
     for key in MACRO_KEYS {
         let rect = Rect::from_min_size(origin + vec2(key.x, key.y), vec2(key.width, key.height));
@@ -193,7 +193,7 @@ fn label_at(ui: &mut Ui, rect: Rect, text: impl Into<WidgetText>) {
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(rect)
-            .layout(eframe::egui::Layout::left_to_right(Align::Center)),
+            .layout(egui::Layout::left_to_right(Align::Center)),
         |ui| {
             ui.label(text);
         },
@@ -406,7 +406,7 @@ impl GuiApp {
                 });
                 label_at(ui, at(374.0, 287.0, 110.0, 20.0), t!("input.macro.trigger_delay"));
 
-                let command_length = macro_index
+                let mut command_length = macro_index
                     .map(|index| {
                         let macro_item = &state.draft.macros[index];
                         if macro_item.kind.is_console() {
@@ -419,9 +419,8 @@ impl GuiApp {
                     })
                     .map(|count| count.to_string())
                     .unwrap_or_default();
-                let mut command_length_shown = command_length;
                 ui.scope_builder(UiBuilder::new().max_rect(at(489.0, 258.0, 102.0, 23.0)), |ui| {
-                    ui.add_enabled(false, TextEdit::singleline(&mut command_length_shown).desired_width(102.0));
+                    ui.add_enabled(false, TextEdit::singleline(&mut command_length).desired_width(102.0));
                 });
                 label_at(ui, at(597.0, 260.0, 140.0, 20.0), t!("input.macro.command_length"));
 

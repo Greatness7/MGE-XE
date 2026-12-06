@@ -17,12 +17,16 @@ use super::MACRO_KEYS;
 /// the capture overlay instead.
 #[derive(Default)]
 pub struct RemapEditorState {
-    /// Source key whose replacement is being captured; `Some` is also what puts
-    /// the modal overlay on screen.
-    pub capture_source: Option<usize>,
-    pub capture: Option<KeyCapture>,
+    /// `Some` is what puts the modal overlay on screen.
+    rebind: Option<Rebind>,
     viewport_ready: bool,
     focus_pending: bool,
+}
+
+/// A replacement key being captured for `source`.
+struct Rebind {
+    source: usize,
+    keys: KeyCapture,
 }
 
 /// The remapper's keyboard: `MACRO_KEYS` minus the two mouse rows.
@@ -127,14 +131,11 @@ impl GuiApp {
         // lands on the parent viewport, which is what re-runs the immediate
         // child. `KeyCapture` reads `GetAsyncKeyState`, so it does not care
         // which window is drawing.
-        if let Some(source) = state.capture_source
-            && let Some(capture) = state.capture.as_mut()
-        {
-            match capture.poll() {
+        if let Some(rebind) = state.rebind.as_mut() {
+            match rebind.keys.poll() {
                 Some(target) => {
-                    self.settings.input.remap[source] = target;
-                    state.capture_source = None;
-                    state.capture = None;
+                    self.settings.input.remap[rebind.source] = target;
+                    state.rebind = None;
                 }
                 None => ctx.request_repaint_after(Duration::from_millis(16)),
             }
@@ -179,7 +180,7 @@ impl GuiApp {
             state.focus_pending = false;
         }
 
-        let capture_source = state.capture_source;
+        let capture_source = state.rebind.as_ref().map(|rebind| rebind.source);
         let remap = &mut self.settings.input.remap;
 
         CentralPanel::default()
@@ -189,8 +190,10 @@ impl GuiApp {
                 let origin = ui.min_rect().min;
 
                 if let Some(code) = remap_keyboard(ui, remap, capture_source, origin) {
-                    state.capture_source = Some(code);
-                    state.capture = Some(KeyCapture::begin());
+                    state.rebind = Some(Rebind {
+                        source: code,
+                        keys: KeyCapture::begin(),
+                    });
                 }
 
                 // Legacy `bClear` at (620, 12) size 128×32, the same slot the
@@ -217,13 +220,9 @@ impl GuiApp {
                 RemapOutcome::Waiting => {}
                 RemapOutcome::Cleared => {
                     remap[source] = 0;
-                    state.capture_source = None;
-                    state.capture = None;
+                    state.rebind = None;
                 }
-                RemapOutcome::Cancelled => {
-                    state.capture_source = None;
-                    state.capture = None;
-                }
+                RemapOutcome::Cancelled => state.rebind = None,
             }
         }
 

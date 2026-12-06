@@ -155,11 +155,12 @@ impl ShaderCatalog {
     }
 }
 
-/// One feature dropdown on the left pane: a caption, its option captions, and
-/// the shader each non-`Off` option contributes. `options` is always one longer
-/// than `shaders`, because option 0 is "Off".
+/// One feature dropdown on the left pane: a caption, its tooltip, its option
+/// captions, and the shader each non-`Off` option contributes. `options` is
+/// always one longer than `shaders`, because option 0 is "Off".
 pub struct EffectOption {
     pub label: &'static str,
+    pub tip: &'static str,
     pub options: &'static [&'static str],
     pub shaders: &'static [&'static str],
 }
@@ -167,36 +168,43 @@ pub struct EffectOption {
 pub const EFFECT_OPTIONS: &[EffectOption] = &[
     EffectOption {
         label: "shaders.effects.hdr",
+        tip: "shaders.effects.hdr_tip",
         options: &["common.choices.off", "common.choices.on"],
         shaders: &["Eye Adaptation (HDR)"],
     },
     EffectOption {
         label: "shaders.effects.ssao",
+        tip: "shaders.effects.ssao_tip",
         options: &["common.choices.off", "shaders.quality.medium", "shaders.quality.high"],
         shaders: &["SSAO Fast", "SSAO HQ"],
     },
     EffectOption {
         label: "shaders.effects.bloom",
+        tip: "shaders.effects.bloom_tip",
         options: &["common.choices.off", "shaders.quality.fine", "shaders.quality.soft"],
         shaders: &["Bloom Fine", "Bloom Soft"],
     },
     EffectOption {
         label: "shaders.effects.sunshafts",
+        tip: "shaders.effects.sunshafts_tip",
         options: &["common.choices.off", "common.choices.on"],
         shaders: &["Sunshafts"],
     },
     EffectOption {
         label: "shaders.effects.depth_of_field",
+        tip: "shaders.effects.depth_of_field_tip",
         options: &["common.choices.off", "common.choices.on"],
         shaders: &["Depth of Field"],
     },
     EffectOption {
         label: "shaders.effects.underwater_sunshafts",
+        tip: "shaders.effects.underwater_sunshafts_tip",
         options: &["common.choices.off", "common.choices.on"],
         shaders: &["Underwater Effects"],
     },
     EffectOption {
         label: "shaders.effects.interior_caustics",
+        tip: "shaders.effects.interior_caustics_tip",
         options: &["common.choices.off", "common.choices.on"],
         shaders: &["Underwater Interior Effects"],
     },
@@ -291,10 +299,6 @@ impl ShaderEditor {
             dirty: false,
             message: String::new(),
         }
-    }
-
-    pub fn open(shader: &ShaderInfo) -> Result<Self> {
-        Self::open_path(shader.path.clone())
     }
 
     pub fn open_path(path: PathBuf) -> Result<Self> {

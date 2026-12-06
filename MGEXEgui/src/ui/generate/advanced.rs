@@ -27,17 +27,12 @@ use crate::{
 };
 
 use super::{
-    GeneratorState,
+    GeneratorState, MIB,
     widgets::{float_spinner, row, selectable_value, size_combo},
 };
 
 /// Width of the two preset combos on this page.
 const COMBO_W: f32 = 150.0;
-
-/// Width of the minimum-texture-size combo, matching the size combos elsewhere.
-const SIZE_COMBO_W: f32 = 84.0;
-
-const MIB: u64 = 1024 * 1024;
 
 /// Absolute spinner ceiling, used only when the adapter's real max texture
 /// dimension could not be detected. A loaded value above the effective cap is
@@ -209,7 +204,6 @@ fn texture_sizing_card(ui: &mut Ui, settings: &mut GenerationSettings) {
                     "gen_sizing_min_size",
                     &mut sizing.min_texture_size,
                     SUPPORTED_STATIC_TEXTURE_SHORT_SIZES,
-                    SIZE_COMBO_W,
                 );
                 ui.label(t!("generator.units.texels"));
             },

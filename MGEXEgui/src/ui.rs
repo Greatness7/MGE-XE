@@ -14,7 +14,7 @@ use rust_i18n::t;
 
 use crate::{
     app::GuiApp,
-    config::{CONFIG_SCHEMA_VERSION, VERSION_NUMBER, VERSION_STRING},
+    config::{VERSION_NUMBER, VERSION_STRING},
     distant::DistantLandStatus,
     platform::DisplayMode,
     shaders::ShaderCatalog,
@@ -91,7 +91,7 @@ impl UiState {
 }
 
 impl GuiApp {
-    pub(crate) fn show_dialogs(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    pub(crate) fn show_dialogs(&mut self, ctx: &Context) {
         self.show_generator(ctx);
         self.show_weather_dialog(ctx);
         self.show_lighting_dialog(ctx);
@@ -121,7 +121,7 @@ impl GuiApp {
             ));
             ui.add_space(8.0);
             ui.label(t!("about.description"));
-            ui.label(t!("about.schema", version = CONFIG_SCHEMA_VERSION));
+            ui.label(t!("about.schema", version = mge_config::SCHEMA_VERSION));
             ui.label(t!("about.license"));
             ui.hyperlink_to(t!("about.project_home"), "https://github.com/Hrnchamd/MGE-XE");
             ui.add_space(10.0);

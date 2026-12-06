@@ -47,12 +47,20 @@ pub(super) fn tooltip(response: egui::Response, text: impl Into<egui::WidgetText
     response.on_hover_text(text.clone()).on_disabled_hover_text(text)
 }
 
+/// A fixed-width `ComboBox` in this theme, with the chevron icon.
+fn combo_box(id: &'static str, selected_text: impl Into<egui::WidgetText>, width: f32) -> ComboBox {
+    ComboBox::from_id_salt(id)
+        .selected_text(selected_text)
+        .icon(style::combo_arrow_icon)
+        .width(width)
+}
+
 pub(super) fn combo_index_localized_sized(
     ui: &mut Ui,
     id: &'static str,
     value: &mut usize,
     keys: impl AsRef<[&'static str]>,
-    width: Option<f32>,
+    width: f32,
 ) -> Option<Response> {
     let keys = keys.as_ref();
     if keys.is_empty() {
@@ -60,14 +68,8 @@ pub(super) fn combo_index_localized_sized(
     }
 
     *value = (*value).min(keys.len() - 1);
-    let mut combo = ComboBox::from_id_salt(id)
-        .selected_text(t!(keys[*value]))
-        .icon(style::combo_arrow_icon);
-    if let Some(width) = width {
-        combo = combo.width(width);
-    }
     Some(
-        combo
+        combo_box(id, t!(keys[*value]), width)
             .show_ui(ui, |ui| {
                 for (index, key) in keys.iter().enumerate() {
                     selectable_value(ui, value, index, t!(*key));
@@ -82,18 +84,12 @@ pub(super) fn combo_value_sized<Value: Copy + PartialEq>(
     id: &'static str,
     value: &mut Value,
     values: &[(Value, &'static str)],
-    width: Option<f32>,
+    width: f32,
 ) -> Option<Response> {
     let (_, selected_label) = values.iter().find(|(candidate, _)| *candidate == *value)?;
 
-    let mut combo = ComboBox::from_id_salt(id)
-        .selected_text(*selected_label)
-        .icon(style::combo_arrow_icon);
-    if let Some(width) = width {
-        combo = combo.width(width);
-    }
     Some(
-        combo
+        combo_box(id, *selected_label, width)
             .show_ui(ui, |ui| {
                 for &(candidate, label) in values {
                     selectable_value(ui, value, candidate, label);
@@ -108,18 +104,12 @@ pub(super) fn combo_value_localized_sized<Value: Copy + PartialEq>(
     id: &'static str,
     value: &mut Value,
     values: &[(Value, &'static str)],
-    width: Option<f32>,
+    width: f32,
 ) -> Option<Response> {
     let (_, selected_key) = values.iter().find(|(candidate, _)| *candidate == *value)?;
 
-    let mut combo = ComboBox::from_id_salt(id)
-        .selected_text(t!(*selected_key))
-        .icon(style::combo_arrow_icon);
-    if let Some(width) = width {
-        combo = combo.width(width);
-    }
     Some(
-        combo
+        combo_box(id, t!(*selected_key), width)
             .show_ui(ui, |ui| {
                 for &(candidate, key) in values {
                     selectable_value(ui, value, candidate, t!(key));
@@ -195,10 +185,7 @@ pub(super) fn combo_value_preview_localized<Value: Copy + PartialEq>(
 
     let selected = preview_job(ui, &names[selected_index], previews[selected_index], name_col_w);
     Some(
-        ComboBox::from_id_salt(id)
-            .selected_text(selected)
-            .icon(style::combo_arrow_icon)
-            .width(width)
+        combo_box(id, selected, width)
             .show_ui(ui, |ui| {
                 for (index, ((candidate, _), name)) in values.iter().zip(&names).enumerate() {
                     let job = preview_job(ui, name, previews[index], name_col_w);

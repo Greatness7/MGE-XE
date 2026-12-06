@@ -3,23 +3,25 @@ use std::borrow::Cow;
 use rust_i18n::{available_locales, set_locale, t};
 
 pub const AUTO_LOCALE: &str = "auto";
-pub const FALLBACK_LOCALE: &str = "en";
+const FALLBACK_LOCALE: &str = "en";
 const LOCALE_OVERRIDE: &str = "MGEGUI_LOCALE";
 
 pub fn initialize() {
-    let locale = override_locale()
-        .or_else(|| resolve_system_locale(sys_locale::get_locale().as_deref()))
-        .unwrap_or_else(|| FALLBACK_LOCALE.into());
-    set_locale(&locale);
+    select_locale(None);
 }
 
 pub fn apply_saved_locale(saved: &mut String) {
     let (normalized, selected) = normalize_saved_locale(saved);
     *saved = normalized;
+    select_locale(selected);
+}
 
+/// The environment override wins over the saved choice, which wins over the
+/// operating-system locale.
+fn select_locale(selected: Option<String>) {
     let locale = override_locale()
         .or(selected)
-        .or_else(|| resolve_system_locale(sys_locale::get_locale().as_deref()))
+        .or_else(system_locale)
         .unwrap_or_else(|| FALLBACK_LOCALE.into());
     set_locale(&locale);
 }
@@ -50,8 +52,8 @@ fn override_locale() -> Option<String> {
     std::env::var(LOCALE_OVERRIDE).ok().and_then(|locale| reduce_locale(&locale))
 }
 
-fn resolve_system_locale(locale: Option<&str>) -> Option<String> {
-    locale.and_then(reduce_locale)
+fn system_locale() -> Option<String> {
+    sys_locale::get_locale().as_deref().and_then(reduce_locale)
 }
 
 fn available_locale(locale: &str) -> Option<String> {

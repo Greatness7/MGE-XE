@@ -206,7 +206,7 @@ fn lighting_and_shadows_card(
             t!("distant.lighting.solar_shadows").as_ref(),
             |ui| {
                 ui.add_enabled_ui(enablement.sun_shadows, |ui| {
-                    combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, Some(110.0))
+                    combo_index_localized_sized(ui, "shadow_map_resolution", &mut detail, SHADOW_DETAIL, 110.0)
                 })
                 .inner
             },
@@ -222,13 +222,7 @@ fn lighting_and_shadows_card(
             t!("distant.lighting.per_pixel").as_ref(),
             |ui| {
                 ui.add_enabled_ui(enablement.per_pixel, |ui| {
-                    combo_value_localized_sized(
-                        ui,
-                        "ppl_mode",
-                        &mut settings.per_pixel_mode,
-                        &config::PPL_VALUES,
-                        Some(110.0),
-                    )
+                    combo_value_localized_sized(ui, "ppl_mode", &mut settings.per_pixel_mode, &config::PPL_VALUES, 110.0)
                 })
                 .inner
             },
@@ -264,7 +258,7 @@ fn automatic_distances_card(ui: &mut Ui, settings: &mut GuiSettings, enablement:
         ui.add_enabled_ui(enablement.auto_distances, |ui| {
             let width = ui.available_width();
             if let Some(response) =
-                combo_index_localized_sized(ui, "auto_distance_mode", &mut mode, AUTO_DISTANCE_MODES, Some(width))
+                combo_index_localized_sized(ui, "auto_distance_mode", &mut mode, AUTO_DISTANCE_MODES, width)
             {
                 // A combo cannot carry per-item tooltips, so describe the current mode.
                 tooltip(response, t!(AUTO_DISTANCE_MODE_TIPS[mode]));
@@ -272,6 +266,34 @@ fn automatic_distances_card(ui: &mut Ui, settings: &mut GuiSettings, enablement:
         });
         settings.auto_distance_mode = mode.min(2) as u8;
     });
+}
+
+/// A far-tier row of the statics card: the minimum size, then the end distance.
+///
+/// Not `range_row`: auto distances leaves the minimum sizes editable while
+/// disabling the end distances. Not `labeled_row` either: its right-to-left
+/// layout reverses egui's creation-order tab traversal.
+fn static_tier_row(
+    ui: &mut Ui,
+    label: &str,
+    min_size: &mut f32,
+    end_distance: DragValue<'_>,
+    end_enabled: bool,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let avail = ui.available_width();
+        let needed = SPIN_W * 2.0 + ui.spacing().item_spacing.x;
+        ui.add_space((avail - needed).max(0.0));
+        spinner_width(ui, SPIN_W);
+        ui.add(
+            DragValue::new(min_size)
+                .range(STATIC_MIN_SIZE_RANGE.0..=STATIC_MIN_SIZE_RANGE.1)
+                .speed(1.0),
+        );
+        ui.add_enabled(end_enabled, end_distance);
+    })
+    .response
 }
 
 fn distant_statics_card(
@@ -313,48 +335,24 @@ fn distant_statics_card(
                 }),
                 t!("distant.statics.near_tip"),
             );
-            // Not `range_row`: auto distances leaves the minimum
-            // sizes editable while disabling the end distances.
-            // Not `labeled_row` either: its right-to-left layout
-            // reverses egui's creation-order tab traversal.
             tooltip(
-                ui.horizontal(|ui| {
-                    ui.label(t!("distant.statics.far").as_ref());
-                    let avail = ui.available_width();
-                    let needed = SPIN_W * 2.0 + ui.spacing().item_spacing.x;
-                    ui.add_space((avail - needed).max(0.0));
-                    spinner_width(ui, SPIN_W);
-                    ui.add(
-                        egui::DragValue::new(&mut settings.far_static_min_size)
-                            .range(STATIC_MIN_SIZE_RANGE.0..=STATIC_MIN_SIZE_RANGE.1)
-                            .speed(1.0),
-                    );
-                    ui.add_enabled(
-                        enablement.manual,
-                        distance(&mut settings.far_static_end, FAR_STATIC_END_RANGE),
-                    );
-                })
-                .response,
+                static_tier_row(
+                    ui,
+                    t!("distant.statics.far").as_ref(),
+                    &mut settings.far_static_min_size,
+                    distance(&mut settings.far_static_end, FAR_STATIC_END_RANGE),
+                    enablement.manual,
+                ),
                 t!("distant.statics.far_tip"),
             );
             tooltip(
-                ui.horizontal(|ui| {
-                    ui.label(t!("distant.statics.very_far").as_ref());
-                    let avail = ui.available_width();
-                    let needed = SPIN_W * 2.0 + ui.spacing().item_spacing.x;
-                    ui.add_space((avail - needed).max(0.0));
-                    spinner_width(ui, SPIN_W);
-                    ui.add(
-                        egui::DragValue::new(&mut settings.very_far_static_min_size)
-                            .range(STATIC_MIN_SIZE_RANGE.0..=STATIC_MIN_SIZE_RANGE.1)
-                            .speed(1.0),
-                    );
-                    ui.add_enabled(
-                        enablement.manual,
-                        distance(&mut settings.very_far_static_end, VERY_FAR_STATIC_END_RANGE),
-                    );
-                })
-                .response,
+                static_tier_row(
+                    ui,
+                    t!("distant.statics.very_far").as_ref(),
+                    &mut settings.very_far_static_min_size,
+                    distance(&mut settings.very_far_static_end, VERY_FAR_STATIC_END_RANGE),
+                    enablement.manual,
+                ),
                 t!("distant.statics.very_far_tip"),
             );
         });
@@ -423,7 +421,7 @@ fn fog_card(ui: &mut Ui, settings: &mut FogSettings, enablement: DistantEnableme
 }
 
 impl GuiApp {
-    pub(crate) fn show_distant_land(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    pub(crate) fn show_distant_land(&mut self, ui: &mut Ui) {
         // Why an unusable generated set cannot be turned on, carried twice: as
         // a hover tooltip, so the reason is legible before the click, and
         // through `set_error` on the bounced tick.

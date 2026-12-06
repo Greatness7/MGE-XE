@@ -106,7 +106,7 @@ pub(crate) struct GeneratorState {
     /// and the index is re-bounds-checked on use rather than kept in step.
     pub(crate) override_selected: Option<usize>,
     /// Footer "Force rebuild": a run-only modifier, never persisted. Cleared from
-    /// the saved file by `job::save`'s `finalize_for_persist`.
+    /// the saved file by `job::serialize_for_persist`.
     pub(crate) force_rebuild: bool,
     /// Set when the user consented to replacing an incompatible live tree. That
     /// tree must not then serve as a generation cache, so the run, and only the
@@ -463,7 +463,7 @@ impl GuiApp {
         resolve_generation_job_paths(&mut run, &root);
         // The footer checkbox, plus the precheck's verdict: an incompatible live
         // tree the user agreed to replace must not also be read back as a cache.
-        // Both apply to the run job only, because `finalize_for_persist` already
+        // Both apply to the run job only, because `serialize_for_persist` already
         // stripped `force_rebuild` from the file, so startup generation never
         // inherits either.
         run.settings.force_rebuild = generator.force_rebuild || generator.cache_source_incompatible;

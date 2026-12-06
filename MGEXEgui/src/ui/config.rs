@@ -7,7 +7,7 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use crate::{
-    app::GuiApp,
+    app::{GuiApp, load_warnings},
     localization::{self, AUTO_LOCALE},
     platform, style,
 };
@@ -326,26 +326,15 @@ impl GuiApp {
                     self.settings = settings;
                     self.sync_derived_settings();
                     let job_load = crate::job::load(self.store.root());
+                    let warnings = load_warnings(&self.store, &job_load);
                     self.job = job_load.job;
                     self.job_writes_disabled = job_load.error.is_some();
                     if let Some(error) = job_load.error {
                         self.set_error(error);
+                    } else if warnings.is_empty() {
+                        self.set_success(t!("messages.config_reloaded"));
                     } else {
-                        let mut warnings = self
-                            .store
-                            .warnings()
-                            .iter()
-                            .map(|warning| format!("{}: {}", warning.path, warning.message))
-                            .collect::<Vec<_>>();
-                        warnings.extend(job_load.warnings);
-                        if job_load.legacy_present {
-                            warnings.push(t!("generator.messages.legacy_job_notice").into_owned());
-                        }
-                        if warnings.is_empty() {
-                            self.set_success(t!("messages.config_reloaded"));
-                        } else {
-                            self.set_warning(warnings.join("\n"));
-                        }
+                        self.set_warning(warnings.join("\n"));
                     }
                 }
                 Err(error) => self.set_error(t!("messages.reload_failed", error = format!("{error:#}"))),

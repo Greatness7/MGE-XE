@@ -119,7 +119,8 @@ impl MorrowindProfile {
         self.set_f32("LightAttenuation", "LinearValue", settings.light_linear)?;
         self.set_bool01("LightAttenuation", "UseQuadratic", true)?;
         self.set_f32("LightAttenuation", "QuadraticValue", settings.light_quadratic)?;
-        self.flush()
+        self.flush();
+        Ok(())
     }
 
     pub fn get_i32(&self, section: &str, key: &str, default: i32) -> Result<i32> {
@@ -191,11 +192,10 @@ impl MorrowindProfile {
         Ok(())
     }
 
-    fn flush(&self) -> Result<()> {
+    fn flush(&self) {
         // The documented flush form intentionally returns zero whether the
         // cache flushes or the call fails, so there is no success bit to test.
         unsafe { WritePrivateProfileStringA(std::ptr::null(), std::ptr::null(), std::ptr::null(), PROFILE_PATH.as_ptr()) };
-        Ok(())
     }
 }
 

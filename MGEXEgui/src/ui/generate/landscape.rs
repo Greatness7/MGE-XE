@@ -27,10 +27,6 @@ use super::{
     widgets::{capped_size_options, field, selectable_value, size_combo},
 };
 
-/// Width of the two power-of-two size combos. Sized for `16384` plus the arrow,
-/// and shared so the left column's two rows land on one edge.
-const SIZE_COMBO_W: f32 = 84.0;
-
 /// The detail combo width. Pinned rather than stretched: a combo left to fill a
 /// `split` column re-flows every time the window is resized while its content
 /// never needs the room.
@@ -80,7 +76,6 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
                             "gen_terrain_texture_size",
                             max_terrain_texture_size,
                             SUPPORTED_TERRAIN_TEXTURE_SIZES,
-                            SIZE_COMBO_W,
                         );
                         ui.label(t!("generator.units.texels"));
                     },
@@ -95,13 +90,7 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
                     )
                     .as_ref(),
                     |ui| {
-                        size_combo(
-                            ui,
-                            "gen_terrain_atlas_size",
-                            max_terrain_atlas_size,
-                            &atlas_options,
-                            SIZE_COMBO_W,
-                        );
+                        size_combo(ui, "gen_terrain_atlas_size", max_terrain_atlas_size, &atlas_options);
                         ui.label(t!("generator.units.texels"));
                     },
                 );

@@ -187,7 +187,7 @@ impl GuiApp {
 #[cfg(test)]
 mod keyboard_tests {
     use super::*;
-    use crate::input::{KEYBOARD_ROWS, input_label};
+    use crate::input::{KEY_NAMES, input_label};
     use mge_config::INPUT_COUNT;
 
     #[test]
@@ -221,7 +221,7 @@ mod keyboard_tests {
             assert_ne!(
                 input_label(key.code),
                 format!("0x{:02X}", key.code),
-                "{} ({:#04x}) is missing from KEYBOARD_ROWS",
+                "{} ({:#04x}) is missing from KEY_NAMES",
                 key.label,
                 key.code,
             );
@@ -234,6 +234,6 @@ mod keyboard_tests {
         // the mouse codes carried for the macro editor must not be offered.
         let remappable = MACRO_KEYS.iter().filter(|key| key.code < 256).count();
         assert_eq!(remappable + 10, MACRO_KEYS.len());
-        assert!(KEYBOARD_ROWS.iter().flat_map(|row| row.iter()).count() >= remappable);
+        assert!(KEY_NAMES.len() >= remappable);
     }
 }

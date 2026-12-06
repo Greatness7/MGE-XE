@@ -16,7 +16,7 @@ use distantland::{
     DEFAULT_STATIC_ATLAS_MAX_SIZE, GenerationSettings, SUPPORTED_STATIC_ATLAS_SIZES, SUPPORTED_STATIC_TEXTURE_LONG_SIZES,
     SUPPORTED_STATIC_TEXTURE_SHORT_SIZES,
 };
-use eframe::egui::{Align, Button, DragValue, Frame, Id, Layout, ScrollArea, Ui, Vec2, vec2};
+use eframe::egui::{Align, Button, DragValue, Id, Layout, ScrollArea, Ui, Vec2, vec2};
 use rust_i18n::t;
 
 use crate::{
@@ -26,15 +26,11 @@ use crate::{
 
 use super::{
     GeneratorState,
-    widgets::{capped_size_options, columns, columns_equal_height, field, float_spinner, selectable_label, size_combo},
+    widgets::{
+        COMMAND_COLUMN_W, capped_size_options, columns, columns_equal_height, field, float_spinner, list_box,
+        selectable_label, size_combo,
+    },
 };
-
-/// Width of the size combos, shared with the Landscape page so the two read as
-/// one control rather than two that happen to list numbers.
-const SIZE_COMBO_W: f32 = 84.0;
-
-/// Width of the override-list command column, matching the Plugins page's.
-const COMMAND_WIDTH: f32 = 156.0;
 
 /// Height of the override-file list, four rows at the current density.
 const LIST_HEIGHT: f32 = 92.0;
@@ -161,7 +157,6 @@ fn texture_card(ui: &mut Ui, settings: &mut GenerationSettings, max_texture_dime
                         "gen_static_texture_short",
                         &mut settings.max_static_texture_short_axis,
                         SUPPORTED_STATIC_TEXTURE_SHORT_SIZES,
-                        SIZE_COMBO_W,
                     );
                     ui.label(t!("generator.units.texels"));
                 },
@@ -176,7 +171,6 @@ fn texture_card(ui: &mut Ui, settings: &mut GenerationSettings, max_texture_dime
                         "gen_static_texture_long",
                         &mut settings.max_static_texture_long_axis,
                         SUPPORTED_STATIC_TEXTURE_LONG_SIZES,
-                        SIZE_COMBO_W,
                     );
                     ui.label(t!("generator.units.texels"));
                 },
@@ -195,7 +189,6 @@ fn texture_card(ui: &mut Ui, settings: &mut GenerationSettings, max_texture_dime
                         "gen_static_atlas_size",
                         &mut settings.max_static_atlas_size,
                         &atlas_options,
-                        SIZE_COMBO_W,
                     );
                     ui.label(t!("generator.units.texels"));
                 },
@@ -241,46 +234,35 @@ fn override_group(ui: &mut Ui, settings: &mut GenerationSettings, selected: &mut
     style::card_enabled(ui, settings.use_override_list, t!("generator.statics.override_lists"), |ui| {
         ui.horizontal_top(|ui| {
             let gap = ui.spacing().item_spacing.x;
-            let list_width = (ui.available_width() - COMMAND_WIDTH - gap).max(160.0);
+            let list_width = (ui.available_width() - COMMAND_COLUMN_W - gap).max(160.0);
             override_list(ui, &settings.override_files, selected, vec2(list_width, LIST_HEIGHT));
-            override_commands(ui, settings, selected, error, vec2(COMMAND_WIDTH, LIST_HEIGHT));
+            override_commands(ui, settings, selected, error, vec2(COMMAND_COLUMN_W, LIST_HEIGHT));
         });
     });
 }
 
 fn override_list(ui: &mut Ui, files: &[PathBuf], selected: &mut Option<usize>, size: Vec2) {
-    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-        Frame::new()
-            .fill(ui.visuals().extreme_bg_color)
-            .stroke(ui.visuals().widgets.inactive.bg_stroke)
-            .inner_margin(4)
-            .show(ui, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("generator_override_files")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if files.is_empty() {
-                            style::hint(ui, t!("generator.statics.no_overrides"));
-                            return;
-                        }
-                        for (index, path) in files.iter().enumerate() {
-                            // The row shows the file name while the setting keeps
-                            // the full path; the path is the tooltip, so two
-                            // files of the same name in different folders stay
-                            // tellable apart.
-                            let name = path
-                                .file_name()
-                                .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
-                                .into_owned();
-                            if selectable_label(ui, *selected == Some(index), name)
-                                .on_hover_text(path.display().to_string())
-                                .clicked()
-                            {
-                                *selected = Some(index);
-                            }
-                        }
-                    });
-            });
+    list_box(ui, size, "generator_override_files", |ui| {
+        if files.is_empty() {
+            style::hint(ui, t!("generator.statics.no_overrides"));
+            return;
+        }
+        for (index, path) in files.iter().enumerate() {
+            // The row shows the file name while the setting keeps
+            // the full path; the path is the tooltip, so two
+            // files of the same name in different folders stay
+            // tellable apart.
+            let name = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
+                .into_owned();
+            if selectable_label(ui, *selected == Some(index), name)
+                .on_hover_text(path.display().to_string())
+                .clicked()
+            {
+                *selected = Some(index);
+            }
+        }
     });
 }
 

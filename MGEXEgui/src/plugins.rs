@@ -22,7 +22,7 @@ pub(crate) enum PluginKind {
 }
 
 impl PluginKind {
-    fn from_filename(name: &str) -> Option<Self> {
+    pub(crate) fn from_filename(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".esm") {
             Some(Self::Esm)
@@ -238,7 +238,7 @@ impl PluginUniverse {
     /// Sorting is display-only by design.
     pub(crate) fn write_into(&self, job: &mut GenerationJob) {
         let mut picked: Vec<&PluginEntry> = self.entries.iter().filter(|entry| entry.enabled).collect();
-        picked.sort_by_key(|entry| load_order_key(entry));
+        picked.sort_by_key(|entry| entry.sort_key_load_order());
         // Always `Some`: an empty selection is a distinct state from "MGE XE has
         // never recorded one", and `save` refuses to write the former.
         job.plugins = Some(picked.into_iter().map(|entry| entry.full_path.clone()).collect());
@@ -262,13 +262,13 @@ impl PluginUniverse {
         // a master sorts after its dependent, and then the reference is attributed
         // to the wrong plugin and an override or delete silently no-ops.
         //
-        // `load_order_key` puts every ESM ahead of every ESP, which is the
+        // `sort_key_load_order` puts every ESM ahead of every ESP, which is the
         // realistic dependency case; the residual esp-patches-esp case still
         // reports `grass_plugin_master_after_dependent`. It is also deterministic,
         // which `scan_universe`'s `HashMap` order is not, so the byte-idempotent
         // job writer is unaffected.
         let mut grass: Vec<&PluginEntry> = self.entries.iter().filter(|entry| entry.grass).collect();
-        grass.sort_by_key(|entry| load_order_key(entry));
+        grass.sort_by_key(|entry| entry.sort_key_load_order());
         // `None` rather than an empty list, as with `data_dirs`: an unused
         // feature leaves nothing behind in the saved job. Both forms validate.
         job.grass_plugins = (!grass.is_empty()).then(|| grass.into_iter().map(|entry| entry.full_path.clone()).collect());
@@ -312,18 +312,6 @@ fn enforce_grass_wins(entries: &mut [PluginEntry]) {
     }
 }
 
-/// Morrowind's own load-order rule: masters first, then by file mtime, matching
-/// `distantland`'s `load_order_sorter`. The filename tiebreak is ours: the
-/// scan comes out of a `HashMap`, so equal mtimes would otherwise order
-/// arbitrarily from run to run.
-fn load_order_key(entry: &PluginEntry) -> (bool, SystemTime, String) {
-    (
-        entry.kind != PluginKind::Esm,
-        entry.modified,
-        entry.file_name.to_ascii_lowercase(),
-    )
-}
-
 /// The three [`SortMode`] orderings, exposed for a view that sorts an index
 /// projection instead of `entries` itself.
 ///
@@ -340,29 +328,20 @@ impl PluginEntry {
         (self.kind.sort_rank(), self.sort_key_name())
     }
 
+    /// Morrowind's own load-order rule: masters first, then by file mtime, matching
+    /// `distantland`'s `load_order_sorter`. The filename tiebreak is ours: the
+    /// scan comes out of a `HashMap`, so equal mtimes would otherwise order
+    /// arbitrarily from run to run.
     pub(crate) fn sort_key_load_order(&self) -> (bool, SystemTime, String) {
-        load_order_key(self)
+        (self.kind != PluginKind::Esm, self.modified, self.sort_key_name())
     }
 }
 
 fn apply_sort(entries: &mut [PluginEntry], sort: SortMode) {
     match sort {
-        SortMode::Name => entries.sort_by_key(|entry| entry.file_name.to_ascii_lowercase()),
-        SortMode::Type => entries.sort_by(|a, b| {
-            a.kind
-                .sort_rank()
-                .cmp(&b.kind.sort_rank())
-                .then_with(|| a.file_name.to_ascii_lowercase().cmp(&b.file_name.to_ascii_lowercase()))
-        }),
-        SortMode::LoadOrder => entries.sort_by_key(load_order_key),
-    }
-}
-
-fn resolve_job_dir(root: &Path, dir: &Path) -> PathBuf {
-    if dir.is_absolute() {
-        dir.to_path_buf()
-    } else {
-        root.join(dir)
+        SortMode::Name => entries.sort_by_key(PluginEntry::sort_key_name),
+        SortMode::Type => entries.sort_by_key(PluginEntry::sort_key_type),
+        SortMode::LoadOrder => entries.sort_by_key(PluginEntry::sort_key_load_order),
     }
 }
 
@@ -376,7 +355,8 @@ fn extra_dirs_from_job(root: &Path, job: &GenerationJob) -> Vec<PathBuf> {
     let base = root.join("Data Files");
     let mut extras: Vec<PathBuf> = Vec::new();
     for dir in data_dirs {
-        let resolved = resolve_job_dir(root, dir);
+        // A saved relative path is relative to the install; `join` keeps an absolute one as is.
+        let resolved = root.join(dir);
         if same_path(&resolved, &base) || !resolved.is_dir() {
             continue;
         }
@@ -445,11 +425,8 @@ fn scan_universe(root: &Path, extras: &[PathBuf]) -> Vec<PluginEntry> {
 /// the user just picks by hand.
 fn seed_from_active(root: &Path, extras: &[PathBuf], entries: &mut [PluginEntry]) {
     let dirs = all_data_dirs(root, extras);
-    let active: HashSet<String> = match parse_morrowind_game_files_with_data_dirs(&ini_path(root), &dirs) {
-        Ok(paths) => paths
-            .iter()
-            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase()))
-            .collect(),
+    let active = match parse_morrowind_game_files_with_data_dirs(&ini_path(root), &dirs) {
+        Ok(paths) => file_names(&paths),
         Err(_) => HashSet::new(),
     };
 
@@ -892,7 +869,7 @@ mod tests {
         universe.write_into(&mut job);
 
         // The grass list is resolved in the order written, so a master must
-        // precede anything that lists it in `MAST`. `load_order_key` puts every
+        // precede anything that lists it in `MAST`. `sort_key_load_order` puts every
         // ESM first. Deterministic too, so the scan's `HashMap` order never
         // reaches the byte-idempotent job writer.
         assert_eq!(job.grass_plugins, Some(vec![zzz, rem]));

@@ -13,7 +13,7 @@ use distantland::{MGE_DL_VERSION, OutputPaths, mge_xe::usage_data::load_usage_da
 ///
 /// Note the contract does **not** require the terrain package. A tree
 /// generated with `generate_terrain = false` is legitimately complete.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DistantLandStatus {
     pub version: Option<u8>,
     pub supported_version: bool,
@@ -53,7 +53,8 @@ impl DistantLandStatus {
     }
 }
 
-fn read_version(path: &Path) -> Option<u8> {
+/// The version marker's single byte, or `None` when the file is missing or not exactly one byte.
+pub(crate) fn read_version(path: &Path) -> Option<u8> {
     let bytes = fs::read(path).ok()?;
     (bytes.len() == 1).then_some(bytes[0])
 }

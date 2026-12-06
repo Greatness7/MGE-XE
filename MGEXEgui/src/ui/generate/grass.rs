@@ -19,16 +19,14 @@
 //! [`crate::plugins::PluginUniverse::write_into`] emits
 //! it by load-order key so a grass master precedes its dependents.
 
-use eframe::egui::{Align, Button, Frame, Layout, RichText, ScrollArea, Ui, Vec2, vec2};
+use eframe::egui::{Align, Button, Layout, RichText, Ui, Vec2, vec2};
 use rust_i18n::t;
 
 use crate::{plugins::SortMode, style, ui::tooltip};
 
 use super::GeneratorState;
 use super::dirs::PluginDirsEditor;
-
-/// Matches the Plugins page's column so the two tabs' lists line up.
-const COLUMN_WIDTH: f32 = 156.0;
+use super::widgets::{COMMAND_COLUMN_W, list_box, sort_group};
 
 pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
     let visible = visible_rows(generator);
@@ -65,9 +63,9 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
 
     ui.horizontal_top(|ui| {
         let gap = ui.spacing().item_spacing.x;
-        let list_width = (ui.available_width() - COLUMN_WIDTH - gap).max(160.0);
+        let list_width = (ui.available_width() - COMMAND_COLUMN_W - gap).max(160.0);
         candidate_list(ui, generator, &visible, vec2(list_width, body_height));
-        command_column(ui, generator, vec2(COLUMN_WIDTH, body_height));
+        command_column(ui, generator, vec2(COMMAND_COLUMN_W, body_height));
     });
 
     ui.add_space(4.0);
@@ -104,37 +102,26 @@ fn visible_rows(generator: &GeneratorState) -> Vec<usize> {
 }
 
 fn candidate_list(ui: &mut Ui, generator: &mut GeneratorState, visible: &[usize], size: Vec2) {
-    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-        Frame::new()
-            .fill(ui.visuals().extreme_bg_color)
-            .stroke(ui.visuals().widgets.inactive.bg_stroke)
-            .inner_margin(4)
-            .show(ui, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("generator_grass_list")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if visible.is_empty() {
-                            empty_state(ui, generator);
-                            return;
-                        }
-                        // Always live, and never inert for being in the load
-                        // order: this tab is the authority now (`enforce_grass_wins`),
-                        // so picking a plugin here takes it *out* of the load
-                        // order rather than being refused because it is in one.
-                        // That is also the only way to reach an active
-                        // groundcover plugin once the Plugins tab is read-only.
-                        let mut changed = false;
-                        for &index in visible {
-                            let entry = &mut generator.universe.entries[index];
-                            let path = entry.full_path.display().to_string();
-                            changed |= tooltip(ui.checkbox(&mut entry.grass, &entry.file_name), path).changed();
-                        }
-                        if changed {
-                            generator.universe.refresh_enabled();
-                        }
-                    });
-            });
+    list_box(ui, size, "generator_grass_list", |ui| {
+        if visible.is_empty() {
+            empty_state(ui, generator);
+            return;
+        }
+        // Always live, and never inert for being in the load
+        // order: this tab is the authority now (`enforce_grass_wins`),
+        // so picking a plugin here takes it *out* of the load
+        // order rather than being refused because it is in one.
+        // That is also the only way to reach an active
+        // groundcover plugin once the Plugins tab is read-only.
+        let mut changed = false;
+        for &index in visible {
+            let entry = &mut generator.universe.entries[index];
+            let path = entry.full_path.display().to_string();
+            changed |= tooltip(ui.checkbox(&mut entry.grass, &entry.file_name), path).changed();
+        }
+        if changed {
+            generator.universe.refresh_enabled();
+        }
     });
 }
 
@@ -186,31 +173,9 @@ fn command_column(ui: &mut Ui, generator: &mut GeneratorState, size: Vec2) {
         }
 
         ui.add_space(6.0);
-        sort_group(ui, generator, size.x);
-    });
-}
-
-/// The Plugins page's sort control over this page's own [`SortMode`].
-///
-/// `by load order` is not decoration here: grass plugins can be masters, and the
-/// masters-first component of that key is what decides resolution inside the
-/// list, so this view can be made to match what gets written.
-fn sort_group(ui: &mut Ui, generator: &mut GeneratorState, width: f32) {
-    Frame::group(ui.style()).show(ui, |ui| {
-        ui.set_width(width - 2.0 * ui.spacing().item_spacing.x);
-        ui.label(RichText::new(t!("generator.plugins.sort_view")).color(style::MUTED));
-        let sort = &mut generator.grass_sort;
-        tooltip(
-            ui.radio_value(sort, SortMode::Name, t!("generator.plugins.sort_name")),
-            t!("generator.grass.sort_tip"),
-        );
-        tooltip(
-            ui.radio_value(sort, SortMode::Type, t!("generator.plugins.sort_type")),
-            t!("generator.grass.sort_tip"),
-        );
-        tooltip(
-            ui.radio_value(sort, SortMode::LoadOrder, t!("generator.plugins.sort_load_order")),
-            t!("generator.grass.sort_tip"),
-        );
+        // `by load order` is not decoration here: grass plugins can be masters, and the
+        // masters-first component of that key is what decides resolution inside the
+        // list, so this view can be made to match what gets written.
+        sort_group(ui, &mut generator.grass_sort, size.x, &t!("generator.grass.sort_tip"));
     });
 }

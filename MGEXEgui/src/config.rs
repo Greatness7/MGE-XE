@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mge_config::{
-    Anisotropy, AntiAliasing, ConfigDocument, DRAW_DISTANCE_RANGE, FogMode, PerPixelMode, STATIC_MIN_SIZE_RANGE,
+    Anisotropy, AntiAliasing, ConfigDocument, DRAW_DISTANCE_RANGE, FOV_RANGE, FogMode, PerPixelMode, STATIC_MIN_SIZE_RANGE,
     ScreenshotFormat, ScreenshotSuffix, Settings, VSync,
 };
 use rust_i18n::t;
@@ -14,7 +14,6 @@ use crate::{
 
 pub const VERSION_NUMBER: &str = env!("CARGO_PKG_VERSION");
 pub const VERSION_STRING: &str = concat!("MGE-XE G7 Fork v", env!("CARGO_PKG_VERSION"));
-pub const CONFIG_SCHEMA_VERSION: u32 = mge_config::SCHEMA_VERSION;
 
 /// Localization keys for the weather rows, in `WeatherSet::as_array` order.
 pub const WEATHER_NAMES: [&str; 10] = [
@@ -75,11 +74,8 @@ pub fn auto_fov_degrees(width: u32, height: u32) -> f32 {
     let fov = 2.0 * ((aspect / (4.0 / 3.0)) * half_base.tan()).atan();
     // The spinner and the schema both bound FOV to 5..=150; an extreme
     // resolution must not park an out-of-range value in the TOML.
-    (fov.to_degrees() as f32).clamp(FOV_MIN, FOV_MAX)
+    (fov.to_degrees() as f32).clamp(FOV_RANGE.0, FOV_RANGE.1)
 }
-
-pub const FOV_MIN: f32 = mge_config::FOV_RANGE.0;
-pub const FOV_MAX: f32 = mge_config::FOV_RANGE.1;
 
 /// Recompute the FOV from the screen size when Auto FOV is on. Call after
 /// anything that changes either the tick or the resolution it derives from.
@@ -327,7 +323,7 @@ mod tests {
         // Degenerate input must not produce NaN.
         assert_eq!(auto_fov_degrees(1920, 0), 75.0);
         // Extremes stay inside the spinner/schema range.
-        assert!((FOV_MIN..=FOV_MAX).contains(&auto_fov_degrees(15360, 1080)));
+        assert!((FOV_RANGE.0..=FOV_RANGE.1).contains(&auto_fov_degrees(15360, 1080)));
     }
 
     #[test]

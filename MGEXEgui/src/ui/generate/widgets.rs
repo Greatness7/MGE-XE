@@ -6,9 +6,14 @@
 //! because these pages are two narrow columns and nearly every field carries a
 //! hint.
 
-use eframe::egui::{Align, ComboBox, DragValue, Id, Layout, Ui, vec2};
+use eframe::egui::{Align, ComboBox, DragValue, Frame, Id, Layout, RichText, ScrollArea, Ui, Vec2, vec2};
+use rust_i18n::t;
 
-use crate::{style, ui::SPIN_W, ui::spinner_width};
+use crate::{
+    plugins::SortMode,
+    style,
+    ui::{SPIN_W, spinner_width, tooltip},
+};
 
 /// Re-exported so the generator's pages reach the jitter-free selectables
 /// through their usual `super::widgets::` path. See
@@ -23,16 +28,22 @@ pub(super) use crate::ui::widgets::{selectable_label, selectable_value};
 /// limit`); an overflowing label pushes its own control off the shared line.
 const LABEL_W: f32 = 170.0;
 
+/// Width of the command column beside a list, shared by the Plugins, Grass, and
+/// Statics pages so their lists line up. The column's job is to keep its labels
+/// and ordering from moving.
+pub(super) const COMMAND_COLUMN_W: f32 = 156.0;
+
+/// Width of the power-of-two size combos, shared so they read as one control
+/// across pages. Sized for `16384` plus the arrow.
+const SIZE_COMBO_W: f32 = 84.0;
+
 /// A settings field: caption, control row, then a hint.
 ///
 /// The hint wraps, so the caption goes above the control rather than beside it.
-/// A few fields carry no hint; pass `""` for those rather than inventing one.
 pub(super) fn field(ui: &mut Ui, label: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
     ui.label(label);
     ui.horizontal(control);
-    if !hint.is_empty() {
-        style::hint(ui, hint);
-    }
+    style::hint(ui, hint);
 }
 
 /// A settings row: fixed-width label column, control, then a hint spanning the
@@ -58,9 +69,7 @@ pub(super) fn row(ui: &mut Ui, label: &str, hint: &str, control: impl FnOnce(&mu
         );
         control(ui);
     });
-    if !hint.is_empty() {
-        style::hint(ui, hint);
-    }
+    style::hint(ui, hint);
 }
 
 /// `count` even sub-columns, each with a plain top-down layout.
@@ -134,11 +143,11 @@ pub(super) fn float_spinner(ui: &mut Ui, value: &mut f32, min: f64, speed: f64) 
 /// text is formatted from the value and not looked up in the list. That is
 /// deliberate: showing the real value and letting the user pick a valid one
 /// beats silently rewriting a file the user has not asked to change.
-pub(super) fn size_combo(ui: &mut Ui, id: &'static str, value: &mut u32, options: &[u32], width: f32) {
+pub(super) fn size_combo(ui: &mut Ui, id: &'static str, value: &mut u32, options: &[u32]) {
     ComboBox::from_id_salt(id)
         .selected_text(value.to_string())
         .icon(style::combo_arrow_icon)
-        .width(width)
+        .width(SIZE_COMBO_W)
         .show_ui(ui, |ui| {
             for &option in options {
                 selectable_value(ui, value, option, option.to_string());
@@ -157,4 +166,43 @@ pub(super) fn capped_size_options(options: &'static [u32], max_texture_dimension
     };
     let capped: Vec<u32> = options.iter().copied().filter(|&size| size <= max).collect();
     if capped.is_empty() { options.to_vec() } else { capped }
+}
+
+/// A framed, scrolling list of `size`, with `rows` drawn inside the scroll area.
+pub(super) fn list_box(ui: &mut Ui, size: Vec2, id_salt: &'static str, rows: impl FnOnce(&mut Ui)) {
+    // `allocate_ui` alone would inherit the caller's horizontal layout and lay the
+    // rows out side by side.
+    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+        Frame::new()
+            .fill(ui.visuals().extreme_bg_color)
+            .stroke(ui.visuals().widgets.inactive.bg_stroke)
+            .inner_margin(4)
+            .show(ui, |ui| {
+                ScrollArea::vertical()
+                    .id_salt(id_salt)
+                    .auto_shrink([false, false])
+                    .show(ui, rows);
+            });
+    });
+}
+
+/// The "Sort view" radio group in a list page's command column, `tip` on each
+/// option. Returns whether the choice changed.
+pub(super) fn sort_group(ui: &mut Ui, sort: &mut SortMode, width: f32, tip: &str) -> bool {
+    Frame::group(ui.style())
+        .show(ui, |ui| {
+            ui.set_width(width - 2.0 * ui.spacing().item_spacing.x);
+            ui.label(RichText::new(t!("generator.plugins.sort_view")).color(style::MUTED));
+
+            let mut changed = false;
+            for (mode, label) in [
+                (SortMode::Name, "generator.plugins.sort_name"),
+                (SortMode::Type, "generator.plugins.sort_type"),
+                (SortMode::LoadOrder, "generator.plugins.sort_load_order"),
+            ] {
+                changed |= tooltip(ui.radio_value(sort, mode, t!(label)), tip).changed();
+            }
+            changed
+        })
+        .inner
 }

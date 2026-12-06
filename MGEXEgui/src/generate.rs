@@ -16,7 +16,7 @@ use distantland::{
 /// Number of `GenerationStage` variants, the denominator for the progress bar.
 pub const NUM_STAGES: u32 = 14;
 
-/// Worker → UI messages. Progress events arrive in pipeline order; exactly one
+/// Worker-to-UI messages. Progress events arrive in pipeline order; exactly one
 /// `Done` is sent, last, after which the sender is dropped.
 pub enum Message {
     /// A generation stage began. The UI maps this value to localized text.
@@ -60,14 +60,10 @@ fn run_worker(sender: &Sender<Message>, job: GenerationJob) -> Outcome {
     // Advisory pre-check: the real exclusive lock inside `ensure_generated` is
     // authoritative, so a probe error is not fatal. A held lock, though, is the
     // everyday "Morrowind is open" case and deserves the clear message.
-    if let Some(output_root) = job.output_root.as_deref() {
-        match output_has_live_session(output_root) {
-            Ok(true) => {
-                return Outcome::OutputInUse;
-            }
-            Ok(false) => {}
-            Err(_error) => {}
-        }
+    if let Some(output_root) = job.output_root.as_deref()
+        && output_has_live_session(output_root).is_ok_and(|live| live)
+    {
+        return Outcome::OutputInUse;
     }
 
     let mut reporter = ChannelReporter { sender: sender.clone() };
