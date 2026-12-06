@@ -12,7 +12,7 @@
 static void _stdcall onUIScaleInit() {
     auto mwBridge = MWBridge::get();
     auto hMainWnd = mwBridge->getWindowHandle();
-    auto gameOptions = static_cast<TES3::Game*>(mwBridge->getGameOptionsStruct());
+    auto gameOptions = TES3::Game::get();
 
     // Setup borderless window, if selected
     if (!gameOptions->fullscreen && Configuration.Borderless) {

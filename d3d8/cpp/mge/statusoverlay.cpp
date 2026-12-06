@@ -24,7 +24,7 @@ const D3DCOLOR colWhite = 0xffffffff, colRed = 0xffff2222, colShadow = 0xc000000
 const char* fontFace = "Lucida Console";
 const int fontHeight = 14;
 
-bool StatusOverlay::init(IDirect3DDevice9* device) {
+void StatusOverlay::init(IDirect3DDevice9* device) {
     D3DXCreateFont(device, fontHeight, 0, 400, 1, false, ANSI_CHARSET, OUT_DEFAULT_PRECIS,
                    DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, fontFace, &font);
     D3DXCreateSprite(device, &sprite);
@@ -32,7 +32,6 @@ bool StatusOverlay::init(IDirect3DDevice9* device) {
     statusRect = {8, 10, 635, 25};
     shadowRect = {statusRect.left+1, statusRect.top+1, statusRect.right+1, statusRect.bottom+1};
     fpsRect = {8, 35, 160, 50};
-    return true;
 }
 
 void StatusOverlay::release() {
@@ -40,7 +39,7 @@ void StatusOverlay::release() {
     font->Release();
 }
 
-void StatusOverlay::show(IDirect3DDevice9* device) {
+void StatusOverlay::show() {
     if (!(Configuration.MGEFlags & DISPLAY_MESSAGES)) {
         return;
     }

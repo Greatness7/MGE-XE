@@ -50,16 +50,17 @@ class PostShaders {
     static bool finishChainLoad(bool wait);
     static ID3DXEffect* createEffect(const char* path, ID3DXBuffer* bytecode);
     static std::unique_ptr<MGEShader> createShader(ID3DXEffect* effect, const char* name, DWORD timestamp, const char* path);
+    static bool checkShaderVersion(ID3DXEffect* effect);
+    static void initShader(MGEShader* shader);
+    static void loadShaderDependencies(MGEShader* shader);
+    static bool initBuffers();
+    static void evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, float dt);
 
 public:
     static bool init(IDirect3DDevice9* realDevice);
     static bool loadNewShader(const char* name);
     static bool updateShaderChain();
-    static bool checkShaderVersion(ID3DXEffect* effect);
-    static void initShader(MGEShader* shader);
-    static void loadShaderDependencies(MGEShader* shader);
     static void orderShaders();
-    static bool initBuffers();
     static void release();
     static bool chainWantsPointLights();
 
@@ -70,8 +71,6 @@ public:
     static bool setShaderVar(const char* shaderName, const char* varName, float x);
     static bool setShaderVar(const char* shaderName, const char* varName, float* v);
     static bool setShaderEnable(const char* shaderName, bool enable);
-
-    static void evalAdaptHDR(IDirect3DSurface9* source, int environmentFlags, float dt);
 
     static void shaderTime(MGEShaderUpdateFunc updateVarsFunc, int environmentFlags, float frameTime);
     static IDirect3DTexture9* borrowBuffer(int n);

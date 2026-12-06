@@ -13,10 +13,6 @@ namespace IPC {
 		m_writing(false)
 	{ }
 
-	VecBase::~VecBase() {
-		m_shared = nullptr;
-	}
-
 	void VecBase::start_write() {
 		m_writing = true;
 	}

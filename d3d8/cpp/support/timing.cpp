@@ -1,5 +1,5 @@
 
-#include "stdint.h"
+#include <cstdint>
 #include "timing.h"
 #include "winheader.h"
 

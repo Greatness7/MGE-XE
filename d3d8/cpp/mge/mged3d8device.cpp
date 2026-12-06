@@ -323,8 +323,8 @@ HRESULT _stdcall MGEProxyDevice::Present(const RECT* a, const RECT* b, HWND c, c
     DistantLand::beginDepthFrame();
 
     // Tick the frame-budgeted distant-land upload pump across idle menu/load
-    // frames (load-optimization Blocker 4). Runs after EndScene, so it is a safe
-    // point to create D3D resources. The budget keeps menu frames responsive.
+    // frames. Runs after EndScene, so it is a safe point to create D3D
+    // resources. The budget keeps menu frames responsive.
     if (DistantLand::pumpActive && !DistantLand::pumpDraining) {
         DistantLand::pumpUploadTick(DistantLand::kUploadPumpBudgetMs);
     } else if (!DistantLand::pumpDraining) {
@@ -434,7 +434,7 @@ HRESULT _stdcall MGEProxyDevice::EndScene() {
         DistantLand::checkCaptureScreenshot(true);
 
         StatusOverlay::setFPS(calcFPS());
-        StatusOverlay::show(realDevice);
+        StatusOverlay::show();
 
         isHUDComplete = true;
     }

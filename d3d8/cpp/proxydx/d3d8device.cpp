@@ -199,7 +199,6 @@ HRESULT _stdcall ProxyDevice::CopyRects(IDirect3DSurface8* a, const RECT* b, UIN
         } else {
             return realDevice->StretchRect(a_real, NULL, d_real, NULL, D3DTEXF_NONE);
         }
-    } else {
     }
 
     return UnusedFunction();
@@ -338,40 +337,47 @@ HRESULT _stdcall ProxyDevice::SetTexture(DWORD a, IDirect3DBaseTexture8* b) {
     return realDevice->SetTexture(a, currentTexture);
 }
 
+// D3D8 texture stage states that D3D9 moved to sampler states.
+static bool toSamplerState(D3DTEXTURESTAGESTATETYPE type, D3DSAMPLERSTATETYPE* sampler) {
+    switch (type) {
+    case D3DTSS_ADDRESSU:
+        *sampler = D3DSAMP_ADDRESSU;
+        return true;
+    case D3DTSS_ADDRESSV:
+        *sampler = D3DSAMP_ADDRESSV;
+        return true;
+    case D3DTSS_BORDERCOLOR:
+        *sampler = D3DSAMP_BORDERCOLOR;
+        return true;
+    case D3DTSS_MAGFILTER:
+        *sampler = D3DSAMP_MAGFILTER;
+        return true;
+    case D3DTSS_MINFILTER:
+        *sampler = D3DSAMP_MINFILTER;
+        return true;
+    case D3DTSS_MIPFILTER:
+        *sampler = D3DSAMP_MIPFILTER;
+        return true;
+    case D3DTSS_MIPMAPLODBIAS:
+        *sampler = D3DSAMP_MIPMAPLODBIAS;
+        return true;
+    case D3DTSS_MAXMIPLEVEL:
+        *sampler = D3DSAMP_MAXMIPLEVEL;
+        return true;
+    case D3DTSS_MAXANISOTROPY:
+        *sampler = D3DSAMP_MAXANISOTROPY;
+        return true;
+    case D3DTSS_ADDRESSW:
+        *sampler = D3DSAMP_ADDRESSW;
+        return true;
+    default:
+        return false;
+    }
+}
+
 HRESULT _stdcall ProxyDevice::GetTextureStageState(DWORD a, D3DTEXTURESTAGESTATETYPE b, DWORD* c) {
     D3DSAMPLERSTATETYPE sampler;
-    switch (b) {
-    case D3DTSS_ADDRESSU:
-        sampler = D3DSAMP_ADDRESSU;
-        break;
-    case D3DTSS_ADDRESSV:
-        sampler = D3DSAMP_ADDRESSV;
-        break;
-    case D3DTSS_BORDERCOLOR:
-        sampler = D3DSAMP_BORDERCOLOR;
-        break;
-    case D3DTSS_MAGFILTER:
-        sampler = D3DSAMP_MAGFILTER;
-        break;
-    case D3DTSS_MINFILTER:
-        sampler = D3DSAMP_MINFILTER;
-        break;
-    case D3DTSS_MIPFILTER:
-        sampler = D3DSAMP_MIPFILTER;
-        break;
-    case D3DTSS_MIPMAPLODBIAS:
-        sampler = D3DSAMP_MIPMAPLODBIAS;
-        break;
-    case D3DTSS_MAXMIPLEVEL:
-        sampler = D3DSAMP_MAXMIPLEVEL;
-        break;
-    case D3DTSS_MAXANISOTROPY:
-        sampler = D3DSAMP_MAXANISOTROPY;
-        break;
-    case D3DTSS_ADDRESSW:
-        sampler = D3DSAMP_ADDRESSW;
-        break;
-    default:
+    if (!toSamplerState(b, &sampler)) {
         return realDevice->GetTextureStageState(a, b, c);
     }
     return realDevice->GetSamplerState(a, sampler, c);
@@ -379,38 +385,7 @@ HRESULT _stdcall ProxyDevice::GetTextureStageState(DWORD a, D3DTEXTURESTAGESTATE
 
 HRESULT _stdcall ProxyDevice::SetTextureStageState(DWORD a, D3DTEXTURESTAGESTATETYPE b, DWORD c) {
     D3DSAMPLERSTATETYPE sampler;
-    switch (b) {
-    case D3DTSS_ADDRESSU:
-        sampler = D3DSAMP_ADDRESSU;
-        break;
-    case D3DTSS_ADDRESSV:
-        sampler = D3DSAMP_ADDRESSV;
-        break;
-    case D3DTSS_BORDERCOLOR:
-        sampler = D3DSAMP_BORDERCOLOR;
-        break;
-    case D3DTSS_MAGFILTER:
-        sampler = D3DSAMP_MAGFILTER;
-        break;
-    case D3DTSS_MINFILTER:
-        sampler = D3DSAMP_MINFILTER;
-        break;
-    case D3DTSS_MIPFILTER:
-        sampler = D3DSAMP_MIPFILTER;
-        break;
-    case D3DTSS_MIPMAPLODBIAS:
-        sampler = D3DSAMP_MIPMAPLODBIAS;
-        break;
-    case D3DTSS_MAXMIPLEVEL:
-        sampler = D3DSAMP_MAXMIPLEVEL;
-        break;
-    case D3DTSS_MAXANISOTROPY:
-        sampler = D3DSAMP_MAXANISOTROPY;
-        break;
-    case D3DTSS_ADDRESSW:
-        sampler = D3DSAMP_ADDRESSW;
-        break;
-    default:
+    if (!toSamplerState(b, &sampler)) {
         return realDevice->SetTextureStageState(a, b, c);
     }
     return realDevice->SetSamplerState(a, sampler, c);

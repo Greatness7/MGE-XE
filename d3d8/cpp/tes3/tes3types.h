@@ -202,7 +202,6 @@ struct Cell {
 
     bool getIsInterior() const { return (cellFlags & CellFlag::Interior) != 0; }
     bool getHasWater() const { return (cellFlags & CellFlag::HasWater) != 0; }
-    bool getSleepIsIllegal() const { return (cellFlags & CellFlag::SleepIsIllegal) != 0; }
     bool getBehavesAsExterior() const { return (cellFlags & CellFlag::BehavesAsExterior) != 0; }
 };
 static_assert(sizeof(Cell) == 0x94, "TES3::Cell failed size validation");

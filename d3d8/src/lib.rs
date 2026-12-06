@@ -35,16 +35,6 @@ pub unsafe extern "C" fn mge_config_open(path: *const c_char, out_document: *mut
     unsafe { mge_config::ffi::open(path, out_document) as u32 }
 }
 
-/// Closes and frees a configuration document created by [`mge_config_open`].
-///
-/// # Safety
-/// - `document` must be a valid pointer returned by [`mge_config_open`] or null.
-/// - The document pointer must not be used after being passed to this function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mge_config_close(document: *mut FfiDocument) {
-    unsafe { mge_config::ffi::close(document) }
-}
-
 /// Retrieves a numeric value at key `path`.
 ///
 /// # Safety

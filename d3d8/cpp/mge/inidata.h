@@ -1,7 +1,4 @@
 #pragma once
-#ifdef _CONF
-#ifndef _INIDATA_H_
-#define _INIDATA_H_
 
 #include "configinternal.h"
 
@@ -161,6 +158,3 @@ const iniSetting iniSettings[] = {
 #undef BUFFER
 #undef BIT
 #undef NUM
-
-#endif /* _INIDATA_H_ */
-#endif /* _CONF */

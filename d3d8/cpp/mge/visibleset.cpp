@@ -33,11 +33,11 @@ void VisibleSet::Render(IDirect3DDevice9* device,
 void VisibleSet::Render(IDirect3DDevice9* device,
                         ID3DXEffect* effect,
                         ID3DXEffect* effectPool,
-                        const D3DXHANDLE* texture_handle,
-                        const D3DXHANDLE* has_alpha_handle,
-                        const D3DXHANDLE* animate_uv_handle,
-                        const D3DXHANDLE* world_matrix_handle,
-                        const D3DXHANDLE* uv_bound_palette_handle,
+                        D3DXHANDLE texture_handle,
+                        D3DXHANDLE has_alpha_handle,
+                        D3DXHANDLE animate_uv_handle,
+                        D3DXHANDLE world_matrix_handle,
+                        D3DXHANDLE uv_bound_palette_handle,
                         unsigned int vertex_size,
                         bool parallelRead) {
     IDirect3DTexture9* last_texture = nullptr;
@@ -48,14 +48,11 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     // Identity rect, in the shader's lane order [min_v, max_u, min_u, max_v]. Bound when a
     // subset has no palette entry, so the atlas clamp degrades to a passthrough sample.
     static const D3DXVECTOR4 identityUvBound(0.0f, 1.0f, 0.0f, 1.0f);
-    const StaticUvBoundPaletteMap* palettes =
-        uv_bound_palette_handle ? &DistantLoaders::staticUvBoundPaletteMap() : nullptr;
+    const StaticUvBoundPaletteMap& palettes = DistantLoaders::staticUvBoundPaletteMap();
 
-    if (animate_uv_handle) {
-        effectPool->SetBool(*animate_uv_handle, false);
-    }
+    effectPool->SetBool(animate_uv_handle, false);
     if (has_alpha_handle) {
-        effectPool->SetBool(*has_alpha_handle, false);
+        effectPool->SetBool(has_alpha_handle, false);
     }
     else {
         device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
@@ -72,8 +69,8 @@ void VisibleSet::Render(IDirect3DDevice9* device,
             continue;
         }
 
-        if (texture_handle && last_texture != mesh.tex) {
-            effectPool->SetTexture(*texture_handle, mesh.tex);
+        if (last_texture != mesh.tex) {
+            effectPool->SetTexture(texture_handle, mesh.tex);
             last_texture = mesh.tex;
         }
 
@@ -84,7 +81,7 @@ void VisibleSet::Render(IDirect3DDevice9* device,
         if (mesh.hasAlpha != last_hasAlpha) {
             if (has_alpha_handle) {
                 // Depth-only rendering, control if texture alpha channel reads are required in shader
-                effectPool->SetBool(*has_alpha_handle, mesh.hasAlpha);
+                effectPool->SetBool(has_alpha_handle, mesh.hasAlpha);
             }
             else {
                 // World rendering, alpha test state is compatible with transparency supersampling, while clip() isn't
@@ -94,8 +91,8 @@ void VisibleSet::Render(IDirect3DDevice9* device,
         }
 
         // Set UV animation variables. Different objects may use the same texture, but animate differently
-        if (animate_uv_handle && mesh.animateUV != last_animateUV) {
-            effectPool->SetBool(*animate_uv_handle, mesh.animateUV);
+        if (mesh.animateUV != last_animateUV) {
+            effectPool->SetBool(animate_uv_handle, mesh.animateUV);
             last_animateUV = mesh.animateUV;
         }
 
@@ -107,25 +104,23 @@ void VisibleSet::Render(IDirect3DDevice9* device,
             // The palette is per-subset, and the vertex buffer is the subset's identity, so this
             // boundary is exactly where it changes. It already re-sets stream source, indices,
             // and usually the texture, so one small SetVectorArray rides along.
-            if (palettes) {
-                auto entry = palettes->find(mesh.vBuffer);
-                if (entry != palettes->end() && !entry->second.empty()) {
-                    effectPool->SetVectorArray(
-                        *uv_bound_palette_handle,
-                        entry->second.data(),
-                        static_cast<UINT>(entry->second.size())
-                    );
+            auto entry = palettes.find(mesh.vBuffer);
+            if (entry != palettes.end() && !entry->second.empty()) {
+                effectPool->SetVectorArray(
+                    uv_bound_palette_handle,
+                    entry->second.data(),
+                    static_cast<UINT>(entry->second.size())
+                );
+            }
+            else {
+                if (mesh.vBuffer) {
+                    DistantLoaders::noteMissingPalette();
                 }
-                else {
-                    if (mesh.vBuffer) {
-                        DistantLoaders::noteMissingPalette();
-                    }
-                    effectPool->SetVectorArray(*uv_bound_palette_handle, &identityUvBound, 1);
-                }
+                effectPool->SetVectorArray(uv_bound_palette_handle, &identityUvBound, 1);
             }
         }
 
-        effectPool->SetMatrix(*world_matrix_handle, &mesh.transform);
+        effectPool->SetMatrix(world_matrix_handle, &mesh.transform);
 
         effect->CommitChanges();
         device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, mesh.verts, 0, mesh.faces);
@@ -138,11 +133,9 @@ void VisibleSet::Render(IDirect3DDevice9* device,
     // These are shared across every effect in the pool, so leaving them at the last mesh's
     // value leaks into whichever pass runs next, and not all of them set it first
     if (has_alpha_handle) {
-        effectPool->SetBool(*has_alpha_handle, false);
+        effectPool->SetBool(has_alpha_handle, false);
     }
-    if (animate_uv_handle) {
-        effectPool->SetBool(*animate_uv_handle, false);
-    }
+    effectPool->SetBool(animate_uv_handle, false);
 }
 
 void VisibleSet::SetVector(const IPC::VecView<RenderMesh>& vector) {
@@ -152,20 +145,17 @@ void VisibleSet::SetVector(const IPC::VecView<RenderMesh>& vector) {
 
 void VisibleSet::Reset() {
     view.set_index(0);
-    is_at_beginning = true;
     next_index = 0;
 }
 
 const RenderMesh& VisibleSet::First() {
-    is_at_beginning = true;
     next_index = 0;
     return view.front();
 }
 
 const RenderMesh& VisibleSet::Next() {
     // Return the current element before advancing so a window remap cannot invalidate the result.
-    if (is_at_beginning) {
-        is_at_beginning = false;
+    if (next_index == 0) {
         next_index = 1;
         return view.front();
     } else {

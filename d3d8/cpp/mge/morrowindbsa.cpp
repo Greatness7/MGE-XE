@@ -326,6 +326,25 @@ static IDirect3DTexture9* cacheTexture(const std::string& key, IDirect3DTexture9
     return tex;
 }
 
+// Returns null if the file does not exist or cannot be decoded.
+static IDirect3DTexture9* loadLooseTexture(IDirect3DDevice9* dev, const char* path) {
+    if (GetFileAttributes(path) == INVALID_FILE_ATTRIBUTES) {
+        return nullptr;
+    }
+
+    if (IDirect3DTexture9* tex = loadBC7TextureFromFile(dev, path)) {
+        return tex;
+    }
+
+    IDirect3DTexture9* tex = nullptr;
+    if (FAILED(D3DXCreateTextureFromFileEx(dev, path, D3DX_FROM_FILE, D3DX_FROM_FILE, D3DX_FROM_FILE, 0,
+                                           D3DFMT_UNKNOWN, D3DPOOL_DEFAULT, D3DX_FILTER_NONE,
+                                           D3DX_FILTER_NONE, 0, 0, 0, &tex))) {
+        return nullptr;
+    }
+    return tex;
+}
+
 static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* filename) {
     char pathbuf[MAX_PATH];
     const std::string key(filename);
@@ -344,29 +363,15 @@ static IDirect3DTexture9* loadTextureExact(IDirect3DDevice9* dev, const char* fi
     // Generated distant-land files take precedence over loose Data Files, which take precedence
     // over BSA archives.
     std::snprintf(pathbuf, sizeof(pathbuf), "Data Files\\distantland\\statics\\%s", filename);
-    if (GetFileAttributes(pathbuf) != INVALID_FILE_ATTRIBUTES) {
-        tex = loadBC7TextureFromFile(dev, pathbuf);
-        HRESULT hr = tex ? D3D_OK
-                         : D3DXCreateTextureFromFileEx(dev, pathbuf, D3DX_FROM_FILE, D3DX_FROM_FILE, D3DX_FROM_FILE, 0,
-                                                      D3DFMT_UNKNOWN, D3DPOOL_DEFAULT, D3DX_FILTER_NONE,
-                                                      D3DX_FILTER_NONE, 0, 0, 0, &tex);
-
-        if (hr == D3D_OK) {
-            return cacheTexture(key, tex);
-        }
+    tex = loadLooseTexture(dev, pathbuf);
+    if (tex) {
+        return cacheTexture(key, tex);
     }
 
     std::snprintf(pathbuf, sizeof(pathbuf), "Data Files\\%s", filename);
-    if (GetFileAttributes(pathbuf) != INVALID_FILE_ATTRIBUTES) {
-        tex = loadBC7TextureFromFile(dev, pathbuf);
-        HRESULT hr = tex ? D3D_OK
-                         : D3DXCreateTextureFromFileEx(dev, pathbuf, D3DX_FROM_FILE, D3DX_FROM_FILE, D3DX_FROM_FILE, 0,
-                                                      D3DFMT_UNKNOWN, D3DPOOL_DEFAULT, D3DX_FILTER_NONE,
-                                                      D3DX_FILTER_NONE, 0, 0, 0, &tex);
-
-        if (hr == D3D_OK) {
-            return cacheTexture(key, tex);
-        }
+    tex = loadLooseTexture(dev, pathbuf);
+    if (tex) {
+        return cacheTexture(key, tex);
     }
 
     EntryData ed = BSALoadFile(hashString(filename));

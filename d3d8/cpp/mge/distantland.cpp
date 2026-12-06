@@ -15,7 +15,6 @@
 #include <cstring>
 
 using std::string;
-using std::unordered_map;
 
 namespace DistantLoaders {
     void armLiveLoadResidencyTransition(const D3DXVECTOR3* destination);
@@ -305,8 +304,6 @@ void DistantLand::renderStage0() {
     isPPLActive = (Configuration.MGEFlags & USE_FFESHADER) && !(Configuration.PerPixelLightFlags == 1 && !mwBridge->IntCurCellAddr());
 
     if (!isRenderCached) {
-        ///LOG::logline("Sky prims: %d", recordSky.size());
-
         if (isDistantCell()) {
             // Save state block manually since we can change FVF/decl
             device->CreateStateBlock(D3DSBT_ALL, &stateSaved);
@@ -431,8 +428,6 @@ void DistantLand::renderStage1() {
     IDirect3DStateBlock9* stateSaved;
     UINT passes;
 
-    ///LOG::logline("Stage 1 prims: %d", recordMW.size());
-
     if (!isRenderCached) {
         // Save state block manually since we can change FVF/decl
         device->CreateStateBlock(D3DSBT_ALL, &stateSaved);
@@ -495,8 +490,6 @@ void DistantLand::renderStage2() {
     auto mwBridge = MWBridge::get();
     IDirect3DStateBlock9* stateSaved;
     UINT passes;
-
-    ///LOG::logline("Stage 2 prims: %d", recordMW.size());
 
     // Early out if nothing is happening
     if (recordMW.empty()) {
@@ -613,10 +606,10 @@ void DistantLand::renderStageWater() {
         effect->Begin(&passes, D3DXFX_DONOTSAVESTATE);
 
         // Draw water plane
-        bool u = mwBridge->IsUnderwater(eyePos.z);
-        bool i = !mwBridge->IsExterior();
+        bool isUnderwater = mwBridge->IsUnderwater(eyePos.z);
+        bool isInterior = !mwBridge->IsExterior();
 
-        if (u || i) {
+        if (isUnderwater || isInterior) {
             // Set up clip plane at fog end for certain environments to save fillrate
             float clipAt = Configuration.DL.InteriorFogEnd * kCellSize;
             D3DXPLANE clipPlane(0, 0, -clipAt, mwProj._33 * clipAt + mwProj._43);
@@ -625,7 +618,7 @@ void DistantLand::renderStageWater() {
         }
 
         // Switch to appropriate shader and render
-        effect->BeginPass(u ? PASS_RENDERUNDERWATER : PASS_RENDERWATER);
+        effect->BeginPass(isUnderwater ? PASS_RENDERUNDERWATER : PASS_RENDERWATER);
         renderWaterPlane();
         effect->EndPass();
 

@@ -826,8 +826,10 @@ const std::vector<std::unique_ptr<MGEShader>>& PostShaders::listShaders() {
     return shaders;
 }
 
-bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool b) {
-    MGEShader* shader = findShader(shaderName);
+// Applies `set` to a variable of the named shader's effect. False if the shader or variable does not exist.
+template <typename SetVariable>
+static bool setShaderVariable(const char* shaderName, const char* varName, SetVariable set) {
+    MGEShader* shader = PostShaders::findShader(shaderName);
     if (!shader || !shader->effect) {
         return false;
     }
@@ -837,53 +839,32 @@ bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool
         return false;
     }
 
-    shader->effect->SetBool(ehVar, b);
+    set(shader->effect, ehVar);
     return true;
+}
+
+bool PostShaders::setShaderVar(const char* shaderName, const char* varName, bool b) {
+    return setShaderVariable(shaderName, varName, [=](ID3DXEffect* effect, D3DXHANDLE ehVar) {
+        effect->SetBool(ehVar, b);
+    });
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, int x) {
-    MGEShader* shader = findShader(shaderName);
-    if (!shader || !shader->effect) {
-        return false;
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetInt(ehVar, x);
-    return true;
+    return setShaderVariable(shaderName, varName, [=](ID3DXEffect* effect, D3DXHANDLE ehVar) {
+        effect->SetInt(ehVar, x);
+    });
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float x) {
-    MGEShader* shader = findShader(shaderName);
-    if (!shader || !shader->effect) {
-        return false;
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetFloat(ehVar, x);
-    return true;
+    return setShaderVariable(shaderName, varName, [=](ID3DXEffect* effect, D3DXHANDLE ehVar) {
+        effect->SetFloat(ehVar, x);
+    });
 }
 
 bool PostShaders::setShaderVar(const char* shaderName, const char* varName, float* v) {
-    MGEShader* shader = findShader(shaderName);
-    if (!shader || !shader->effect) {
-        return false;
-    }
-
-    D3DXHANDLE ehVar = shader->effect->GetParameterByName(0, varName);
-    if (!ehVar) {
-        return false;
-    }
-
-    shader->effect->SetFloatArray(ehVar, v, 4);
-    return true;
+    return setShaderVariable(shaderName, varName, [=](ID3DXEffect* effect, D3DXHANDLE ehVar) {
+        effect->SetFloatArray(ehVar, v, 4);
+    });
 }
 
 bool PostShaders::setShaderEnable(const char* shaderName, bool enable) {

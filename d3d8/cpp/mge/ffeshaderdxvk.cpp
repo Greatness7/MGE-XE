@@ -5,8 +5,7 @@
 bool FixedFunctionShader::encodeNativePplKey(
     const ShaderKey& source,
     DxvkMorrowindPplDrawV1* destination) {
-    if (!destination
-     || source.indexedSkinning
+    if (source.indexedSkinning
      || source.activeStages > DXVK_MORROWIND_PPL_MAX_STAGES
      || source.uvSets > 4) {
         return false;

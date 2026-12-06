@@ -10,6 +10,6 @@ namespace LOG {
     std::size_t winerror(const char* fmt, ...);
     void flush();
     void close();
-};
+}
 
 extern "C" void __cdecl mge_log_panic(const char* message) noexcept;

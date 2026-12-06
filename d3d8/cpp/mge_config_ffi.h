@@ -17,7 +17,6 @@ enum class MgeConfigStatus : std::uint32_t {
 };
 
 extern "C" MgeConfigStatus __cdecl mge_config_open(const char* path, MgeConfigDoc** outDocument);
-extern "C" void __cdecl mge_config_close(MgeConfigDoc* document);
 extern "C" MgeConfigStatus __cdecl mge_config_get_num(
     const MgeConfigDoc* document, const char* path, double* outValue);
 extern "C" MgeConfigStatus __cdecl mge_config_set_num(

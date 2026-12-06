@@ -1,7 +1,6 @@
 
 #include "funcphysics.h"
 #include "proxydx/d3d8header.h"
-#include "support/log.h"
 #include "tes3/nitypes.h"
 #include "tes3/tes3addresses.h"
 #include "tes3/tes3types.h"
@@ -45,11 +44,6 @@ static bool invokeRayTest(mwseInstruction* _this, const D3DXVECTOR3* pos, const 
             lastHit = *pick->results.storage[0];
             hit_t = lastHit.distance * inv_length;
             hit = 1;
-            /*LOG::logline("      -> from=%.0f,%.0f,%.0f to=%.0f,%.0f,%.0f normal=%.3f,%.3f,%.3f t=%.3f dist=%.1f",
-                         pos[0], pos[1], pos[2],
-                         lastHit.intersect[0], lastHit.intersect[1], lastHit.intersect[2],
-                         lastHit.normal[0], lastHit.normal[1], lastHit.normal[2],
-                         hit_t, lastHit.distance);*/
 
             // Fix hit data for skinned meshes
             if (reinterpret_cast<uintptr_t>(lastHit.object->vTable) == Address::vtable_NiTriShape
@@ -68,9 +62,6 @@ static bool invokeRayTest(mwseInstruction* _this, const D3DXVECTOR3* pos, const 
                 radial[1] = lastHit.intersection.y - origin.y;
                 radial[2] = 1e-5;
                 D3DXVec3Normalize(reinterpret_cast<D3DXVECTOR3*>(&lastHit.normal), &radial);
-                /*LOG::logline("      => to=%.0f,%.0f,%.0f normal=%.3f,%.3f,%.3f",
-                             lastHit.intersect[0], lastHit.intersect[1], lastHit.intersect[2],
-                             lastHit.normal[0], lastHit.normal[1], lastHit.normal[2]);*/
             }
         }
 

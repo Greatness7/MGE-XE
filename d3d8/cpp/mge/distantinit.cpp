@@ -5,13 +5,10 @@
 #include "configuration.h"
 #include "distantland.h"
 #include "distantshader.h"
-#include "dlformat.h"
-#include "dlmapping.h"
 #include "postshaders.h"
 #include "morrowindbsa.h"
 #include "mwbridge.h"
 #include "mwpatches.h"
-#include "mgeversion.h"
 #include "dxvk_morrowind_interop.h"
 
 #include "statusoverlay.h"
@@ -19,19 +16,15 @@
 #include "support/timing.h"
 #include <memory>
 #include <optional>
-#include <array>
 #include <algorithm>
 #include <cmath>
-#include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <cstdlib>
 #include <limits>
 
 
 
 using std::string;
-using std::string_view;
 using std::vector;
 
 namespace DistantLoaders {
@@ -55,7 +48,7 @@ namespace DistantLoaders {
     void noteResidencyEvictionBoundary(bool stage0);
     void planResidency(const D3DXVECTOR3& center, std::uint32_t viewHeadingBin);
     void tickResidencyAdmission(double budgetMs, std::uint64_t budgetBytes, std::uint32_t budgetResources);
-    bool tickResidencyEviction(double budgetMs, std::uint32_t budgetResources);
+    bool tickResidencyEviction(std::uint32_t budgetResources);
     void logResidencySummary();
 }
 
@@ -1531,7 +1524,7 @@ void DistantLand::failUpload() {
     StatusOverlay::setStatus("MGE XE serious error condition. Exit Morrowind and check mgeXE.log for details.", StatusOverlay::PriorityError);
 }
 
-bool DistantLand::selectInitialMergedStreamingCap() {
+void DistantLand::selectInitialMergedStreamingCap() {
     const std::uint64_t totalMergedBytes = DistantLoaders::totalMergedGeometryBytes();
     if (!dxvkMorrowindMemoryInterop) {
         mergedStreamingCapBytes = std::numeric_limits<std::uint64_t>::max();
@@ -1539,7 +1532,7 @@ bool DistantLand::selectInitialMergedStreamingCap() {
             "-- Merged-static cap selected: source=unsupported_or_native_d3d9 cap=infinite merged_total=%llu B schedule=full_drain",
             static_cast<unsigned long long>(totalMergedBytes)
         );
-        return true;
+        return;
     }
 
     std::uint64_t heapBudget = 0;
@@ -1553,7 +1546,7 @@ bool DistantLand::selectInitialMergedStreamingCap() {
             static_cast<unsigned long long>(heapBudget),
             static_cast<unsigned long long>(memoryUsed)
         );
-        return true;
+        return;
     }
 
     const std::uint64_t logicalGpuMergedBytes = DistantLoaders::logicalGpuMergedGeometryBytes();
@@ -1579,7 +1572,6 @@ bool DistantLand::selectInitialMergedStreamingCap() {
         static_cast<unsigned long long>(totalMergedBytes),
         totalMergedBytes > candidate ? 1 : 0
     );
-    return true;
 }
 
 void DistantLand::sampleMergedStreamingCap() {
@@ -1714,7 +1706,7 @@ void DistantLand::evictResidencyAtStage0() {
 
     visDistantShared.RemoveAll();
     visExtraShared.RemoveAll();
-    if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetMs, kResidencyEvictBudgetResources)) {
+    if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources)) {
         DistantLoaders::noteResidencyEvictionBoundary(true);
     }
 }
@@ -1769,7 +1761,7 @@ void DistantLand::tickResidency(bool stage0RanThisFrame) {
         // same tick.
         visDistantShared.RemoveAll();
         visExtraShared.RemoveAll();
-        if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetMs, kResidencyEvictBudgetResources)) {
+        if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources)) {
             DistantLoaders::noteResidencyEvictionBoundary(false);
         }
     }
@@ -1955,10 +1947,7 @@ void DistantLand::pumpUploadTick(int budgetMs) {
                 failUpload();
                 return;
             }
-            if (!selectInitialMergedStreamingCap()) {
-                failUpload();
-                return;
-            }
+            selectInitialMergedStreamingCap();
             DistantLoaders::beginResidency();
             residencyBootstrapStartedMs = 0;
             uploadPhase = DistantLoaders::residencyFullDrainActive()
@@ -2018,7 +2007,7 @@ void DistantLand::pumpUploadTick(int budgetMs) {
                 kResidencyDrainBudgetBytes,
                 kResidencyDrainBudgetResources
             );
-            DistantLoaders::tickResidencyEviction(static_cast<double>(budgetMs), kResidencyDrainBudgetResources);
+            DistantLoaders::tickResidencyEviction(kResidencyDrainBudgetResources);
             if (DistantLoaders::residencyQuiescent()) {
                 uploadPhase = UploadPhase::Done;
                 break;

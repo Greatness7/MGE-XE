@@ -125,9 +125,9 @@ void patchFrameTimer(int (__cdecl* newfunc)()) {
 
     patchFrameTimerTarget = newfunc;
 
-    for (int i = 0; i != sizeof(addrs)/sizeof(addrs[0]); ++i) {
-        VirtualMemWriteAccessor vw((void*)addrs[i], sizeof(&patchFrameTimerTarget));
-        write_dword(addrs[i], reinterpret_cast<DWORD>(&patchFrameTimerTarget));
+    for (const DWORD addr : addrs) {
+        VirtualMemWriteAccessor vw((void*)addr, sizeof(&patchFrameTimerTarget));
+        write_dword(addr, reinterpret_cast<DWORD>(&patchFrameTimerTarget));
     }
 }
 
@@ -150,9 +150,9 @@ void patchResolveDuringInit(void (__cdecl* newfunc)()) {
 
     patchResolveDuringInitFunc = newfunc;
 
-    for (int i = 0; i != sizeof(addrs)/sizeof(addrs[0]); ++i) {
-        VirtualMemWriteAccessor vw((void*)addrs[i], 5);
-        write_dword(addrs[i] + 1, reinterpret_cast<DWORD>(&patchResolveDuringInitShim) - addrs[i] - 5);
+    for (const DWORD addr : addrs) {
+        VirtualMemWriteAccessor vw((void*)addr, 5);
+        write_dword(addr + 1, reinterpret_cast<DWORD>(&patchResolveDuringInitShim) - addr - 5);
     }
 }
 

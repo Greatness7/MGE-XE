@@ -20,10 +20,6 @@ namespace {
     struct MeshResources {
         IDirect3DVertexBuffer9* vb;
         IDirect3DIndexBuffer9* ib;
-        IDirect3DTexture9* tex;
-
-        MeshResources(IDirect3DVertexBuffer9* _vb, IDirect3DIndexBuffer9* _ib, IDirect3DTexture9* _tex)
-            : vb(_vb), ib(_ib), tex(_tex) {}
     };
 
     vector<MeshResources> meshCollectionLand;
@@ -49,9 +45,9 @@ namespace {
         return valid;
     }
 
-    // Version-15 payloads use fixed paths. The host still validates state authority; the
-    // client only checks the version byte before opening payloads.
-    bool resolveRuntimeOutputPaths() {
+    // The host still validates state authority; the client only checks the version byte before
+    // opening payloads.
+    bool checkDistantLandVersion() {
         std::uint8_t version = 0;
         if (!readDistantLandVersion(version)) {
             return false;
@@ -267,26 +263,22 @@ namespace {
             return false;
         }
 
-        if (desc.Format != expectedFormat) {
-            bool formatMatch = (desc.Format == expectedFormat);
-            if (expectedFormat == D3DFMT_A8B8G8R8 && desc.Format == D3DFMT_A8R8G8B8) {
-                formatMatch = true;
-            }
-            if (!formatMatch) {
-                const char* actualName = D3dFormatName(desc.Format);
-                const char* expectedName = D3dFormatName(expectedFormat);
-                LOG::logline(
-                    "%s %s must use %s (got %s, raw format=0x%08lx) - %s",
-                    TerrainInitLogPrefix,
-                    textureLabel,
-                    expectedName ? expectedName : "the expected format",
-                    actualName ? actualName : "unknown",
-                    static_cast<unsigned long>(desc.Format),
-                    path
-                );
-                LOG::flush();
-                return false;
-            }
+        const bool formatMatches = desc.Format == expectedFormat
+            || (expectedFormat == D3DFMT_A8B8G8R8 && desc.Format == D3DFMT_A8R8G8B8);
+        if (!formatMatches) {
+            const char* actualName = D3dFormatName(desc.Format);
+            const char* expectedName = D3dFormatName(expectedFormat);
+            LOG::logline(
+                "%s %s must use %s (got %s, raw format=0x%08lx) - %s",
+                TerrainInitLogPrefix,
+                textureLabel,
+                expectedName ? expectedName : "the expected format",
+                actualName ? actualName : "unknown",
+                static_cast<unsigned long>(desc.Format),
+                path
+            );
+            LOG::flush();
+            return false;
         }
 
         if (desc.Width != expectedWidth || desc.Height != expectedHeight) {
@@ -555,7 +547,7 @@ namespace {
         std::vector<MeshResources> uploadedMeshes;
         uploadedMeshes.reserve(terrainFile.layouts.size());
 
-        if (terrainFile.header.meshCount == 0) {
+        auto logLoadSummary = [&]() {
             DistantLoadInstrumentation::log_timing("terrain.parse_client", parseTerrainMs);
             DistantLoadInstrumentation::log_timing("terrain.create_vertex_buffers_client", createVertexBuffersMs);
             DistantLoadInstrumentation::log_timing("terrain.create_index_buffers_client", createIndexBuffersMs);
@@ -574,6 +566,10 @@ namespace {
                 static_cast<unsigned long long>(terrainTextureBytes),
                 static_cast<double>(terrainFile.mapping.windowBytes() + totalBytesUploaded + terrainTextureBytes) / static_cast<double>(1 << 20)
             );
+        };
+
+        if (terrainFile.header.meshCount == 0) {
+            logLoadSummary();
             meshCollectionLand.clear();
             return true;
         }
@@ -666,9 +662,8 @@ namespace {
                     return false;
                 }
 
-                const std::uint64_t uploadedIndexBytes = static_cast<std::uint64_t>(layout.header.triangleCount) * 3u * (useIndex16 ? sizeof(std::uint16_t) : sizeof(std::uint32_t));
                 UINT indexUploadBytes = 0;
-                if (!TryConvertUploadBytes(uploadedIndexBytes, indexUploadBytes)) {
+                if (!TryConvertUploadBytes(layout.indexDataBytes, indexUploadBytes)) {
                     abandonUpload(vb, nullptr);
                     LOG::logline("!! terrain.bin shared mesh %zu index payload exceeds the Direct3D upload limit", meshIndex);
                     LOG::flush();
@@ -703,10 +698,10 @@ namespace {
                 }
                 ib->Unlock();
                 createIndexBuffersMs += DistantLoadInstrumentation::elapsed_ms(ibStart);
-                totalBytesUploaded += uploadedIndexBytes;
+                totalBytesUploaded += layout.indexDataBytes;
 
                 buffers.push_back({ vb, ib });
-                uploadedMeshes.push_back(MeshResources(vb, ib, nullptr));
+                uploadedMeshes.push_back({ vb, ib });
             }
             buffers.end_write();
         }
@@ -716,24 +711,7 @@ namespace {
         DistantLand::landscapeHostVecId = id;
         meshCollectionLand.clear();
         meshCollectionLand.swap(uploadedMeshes);
-        DistantLoadInstrumentation::log_timing("terrain.parse_client", parseTerrainMs);
-        DistantLoadInstrumentation::log_timing("terrain.create_vertex_buffers_client", createVertexBuffersMs);
-        DistantLoadInstrumentation::log_timing("terrain.create_index_buffers_client", createIndexBuffersMs);
-        LOG::logline(
-            "-- Terrain load summary: mesh_count=%lu total_vertices=%zu total_triangles=%zu total_bytes_uploaded=%llu",
-            terrainFile.header.meshCount,
-            totalVertices,
-            totalTriangles,
-            static_cast<unsigned long long>(totalBytesUploaded)
-        );
-        LOG::logline(
-            "-- Terrain memory use: file_bytes=%llu mapping_window_bytes=%llu upload_bytes=%llu texture_bytes=%llu approx_total_mb=%.2f",
-            static_cast<unsigned long long>(terrainFile.fileSize),
-            static_cast<unsigned long long>(terrainFile.mapping.windowBytes()),
-            static_cast<unsigned long long>(totalBytesUploaded),
-            static_cast<unsigned long long>(terrainTextureBytes),
-            static_cast<double>(terrainFile.mapping.windowBytes() + totalBytesUploaded + terrainTextureBytes) / static_cast<double>(1 << 20)
-        );
+        logLoadSummary();
         return true;
     }
 
@@ -775,7 +753,7 @@ void DistantLand::applyTerrainSamplerStates() {
 }
 
 bool DistantLand::initLandscape() {
-    if (!resolveRuntimeOutputPaths()) {
+    if (!checkDistantLandVersion()) {
         return false;
     }
     DistantLoadInstrumentation::ScopedLoadTimer totalTimer("terrain.total");

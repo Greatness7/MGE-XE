@@ -36,14 +36,17 @@ const auto NI_CriticalSection_unlock =
 NI::CriticalSection* const vertexBufferCriticalSection =
     reinterpret_cast<NI::CriticalSection*>(0x7DEA78);
 
+constexpr std::uintptr_t MAKE_PARTITIONS_TARGET = 0x6C78F0;
+constexpr std::uintptr_t DRAW_SKINNED_TARGET = 0x6ADE70;
+
 const auto NI_SkinPartition_makePartitions = reinterpret_cast<bool(__thiscall*)(
     NI::SkinPartition*, NI::TriBasedGeometryData*, NI::SkinData*, unsigned char, unsigned char)>(
-    0x6C78F0);
+    MAKE_PARTITIONS_TARGET);
 
 // `transform` and `worldBound` are forwarded untouched, so their layouts do
 // not need declaring.
 const auto NI_DX8Renderer_drawSkinnedPrimitive = reinterpret_cast<void(__thiscall*)(
-    NI::DX8Renderer*, NI::GeometryData*, NI::SkinInstance*, void*, void*)>(0x6ADE70);
+    NI::DX8Renderer*, NI::GeometryData*, NI::SkinInstance*, void*, void*)>(DRAW_SKINNED_TARGET);
 
 // Guards NiDX8VertexBufferManager's buffer creation; the stock packer takes it
 // around CreateVertexBuffer and the replacement must do the same.
@@ -73,10 +76,8 @@ constexpr unsigned char PACK_SKINNED_VB_PROLOGUE[PACK_SKINNED_VB_PROLOGUE_SIZE] 
 };
 
 constexpr std::uintptr_t MAKE_PARTITIONS_CALL_SITE = 0x6ADEDF;
-constexpr std::uintptr_t MAKE_PARTITIONS_TARGET = 0x6C78F0;
 constexpr std::uintptr_t DRAW_SKINNED_TRISHAPE_CALL_SITE = 0x6ACF36;
 constexpr std::uintptr_t DRAW_SKINNED_TRISTRIPS_CALL_SITE = 0x6AD006;
-constexpr std::uintptr_t DRAW_SKINNED_TARGET = 0x6ADE70;
 
 bool readRelativeCallTarget(std::uintptr_t address, std::uintptr_t* target) {
     if (*reinterpret_cast<const unsigned char*>(address) != 0xE8) {
@@ -610,9 +611,6 @@ IDirect3DVertexBuffer8* __fastcall PatchPackSkinnedVB(
     int* vertexStride,
     int* fvf) {
     if (!indexedSkinningEnabled || !partition || !partition->bonePalette) {
-        if (!originalPackSkinnedVB) {
-            return nullptr;
-        }
         return originalPackSkinnedVB(
             manager,
             geometryData,

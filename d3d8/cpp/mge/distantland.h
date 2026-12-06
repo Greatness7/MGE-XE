@@ -9,7 +9,6 @@
 
 #include <string>
 #include <vector>
-#include <unordered_map>
 #include <functional>
 #include <memory>
 
@@ -83,11 +82,11 @@ public:
         float patternsPerRow;
     };
 
-    // Distant-land initialization lifecycle, replacing the old single `ready` bool.
+    // Distant-land initialization lifecycle.
     enum class InitState {
         Uninitialized,         // no resources created
         DeviceResourcesReady,  // owns D3D resources (shaders/RTs/decls); geometry not yet uploaded
-        RenderReady,           // geometry uploaded; fully renderable (old `ready == true`)
+        RenderReady,           // geometry uploaded; fully renderable
         FailedDisabled,        // init failed; partial resources have been torn down
     };
     static InitState state;
@@ -96,7 +95,7 @@ public:
 
     // True once D3D resources exist and must be released (covers partial init).
     static bool hasDeviceResources() { return state == InitState::DeviceResourcesReady || state == InitState::RenderReady; }
-    // True once distant land is fully initialized and the render path may run (old `ready`).
+    // True once distant land is fully initialized and the render path may run.
     static bool canRenderDistantLand() { return state == InitState::RenderReady; }
     static bool hasCheckedIndexedSkinningShaders() { return indexedSkinningShaderCheckComplete; }
     static bool supportsIndexedSkinningShaders() { return indexedSkinningShadersCompatible; }
@@ -125,7 +124,6 @@ public:
     static constexpr double kResidencyAdmitBudgetMs = 2.0;
     static constexpr std::uint64_t kResidencyAdmitBudgetBytes = 2ull * 1024 * 1024;
     static constexpr std::uint32_t kResidencyAdmitBudgetResources = 16;
-    static constexpr double kResidencyEvictBudgetMs = 1.0;
     static constexpr std::uint32_t kResidencyEvictBudgetResources = 2;
     static constexpr std::uint64_t kResidencyDrainBudgetBytes = 10ull * 1024 * 1024;
     static constexpr std::uint32_t kResidencyDrainBudgetResources = 14;
@@ -330,7 +328,7 @@ public:
     static bool reloadShaders();
     static void release();
 
-    // Upload pump (Blocker 4)
+    // Upload pump
     static void resetUploadPump();
     static void armUploadPump();
     static void pumpUploadTick(int budgetMs);
@@ -339,7 +337,7 @@ public:
     static void abortUploadPump();
     static void failUpload();
     static void finalizeUploadIfReady();
-    static bool selectInitialMergedStreamingCap();
+    static void selectInitialMergedStreamingCap();
     static void sampleMergedStreamingCap();
     static void logMergedStreamingBudgetSummary();
     // End-of-frame residency tick. `stage0RanThisFrame` selects the eviction boundary:

@@ -21,7 +21,7 @@ HANDLE DistantLandShare::beginReadStatics() {
             CloseHandle(h);
             return INVALID_HANDLE_VALUE;
         }
-	if (version != MGE_DL_VERSION) {
+        if (version != MGE_DL_VERSION) {
             LOG::logline("!! Distant statics data is from an old version and needs to be regenerated");
             LOG::flush();
             CloseHandle(h);

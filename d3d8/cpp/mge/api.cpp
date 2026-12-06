@@ -438,6 +438,84 @@ namespace api {
         PostShaders::orderShaders();
     }
 
+    // An effect variable found by name. Empty when the shader has no effect or the effect has no
+    // variable of that name.
+    struct ShaderVariable {
+        ID3DXEffect* effect = nullptr;
+        D3DXHANDLE param = 0;
+
+        explicit operator bool() const { return param != 0; }
+    };
+
+    static ShaderVariable findShaderVariable(ShaderHandle handle, const char* variableName) {
+        auto shader = static_cast<MGEShader*>(handle);
+        if (!shader || !shader->effect) {
+            return {};
+        }
+        return { shader->effect, shader->effect->GetParameterByName(0, variableName) };
+    }
+
+    // Checks that the variable's array fits into the `count` elements provided, and sets `count` to its length.
+    static bool fitShaderArray(const ShaderVariable& var, size_t* count) {
+        D3DXPARAMETER_DESC desc;
+        var.effect->GetParameterDesc(var.param, &desc);
+
+        if (desc.Elements > *count) {
+            return false;
+        }
+        *count = desc.Elements;
+        return true;
+    }
+
+    // The one-letter type code reported for a variable in ShaderVariableInfo.
+    static char shaderVariableTypeCode(const D3DXPARAMETER_DESC& desc) {
+        if (desc.Class == D3DXPC_SCALAR) {
+            if (desc.Elements <= 1) {
+                switch (desc.Type) {
+                case D3DXPT_BOOL:
+                    return 'b';
+                case D3DXPT_INT:
+                    return 'i';
+                case D3DXPT_FLOAT:
+                    return 'f';
+                case D3DXPT_STRING:
+                    return 's';
+                }
+            }
+            else {
+                switch (desc.Type) {
+                case D3DXPT_BOOL:
+                    return 'B';
+                case D3DXPT_INT:
+                    return 'I';
+                case D3DXPT_FLOAT:
+                    return 'F';
+                }
+            }
+        }
+        else if (desc.Class == D3DXPC_VECTOR && desc.Type == D3DXPT_FLOAT) {
+            if (desc.Elements <= 1) {
+                switch (desc.Columns) {
+                case 2:
+                    return '2';
+                case 3:
+                    return '3';
+                case 4:
+                    return '4';
+                }
+            }
+            else {
+                return 'V';
+            }
+        }
+        else if (desc.Class == D3DXPC_MATRIX_ROWS && desc.Type == D3DXPT_FLOAT) {
+            return 'm';
+        }
+
+        // Unknown type
+        return 'x';
+    }
+
     bool MGEAPIv1::shaderGetVariableInfo(ShaderHandle handle, size_t index, ShaderVariableInfo* out_info) {
         auto shader = static_cast<MGEShader*>(handle);
         if (!shader || !shader->effect) {
@@ -448,64 +526,8 @@ namespace api {
         if (param_handle) {
             D3DXPARAMETER_DESC desc;
             if (SUCCEEDED(shader->effect->GetParameterDesc(param_handle, &desc))) {
-                // Initially label variable as unknown type 'x'
                 std::snprintf(out_info->name, sizeof(out_info->name), "%s", desc.Name);
-                char valueType = 'x';
-
-                if (desc.Class == D3DXPC_SCALAR) {
-                    if (desc.Elements <= 1) {
-                        switch (desc.Type) {
-                        case D3DXPT_BOOL:
-                            valueType = 'b';
-                            break;
-                        case D3DXPT_INT:
-                            valueType = 'i';
-                            break;
-                        case D3DXPT_FLOAT:
-                            valueType = 'f';
-                            break;
-                        case D3DXPT_STRING:
-                            valueType = 's';
-                            break;
-                        }
-                    }
-                    else {
-                        switch (desc.Type) {
-                        case D3DXPT_BOOL:
-                            valueType = 'B';
-                            break;
-                        case D3DXPT_INT:
-                            valueType = 'I';
-                            break;
-                        case D3DXPT_FLOAT:
-                            valueType = 'F';
-                            break;
-                        }
-                    }
-                }
-                else if (desc.Class == D3DXPC_VECTOR && desc.Type == D3DXPT_FLOAT) {
-                    if (desc.Elements <= 1) {
-                        switch (desc.Columns) {
-                        case 2:
-                            valueType = '2';
-                            break;
-                        case 3:
-                            valueType = '3';
-                            break;
-                        case 4:
-                            valueType = '4';
-                            break;
-                        }
-                    }
-                    else {
-                        valueType = 'V';
-                    }
-                }
-                else if (desc.Class == D3DXPC_MATRIX_ROWS && desc.Type == D3DXPT_FLOAT) {
-                    valueType = 'm';
-                }
-
-                out_info->valueType = valueType;
+                out_info->valueType = shaderVariableTypeCode(desc);
                 return true;
             }
         }
@@ -515,296 +537,116 @@ namespace api {
     }
 
     bool MGEAPIv1::shaderGetBool(ShaderHandle handle, const char* variableName, bool* out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
+        auto var = findShaderVariable(handle, variableName);
+        if (!var) {
             return false;
         }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
 
-        if (param_handle) {
-            // Pointers to BOOL and bool aren't compatible.
-            BOOL temp;
-            auto success = shader->effect->GetBool(param_handle, &temp) == D3D_OK;
-            *out_value = temp;
+        // Pointers to BOOL and bool aren't compatible.
+        BOOL temp;
+        auto success = var.effect->GetBool(var.param, &temp) == D3D_OK;
+        *out_value = temp;
 
-            return success;
-        }
-        return false;
+        return success;
     }
 
     bool MGEAPIv1::shaderGetFloat(ShaderHandle handle, const char* variableName, float* out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->GetFloat(param_handle, out_value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->GetFloat(var.param, out_value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderGetInt(ShaderHandle handle, const char* variableName, int* out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->GetInt(param_handle, out_value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->GetInt(var.param, out_value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderGetString(ShaderHandle handle, const char* variableName, const char** out_value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->GetString(param_handle, out_value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->GetString(var.param, out_value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderGetFloatArray(ShaderHandle handle, const char* variableName, float* out_values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            D3DXPARAMETER_DESC desc;
-            shader->effect->GetParameterDesc(param_handle, &desc);
-
-            // Check if array fits into array provided.
-            if (desc.Elements <= *count) {
-                *count = desc.Elements;
-                return shader->effect->GetFloatArray(param_handle, out_values, desc.Elements) == D3D_OK;
-            }
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && fitShaderArray(var, count)
+            && var.effect->GetFloatArray(var.param, out_values, *count) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderGetVector(ShaderHandle handle, const char* variableName, float* out_values, size_t count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->GetFloatArray(param_handle, out_values, count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->GetFloatArray(var.param, out_values, count) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderGetMatrix(ShaderHandle handle, const char* variableName, float* out_values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->GetMatrix(param_handle, reinterpret_cast<D3DXMATRIX*>(out_values)) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->GetMatrix(var.param, reinterpret_cast<D3DXMATRIX*>(out_values)) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderGetBoolArray(ShaderHandle handle, const char* variableName, int* out_values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            D3DXPARAMETER_DESC desc;
-            shader->effect->GetParameterDesc(param_handle, &desc);
-
-            // Check if array fits into array provided.
-            if (desc.Elements <= *count) {
-                *count = desc.Elements;
-                return shader->effect->GetBoolArray(param_handle, reinterpret_cast<BOOL*>(out_values), desc.Elements) == D3D_OK;
-            }
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && fitShaderArray(var, count)
+            && var.effect->GetBoolArray(var.param, reinterpret_cast<BOOL*>(out_values), *count) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderGetIntArray(ShaderHandle handle, const char* variableName, int* out_values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            D3DXPARAMETER_DESC desc;
-            shader->effect->GetParameterDesc(param_handle, &desc);
-
-            // Check if array fits into array provided.
-            if (desc.Elements <= *count) {
-                *count = desc.Elements;
-                return shader->effect->GetIntArray(param_handle, out_values, desc.Elements) == D3D_OK;
-            }
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && fitShaderArray(var, count)
+            && var.effect->GetIntArray(var.param, out_values, *count) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderGetVectorArray(ShaderHandle handle, const char* variableName, float* out_values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            D3DXPARAMETER_DESC desc;
-            shader->effect->GetParameterDesc(param_handle, &desc);
-
-            // Check if array fits into array provided.
-            if (desc.Elements <= *count) {
-                *count = desc.Elements;
-                return shader->effect->GetVectorArray(param_handle, reinterpret_cast<D3DXVECTOR4*>(out_values), desc.Elements) == D3D_OK;
-            }
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && fitShaderArray(var, count)
+            && var.effect->GetVectorArray(var.param, reinterpret_cast<D3DXVECTOR4*>(out_values), *count) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetBool(ShaderHandle handle, const char* variableName, bool value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetBool(param_handle, value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetBool(var.param, value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetFloat(ShaderHandle handle, const char* variableName, float value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetFloat(param_handle, value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetFloat(var.param, value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetInt(ShaderHandle handle, const char* variableName, int value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetInt(param_handle, value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetInt(var.param, value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetString(ShaderHandle handle, const char* variableName, const char* value) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetString(param_handle, value) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetString(var.param, value) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetFloatArray(ShaderHandle handle, const char* variableName, const float* values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetFloatArray(param_handle, values, *count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetFloatArray(var.param, values, *count) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetVector(ShaderHandle handle, const char* variableName, const float* values, size_t count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetFloatArray(param_handle, values, count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetFloatArray(var.param, values, count) == D3D_OK;
     }
 
     bool MGEAPIv1::shaderSetMatrix(ShaderHandle handle, const char* variableName, const float* values) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetMatrix(param_handle, reinterpret_cast<const D3DXMATRIX*>(values)) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetMatrix(var.param, reinterpret_cast<const D3DXMATRIX*>(values)) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderSetBoolArray(ShaderHandle handle, const char* variableName, const int* values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetBoolArray(param_handle, reinterpret_cast<const BOOL*>(values), *count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetBoolArray(var.param, reinterpret_cast<const BOOL*>(values), *count) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderSetIntArray(ShaderHandle handle, const char* variableName, const int* values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetIntArray(param_handle, values, *count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetIntArray(var.param, values, *count) == D3D_OK;
     }
 
     bool MGEAPIv3::shaderSetVectorArray(ShaderHandle handle, const char* variableName, const float* values, size_t* count) {
-        auto shader = static_cast<MGEShader*>(handle);
-        if (!shader || !shader->effect) {
-            return false;
-        }
-        auto param_handle = shader->effect->GetParameterByName(0, variableName);
-
-        if (param_handle) {
-            return shader->effect->SetVectorArray(param_handle, reinterpret_cast<const D3DXVECTOR4*>(values), *count) == D3D_OK;
-        }
-        return false;
+        auto var = findShaderVariable(handle, variableName);
+        return var && var.effect->SetVectorArray(var.param, reinterpret_cast<const D3DXVECTOR4*>(values), *count) == D3D_OK;
     }
 
     void MGEAPIv1::weatherScatteringGet(float* inscatter, float* outscatter) {
@@ -849,7 +691,7 @@ namespace api {
     // MGEAPI v2
     //
 
-    std::string saveScreenshotPath;
+    static std::string saveScreenshotPath;
     static void saveScreenshotCallback(IDirect3DSurface9* surface);
 
     void MGEAPIv2::saveScreenshot(const char* path, bool captureWithUI) {

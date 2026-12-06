@@ -1,5 +1,3 @@
-#define _CONF
-
 #pragma setlocale("C")
 
 #include <cstddef>

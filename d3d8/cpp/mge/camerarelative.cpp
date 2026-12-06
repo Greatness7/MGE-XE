@@ -869,7 +869,7 @@ void __fastcall patchSetModelTransform(void* renderer, void* /*edx*/, const NI::
 
 // Exact world transform of a node: stored rotation and scale, exact translation
 // where the chain allows it, stored translation otherwise.
-bool exactWorldTransformUnguarded(const NI::AVObject* node, DTransform* out) {
+void exactWorldTransformUnguarded(const NI::AVObject* node, DTransform* out) {
     *out = fromNi(node->worldTransform);
     double exact[3];
     if (exactWorldTranslationUnguarded(node, exact, 0)) {
@@ -877,7 +877,6 @@ bool exactWorldTransformUnguarded(const NI::AVObject* node, DTransform* out) {
         out->t[1] = exact[1];
         out->t[2] = exact[2];
     }
-    return true;
 }
 
 // The guard covers the stored transform as well as the chain walk: one of the
@@ -888,7 +887,8 @@ bool exactWorldTransform(const NI::AVObject* node, DTransform* out) {
         return false;
     }
     __try {
-        return exactWorldTransformUnguarded(node, out);
+        exactWorldTransformUnguarded(node, out);
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

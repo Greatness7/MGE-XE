@@ -228,7 +228,7 @@ void DistantLand::renderShadowLayerGeneric(MWBridge* mwBridge, int layer, const 
         // Render statics with their texture-atlas UV bounds
         effectShadow->BeginPass(PASS_RENDERSTATICSHADOWMAP);
         device->SetVertexDeclaration(StaticDecl);
-        visible_set.Render(device, effectShadow, effect, &ehTex0, &ehHasAlpha, &ehHasVCol, &ehWorld, &ehUvBoundPalette, SIZEOFSTATICVERT, true);
+        visible_set.Render(device, effectShadow, effect, ehTex0, ehHasAlpha, ehHasVCol, ehWorld, ehUvBoundPalette, SIZEOFSTATICVERT, true);
         effectShadow->EndPass();
     }
 }
@@ -305,8 +305,7 @@ void DistantLand::renderShadow() {
     const float alphaThreshold = 0.0101f;
 
     // Draw shadows over recorded renders
-    const auto& recordMW_const = recordMW;
-    for (const auto& i : recordMW_const) {
+    for (const auto& i : recordMW) {
         if (i.alphaTestRejectsAll()) {
             continue;
         }

@@ -59,8 +59,9 @@ struct DistantStatic {
 };
 #pragma pack(pop)
 
-// Overflow-checked arithmetic and magic printing shared by both formats. TryAdd, TryMultiply and
-// TryConvertUploadBytes return false on overflow without writing result.
+// Overflow-checked arithmetic, file-range checks and magic printing shared by both formats and by
+// dlmapping.h. TryAdd, TryMultiply and TryConvertUploadBytes return false on overflow without
+// writing result.
 inline bool TryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
     if (a > std::numeric_limits<std::uint64_t>::max() - b) {
         return false;
@@ -76,6 +77,16 @@ inline bool TryMultiply(std::uint64_t a, std::uint64_t b, std::uint64_t& result)
     }
 
     result = a * b;
+    return true;
+}
+
+inline bool RangeWithinFile(std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize) {
+    if (offset > fileSize) {
+        return false;
+    }
+    if (size > fileSize - offset) {
+        return false;
+    }
     return true;
 }
 
@@ -180,7 +191,9 @@ namespace StaticMeshesBin {
     static constexpr std::uint32_t VertexStride = 20;
     static constexpr std::uint32_t GrassVertexStride = 20;
     static constexpr std::uint32_t IndexElementSize = 2;
-    static constexpr std::uint32_t KnownFlagsMask = 0x3;
+    static constexpr std::uint32_t SubsetFlagHasAlpha = 0x1;
+    static constexpr std::uint32_t SubsetFlagHasUvController = 0x2;
+    static constexpr std::uint32_t KnownFlagsMask = SubsetFlagHasAlpha | SubsetFlagHasUvController;
 
     // Maximum UV-bound palette entries in one subset. Interlock across three languages, all of
     // which must move together: this constant, `UV_BOUND_PALETTE_CAP` in
@@ -223,8 +236,6 @@ namespace StaticMeshesBin {
             return max.toRuntime();
         }
     };
-
-    using HorizonFootprint = ::HorizonFootprint;
 
     struct StaticMeshesFileHeader {
         std::uint8_t magic[8];
@@ -413,16 +424,6 @@ namespace StaticMeshesBin {
 
     inline bool HasExpectedMagic(const StaticMeshesFileHeader& header) {
         return std::memcmp(header.magic, FileMagic, sizeof(FileMagic)) == 0;
-    }
-
-    inline bool RangeWithinFile(std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize) {
-        if (offset > fileSize) {
-            return false;
-        }
-        if (size > fileSize - offset) {
-            return false;
-        }
-        return true;
     }
 
     inline bool TryGetVertexDataBytes(std::uint32_t vertexCount, std::uint32_t stride, std::uint64_t& result) {
@@ -634,7 +635,7 @@ namespace TerrainBin {
     static constexpr std::uint32_t FileIndexFormatAuto = 2;
     static constexpr std::uint32_t TerrainSortToken = 0;
 
-    // Version 15 uses fixed paths for terrain.bin and every companion DDS.
+    // terrain.bin and every companion DDS live at fixed paths.
     static constexpr char TerrainAtlasFilePath[] = "Data Files\\distantland\\terrain_atlas.dds";
     static constexpr char TerrainMaterialFilePath[] = "Data Files\\distantland\\terrain_material.dds";
     static constexpr char TerrainMaterialFlagsFilePath[] = "Data Files\\distantland\\terrain_material_flags.dds";

@@ -379,11 +379,6 @@ namespace IPC {
 	bool Client::sortVisibleSet(VecId visibleSet, VisibleSetSort sort) {
 		WAIT_FOR_PREVIOUS_COMMAND;
 
-		if (sort == VisibleSetSort::None) {
-			SetEvent(m_rpcCompleteEvent);
-			return true;
-		}
-
 		auto& params = m_ipcParameters->params.meshParams;
 		params.visibleSet = visibleSet;
 		params.sort = sort;

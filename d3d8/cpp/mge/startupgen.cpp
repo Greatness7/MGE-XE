@@ -40,38 +40,35 @@ namespace {
 
 }
 
-namespace StartupGeneration {
-    void launchEarlyHost(bool isMW) {
+namespace HostLaunch {
+    void launchEarly() {
         if (launchAttempted) {
             return;
         }
         launchAttempted = true;
 
-        if (!isMW) {
-            return;
-        }
         if (Configuration.MGEFlags & MGE_DISABLED) {
-            LOG::logline("Startup generation skipped: MGE is disabled");
+            LOG::logline("Host launch skipped: MGE is disabled");
             return;
         }
         if (Configuration.OnlyProxyD3D8To9) {
-            LOG::logline("Startup generation skipped: D3D8-to-D3D9 proxy-only mode is enabled");
+            LOG::logline("Host launch skipped: D3D8-to-D3D9 proxy-only mode is enabled");
             return;
         }
         if (!(Configuration.MGEFlags & USE_DISTANT_LAND)) {
-            LOG::logline("Startup generation skipped: distant land is disabled");
+            LOG::logline("Host launch skipped: distant land is disabled");
             return;
         }
 
         char root[MAX_PATH];
         if (!directoryFromProcess(root, sizeof(root))) {
-            LOG::logline("Startup generation skipped: failed to resolve Morrowind root");
+            LOG::logline("Host launch skipped: failed to resolve Morrowind root");
             return;
         }
 
         char exePath[MAX_PATH];
         if (!pathJoin(exePath, sizeof(exePath), root, "mgeHost64.exe") || !fileExists(exePath)) {
-            LOG::logline("Startup generation skipped: mgeHost64.exe is missing");
+            LOG::logline("Host launch skipped: mgeHost64.exe is missing");
             return;
         }
 
@@ -79,6 +76,6 @@ namespace StartupGeneration {
             return;
         }
 
-        LOG::logline("Startup generation launched persistent 64-bit IPC host");
+        LOG::logline("Launched persistent 64-bit IPC host");
     }
 }

@@ -68,7 +68,6 @@
 
 typedef unsigned long DWORD;
 typedef unsigned char BYTE;
-#pragma once
 
 struct ConfigurationStruct {
     DWORD MGEFlags;
@@ -138,7 +137,7 @@ struct ConfigurationStruct {
     // Terrain horizon culling. Applied host-side and tunable live from the MWSE menu via FFI
     // (see apiffi.cpp). Kept outside DL because DL is reinterpret_cast to the MWSE-shared
     // DistantLandRenderConfig (api.h) and must stay layout-identical to it. The INI keys still
-    // live in the "Distant Land" section (see inidata.h).
+    // live under distant_land.horizon (see inidata.h).
     struct {
         bool Culling;
         float BiasZ;

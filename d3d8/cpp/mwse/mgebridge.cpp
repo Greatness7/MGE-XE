@@ -61,8 +61,7 @@ void MWSE_MGEPlugin::init(HMODULE dll) {
 
     if (MGEInterface) {
         // Create and pass API instance to MWSE 2.1+
-        api::api = new api::MGEAPI_ExportVersion();
-        MGEInterface(api::api);
+        MGEInterface(new api::MGEAPI_ExportVersion());
     }
 
     if (MWSEGetVM && MWSEAddInstruction) {

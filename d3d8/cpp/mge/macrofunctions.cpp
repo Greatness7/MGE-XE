@@ -79,7 +79,6 @@ static void saveScreenshot(IDirect3DSurface9* surface) {
     case SuffixFormatting_Ordinal: {
         int nextOrdinal = nextScreenshotOrdinal(dir);
         std::snprintf(filename, sizeof(filename), "%s%04d", Configuration.SSName, nextOrdinal);
-        ++nextOrdinal;
     }
     break;
     case SuffixFormatting_NameOrdinal: {
@@ -90,7 +89,6 @@ static void saveScreenshot(IDirect3DSurface9* surface) {
         }
 
         std::snprintf(filename, sizeof(filename), "%s%s %04d", Configuration.SSName, name, nextOrdinal);
-        ++nextOrdinal;
     }
     break;
     case SuffixFormatting_NameGameTimeOrdinal: {
@@ -297,7 +295,7 @@ void MacroFunctions::DecreaseFOV() {
     Configuration.ScreenFOV = std::max(60.0f, Configuration.ScreenFOV - 1.0f);
 }
 
-int haggleMultiplier() {
+static int haggleMultiplier() {
     return (MGEProxyDirectInput::modifierKeys & 1) ? 100 : 1;
 }
 

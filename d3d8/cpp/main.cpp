@@ -97,7 +97,7 @@ extern "C" void* _stdcall FakeDirect3DCreate(UINT version) {
     // Wrap Morrowind only, not TESCS
     if (isMW) {
         Configuration.EnsureSettingsFile();
-        StartupGeneration::launchEarlyHost(isMW);
+        HostLaunch::launchEarly();
         return CreateD3DWrapper(version);
     } else {
         // Use system D3D8

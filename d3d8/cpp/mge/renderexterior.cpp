@@ -16,8 +16,7 @@ void DistantLand::renderSky(bool reflected) {
     D3DXMATRIX skyScale, worldTransform;
     D3DXMatrixScaling(&skyScale, 1e6, 1e6, 1e6);
 
-    // Recorded renders
-    const auto& recordSky_const = recordSky;
+    // The recorded sky is sorted into dome, clouds, and moons by mesh size
     const int standardCloudVerts = 65, standardCloudTris = 112;
     const int standardMoonVerts = 4, standardMoonTris = 2;
 
@@ -27,7 +26,7 @@ void DistantLand::renderSky(bool reflected) {
         device->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
     }
 
-    for (const auto& i : recordSky_const) {
+    for (const auto& i : recordSky) {
         // Skip clouds
         if (i.texture && i.vertCount == standardCloudVerts && i.primCount == standardCloudTris) {
             continue;
@@ -84,7 +83,7 @@ void DistantLand::renderSky(bool reflected) {
         device->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
     }
 
-    for (const auto& i : recordSky_const) {
+    for (const auto& i : recordSky) {
         // Clouds only
         if (!(i.texture && i.vertCount == standardCloudVerts && i.primCount == standardCloudTris)) {
             continue;
@@ -226,7 +225,7 @@ void DistantLand::renderDistantStatics() {
 
     device->SetVertexDeclaration(StaticDecl);
 
-    visDistantShared.Render(device, effect, effect, &ehTex0, nullptr, &ehHasVCol, &ehWorld, &ehUvBoundPalette, SIZEOFSTATICVERT);
+    visDistantShared.Render(device, effect, effect, ehTex0, 0, ehHasVCol, ehWorld, ehUvBoundPalette, SIZEOFSTATICVERT);
 
     device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
 }

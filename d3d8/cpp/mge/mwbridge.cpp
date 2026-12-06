@@ -45,6 +45,16 @@ void writeFrustumFOV(NI::Frustum& frustum, float fovtan, float fovtanaspect) {
     frustum.bottom = -fovtanaspect;
 }
 
+// Moves the barter window's haggle amount away from zero by `delta`, or toward zero when
+// `delta` is negative, then refreshes the window.
+void changeHaggleAmount(int delta) {
+    const auto updateHaggle = reinterpret_cast<bool(__cdecl*)()>(TES3::Address::ui_MenuBarter_updateHaggle);
+    auto& haggleAmount = globalAt<int>(TES3::Address::ui_MenuBarter_haggleAmount);
+
+    haggleAmount += (haggleAmount <= 0) ? -delta : delta;
+    updateHaggle();
+}
+
 }  // namespace
 
 //-----------------------------------------------------------------------------
@@ -82,17 +92,10 @@ bool MWBridge::CanLoad() {
 
 //-----------------------------------------------------------------------------
 
-DWORD MWBridge::GetCrosshair2() {
-    assert(m_loaded);
-    // Bit 0 of the cursor node's flags is the app-cull flag.
-    return reinterpret_cast<DWORD>(&worldController()->nodeCursor->flags);
-}
-
-//-----------------------------------------------------------------------------
-
 void MWBridge::SetCrosshairEnabled(bool enabled) {
     assert(m_loaded);
-    auto* nodeCull = reinterpret_cast<BYTE*>(GetCrosshair2());
+    // Bit 0 of the cursor node's flags is the app-cull flag.
+    auto* nodeCull = reinterpret_cast<BYTE*>(&worldController()->nodeCursor->flags);
     auto* cursorOff = reinterpret_cast<BYTE*>(&worldController()->cursorOff);
 
     if (enabled) {
@@ -108,7 +111,7 @@ void MWBridge::SetCrosshairEnabled(bool enabled) {
 
 void MWBridge::ToggleCrosshair() {
     assert(m_loaded);
-    auto* nodeCull = reinterpret_cast<BYTE*>(GetCrosshair2());
+    auto* nodeCull = reinterpret_cast<BYTE*>(&worldController()->nodeCursor->flags);
     auto* cursorOff = reinterpret_cast<BYTE*>(&worldController()->cursorOff);
 
     *nodeCull ^= 0x01;
@@ -132,17 +135,10 @@ bool MWBridge::IsMenu() {
 
 //-----------------------------------------------------------------------------
 
-DWORD MWBridge::GetNextTrack() {
-    assert(m_loaded);
-    return reinterpret_cast<DWORD>(&worldController()->audioController->musicFlags);
-}
-
-//-----------------------------------------------------------------------------
-
 void MWBridge::SkipToNextTrack() {
     assert(m_loaded);
     // Clearing the Playing bit makes the engine's music update advance a track.
-    auto* musicFlags = reinterpret_cast<BYTE*>(GetNextTrack());
+    auto* musicFlags = reinterpret_cast<BYTE*>(&worldController()->audioController->musicFlags);
     *musicFlags &= ~BYTE(TES3::MusicFlag::Playing);
 }
 
@@ -412,40 +408,14 @@ float MWBridge::WaterLevel() {
 
 void MWBridge::HaggleMore(DWORD num) {
     assert(m_loaded);
-    const auto updateHaggle = reinterpret_cast<bool(__cdecl*)()>(TES3::Address::ui_MenuBarter_updateHaggle);
-    auto& haggleAmount = globalAt<int>(TES3::Address::ui_MenuBarter_haggleAmount);
-
-    if (num != 0) {
-        int d = haggleAmount;
-        if (d <= 0) {
-            d -= num;
-        } else {
-            d += num;
-        }
-
-        haggleAmount = d;
-    }
-    updateHaggle();
+    changeHaggleAmount(static_cast<int>(num));
 }
 
 //-----------------------------------------------------------------------------
 
 void MWBridge::HaggleLess(DWORD num) {
     assert(m_loaded);
-    const auto updateHaggle = reinterpret_cast<bool(__cdecl*)()>(TES3::Address::ui_MenuBarter_updateHaggle);
-    auto& haggleAmount = globalAt<int>(TES3::Address::ui_MenuBarter_haggleAmount);
-
-    if (num != 0) {
-        int d = haggleAmount;
-        if (d <= 0) {
-            d += num;
-        } else {
-            d -= num;
-        }
-
-        haggleAmount = d;
-    }
-    updateHaggle();
+    changeHaggleAmount(-static_cast<int>(num));
 }
 
 //-----------------------------------------------------------------------------
@@ -642,7 +612,7 @@ void MWBridge::markWaterNode(float k) {
     // Look for NiMaterialProperty in property list (skipping first property)
     NI::MaterialProperty* material = nullptr;
     for (auto link = waterPlane->propertyNode.next; link; link = link->next) {
-        // The list can carry an empty link; the original walk did not check this.
+        // The list can carry an empty link.
         if (link->data == nullptr) {
             continue;
         }
@@ -763,13 +733,6 @@ void MWBridge::destroyLoadingBar() {
 // getWindowHandle - Gets window handle of windowed mode frame
 HWND MWBridge::getWindowHandle() {
     return static_cast<HWND>(worldController()->Win32_hWndParent);
-}
-
-//-----------------------------------------------------------------------------
-
-// getGameOptionsStruct - Gets TES3Game struct
-void* MWBridge::getGameOptionsStruct() {
-    return TES3::Game::get();
 }
 
 //-----------------------------------------------------------------------------

@@ -9,9 +9,9 @@ namespace StatusOverlay {
         PriorityError = 10
     };
 
-    bool init(IDirect3DDevice9* device);
+    void init(IDirect3DDevice9* device);
     void release();
-    void show(IDirect3DDevice9* device);
+    void show();
     void setStatus(const char* s, int priority = PriorityNormal);
     void setFPS(float fps);
     void showLastStatus();

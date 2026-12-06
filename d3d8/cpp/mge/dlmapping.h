@@ -2,6 +2,7 @@
 
 #include "support/winheader.h"
 #include "support/log.h"
+#include "dlformat.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -11,8 +12,8 @@
 
 class ReadOnlyMappedFile {
 public:
-    explicit ReadOnlyMappedFile(std::uint64_t defaultWindowBytes = 64ull * 1024ull * 1024ull)
-        : defaultWindowBytes(defaultWindowBytes == 0 ? 1 : defaultWindowBytes) {
+    explicit ReadOnlyMappedFile(std::uint64_t defaultWindowBytes)
+        : defaultWindowBytes(defaultWindowBytes) {
     }
 
     ~ReadOnlyMappedFile() {
@@ -90,7 +91,7 @@ public:
             return true;
         }
 
-        if (!rangeWithinFile(offset, bytes)) {
+        if (!RangeWithinFile(offset, bytes, fileSize)) {
             lastErrorCode = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -183,7 +184,7 @@ private:
             return true;
         }
 
-        if (!rangeWithinFile(offset, requiredBytes) || !mappingHandle || allocationGranularity == 0) {
+        if (!RangeWithinFile(offset, requiredBytes, fileSize) || !mappingHandle || allocationGranularity == 0) {
             lastErrorCode = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -192,7 +193,7 @@ private:
         const std::uint64_t intraViewOffset = offset - alignedOffset;
 
         std::uint64_t mappedBytes = 0;
-        if (!tryAdd(intraViewOffset, requiredBytes, mappedBytes)) {
+        if (!TryAdd(intraViewOffset, requiredBytes, mappedBytes)) {
             lastErrorCode = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -226,25 +227,6 @@ private:
         view.offset = alignedOffset;
         view.size = static_cast<std::size_t>(mappedBytes);
         lastErrorCode = ERROR_SUCCESS;
-        return true;
-    }
-
-    static bool tryAdd(std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-        if (a > std::numeric_limits<std::uint64_t>::max() - b) {
-            return false;
-        }
-
-        result = a + b;
-        return true;
-    }
-
-    bool rangeWithinFile(std::uint64_t offset, std::uint64_t bytes) const {
-        if (offset > fileSize) {
-            return false;
-        }
-        if (bytes > fileSize - offset) {
-            return false;
-        }
         return true;
     }
 

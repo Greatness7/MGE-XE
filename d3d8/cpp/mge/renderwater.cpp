@@ -178,7 +178,7 @@ void DistantLand::renderReflectedStatics(const D3DXMATRIX* view, const D3DXMATRI
     if (ipcClient.waitForCompletion() != IPC::Complete) {
         return;
     }
-    visExtraShared.Render(device, effect, effect, &ehTex0, nullptr, &ehHasVCol, &ehWorld, &ehUvBoundPalette, SIZEOFSTATICVERT);
+    visExtraShared.Render(device, effect, effect, ehTex0, 0, ehHasVCol, ehWorld, ehUvBoundPalette, SIZEOFSTATICVERT);
 }
 
 void DistantLand::clearReflection() {

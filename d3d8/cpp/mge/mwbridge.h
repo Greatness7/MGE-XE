@@ -1,6 +1,6 @@
 #pragma once
 
-#include "bc7format.h"
+#include "proxydx/d3d8header.h"
 #include <optional>
 #include <string>
 
@@ -100,7 +100,6 @@ public:
     void renderLoadingFrame();
 
     HWND getWindowHandle();
-    void* getGameOptionsStruct();
     void destroyLoadingBar();
     void setUIScale(float scale);
 
@@ -119,15 +118,11 @@ public:
     MWBridge();
 
 protected:
-    // Addresses of the flag bytes behind the crosshair and music helpers above
-    DWORD GetCrosshair2();
-    DWORD GetNextTrack();
-
     /// The interior cell the player is in, or null in exteriors and before the
     /// environment exists. Backs every interior-only query below.
     TES3::Cell* getInteriorCell();
 
-    /// The player's mobile object. Not null-safe at each hop; see plan section 6.1.
+    /// The player's mobile object, or null while the world is not up yet.
     TES3::MobilePlayer* getPlayerMobile();
 
     // Latched by Load() once Morrowind's environment first becomes reachable.

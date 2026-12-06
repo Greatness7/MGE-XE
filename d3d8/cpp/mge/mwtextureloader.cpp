@@ -41,6 +41,31 @@ static bool readExact(NI::File* file, void* data, unsigned int length) {
     return file->vtbl->read(file, data, length) == length;
 }
 
+static bool isCompressedFormat(const NI::PixelFormat& pixelFormat) {
+    return pixelFormat.format >= 6 && pixelFormat.format <= 8;
+}
+
+// A BC7 texture reaches the renderer as a compressed format whose first channel mask holds the BC7 tag.
+static bool isBC7Tagged(const NI::PixelData* pixelData) {
+    return pixelData && pixelData->pixelFormat.format == 8
+        && pixelData->pixelFormat.channelMasks[0] == static_cast<unsigned int>(MGE_D3DFMT_BC7);
+}
+
+// IDirect3DDevice8 is only forward declared, so call CreateTexture through the vtable.
+static HRESULT createTexture(
+    IDirect3DDevice8* device,
+    UINT width,
+    UINT height,
+    UINT levels,
+    D3DFORMAT d3dFormat,
+    D3DPOOL pool,
+    IDirect3DTexture8** outTexture) {
+    void* d3d8Vtbl = *reinterpret_cast<void**>(device);
+    auto d3d8CreateTexture = *reinterpret_cast<HRESULT(__stdcall**)(IDirect3DDevice8*, UINT, UINT, UINT, DWORD, DWORD, DWORD, IDirect3DTexture8**)>((char*)d3d8Vtbl + 0x50);
+
+    return d3d8CreateTexture(device, width, height, levels, 0, d3dFormat, pool, outTexture);
+}
+
 static bool __fastcall patchDDSReaderDecodeHeader(
     NI::DDSReader* reader,
     void*,
@@ -53,7 +78,7 @@ static bool __fastcall patchDDSReaderDecodeHeader(
     const unsigned int startPosition = file->position;
     if (niDDSReaderDecodeHeader(reader, file, outWidth, outHeight, outPixelFormat, outMipmap)) {
         // Compressed channel masks are unused, so reserve the first one exclusively for our tag.
-        if (reader->pixelFormat.format >= 6 && reader->pixelFormat.format <= 8) {
+        if (isCompressedFormat(reader->pixelFormat)) {
             reader->pixelFormat.channelMasks[0] = 0;
             outPixelFormat->channelMasks[0] = 0;
         }
@@ -138,7 +163,7 @@ static NI::PixelData* __fastcall patchDDSReaderReadFile(
     NI::PixelData* pixelData)
 {
     NI::PixelData* result = niDDSReaderReadFile(reader, file, pixelData);
-    if (result && reader->pixelFormat.format >= 6 && reader->pixelFormat.format <= 8) {
+    if (result && isCompressedFormat(reader->pixelFormat)) {
         // ReadFile can reuse PixelData when only this tag differs, so refresh it after every read.
         result->pixelFormat.channelMasks[0] = reader->pixelFormat.channelMasks[0];
     }
@@ -155,16 +180,11 @@ static HRESULT __stdcall patchLoadTexture2DCreate(
     auto width = sourceTextureData->width, height = sourceTextureData->height, levels = sourceTextureData->levels;
     auto pool = sourceTextureData->sourceTexture->isStatic ? D3DPOOL_SYSTEMMEM : D3DPOOL_MANAGED;
 
-    if (pixelData && pixelData->pixelFormat.format == 8
-        && pixelData->pixelFormat.channelMasks[0] == static_cast<unsigned int>(MGE_D3DFMT_BC7))
-    {
+    if (isBC7Tagged(pixelData)) {
         d3dFormat = MGE_D3DFMT_BC7;
     }
 
-    void* d3d8Vtbl = *reinterpret_cast<void**>(device);
-    auto d3d8CreateTexture = *reinterpret_cast<HRESULT(__stdcall**)(IDirect3DDevice8*, UINT, UINT, UINT, DWORD, DWORD, DWORD, IDirect3DTexture8**)>((char*)d3d8Vtbl + 0x50);
-
-    return d3d8CreateTexture(device, width, height, levels, 0, d3dFormat, pool, &sourceTextureData->d3dTexture);
+    return createTexture(device, width, height, levels, d3dFormat, pool, &sourceTextureData->d3dTexture);
 }
 
 static void releaseConvertedPixelData(const NI::PixelData* pixelData) {
@@ -183,43 +203,41 @@ static void uploadStagingTexture(
     const NI::PixelData* pixelData,
     D3DFORMAT d3dFormat) {
     // This upload step is only needed if it is a static texture
-    if (sourceTextureData->sourceTexture->isStatic) {
-        auto width = sourceTextureData->width, height = sourceTextureData->height, levels = sourceTextureData->levels;
-        IDirect3DDevice8* device = sourceTextureData->renderer->d3dDevice;
-        IDirect3DTexture8* stagingTexture = sourceTextureData->d3dTexture;
-        IDirect3DTexture8* texture = nullptr;
-
-        // The staging texture creation can fail, for example on a block-compressed texture whose
-        // dimensions are not a multiple of the 4x4 block size. Morrowind checks that result, clears
-        // d3dTexture and carries on, but it still falls through to this patch site. There is nothing
-        // to promote to the default pool in that case, and the default pool creation would fail for
-        // the same reason anyway.
-        if (!stagingTexture) {
-            return;
-        }
-
-        if (pixelData && pixelData->pixelFormat.format == 8
-            && pixelData->pixelFormat.channelMasks[0] == static_cast<unsigned int>(MGE_D3DFMT_BC7))
-        {
-            d3dFormat = MGE_D3DFMT_BC7;
-        }
-
-        // Create texture in default pool
-        void* d3d8Vtbl = *reinterpret_cast<void**>(device);
-        auto d3d8CreateTexture = *reinterpret_cast<HRESULT(__stdcall**)(IDirect3DDevice8*, UINT, UINT, UINT, DWORD, DWORD, DWORD, IDirect3DTexture8**)>((char*)d3d8Vtbl + 0x50);
-        auto d3d8UpdateTexture = *reinterpret_cast<HRESULT(__stdcall**)(IDirect3DDevice8*, IDirect3DTexture8*, IDirect3DTexture8*)>((char*)d3d8Vtbl + 0x74);
-
-        if (FAILED(d3d8CreateTexture(device, width, height, levels, 0, d3dFormat, D3DPOOL_DEFAULT, &texture))) {
-            sourceTextureData->d3dTexture = nullptr;
-            reinterpret_cast<IUnknown*>(stagingTexture)->Release();
-            return;
-        }
-
-        // Move texture from staging into final texture
-        d3d8UpdateTexture(device, stagingTexture, texture);
-        sourceTextureData->d3dTexture = texture;
-        reinterpret_cast<IUnknown*>(stagingTexture)->Release();
+    if (!sourceTextureData->sourceTexture->isStatic) {
+        return;
     }
+
+    auto width = sourceTextureData->width, height = sourceTextureData->height, levels = sourceTextureData->levels;
+    IDirect3DDevice8* device = sourceTextureData->renderer->d3dDevice;
+    IDirect3DTexture8* stagingTexture = sourceTextureData->d3dTexture;
+    IDirect3DTexture8* texture = nullptr;
+
+    // The staging texture creation can fail, for example on a block-compressed texture whose
+    // dimensions are not a multiple of the 4x4 block size. Morrowind checks that result, clears
+    // d3dTexture and carries on, but it still falls through to this patch site. There is nothing
+    // to promote to the default pool in that case, and the default pool creation would fail for
+    // the same reason anyway.
+    if (!stagingTexture) {
+        return;
+    }
+
+    if (isBC7Tagged(pixelData)) {
+        d3dFormat = MGE_D3DFMT_BC7;
+    }
+
+    // Create texture in default pool
+    if (FAILED(createTexture(device, width, height, levels, d3dFormat, D3DPOOL_DEFAULT, &texture))) {
+        sourceTextureData->d3dTexture = nullptr;
+        reinterpret_cast<IUnknown*>(stagingTexture)->Release();
+        return;
+    }
+
+    // Move texture from staging into final texture
+    void* d3d8Vtbl = *reinterpret_cast<void**>(device);
+    auto d3d8UpdateTexture = *reinterpret_cast<HRESULT(__stdcall**)(IDirect3DDevice8*, IDirect3DTexture8*, IDirect3DTexture8*)>((char*)d3d8Vtbl + 0x74);
+    d3d8UpdateTexture(device, stagingTexture, texture);
+    sourceTextureData->d3dTexture = texture;
+    reinterpret_cast<IUnknown*>(stagingTexture)->Release();
 }
 
 static void __stdcall patchLoadTexture2DUpload(

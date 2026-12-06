@@ -40,7 +40,7 @@ from `listen()` cleanly; if the host dies the client gets `ServerLost` and dista
 fails gracefully.
 
 The client launches the host on two paths. `FakeDirect3DCreate` calls
-`StartupGeneration::launchEarlyHost` unconditionally for Morrowind; that function skips only
+`HostLaunch::launchEarly` unconditionally for Morrowind; that function skips only
 when MGE is disabled, proxy-only mode is on, distant land is off, or `mgeHost64.exe` is
 missing. Whether generation is configured is not consulted here — the host's own worker
 thread decides that. The same process then stays around as the IPC host. If the early launch

@@ -82,11 +82,6 @@ typedef struct _D3DSURFACE_DESC8 {
     UINT                Height;
 } D3DSURFACE_DESC8;
 
-typedef IDirect3DVertexBuffer9 IDirect3DVertexBuffer;
-typedef IDirect3DIndexBuffer9 IDirect3DIndexBuffer;
-typedef IDirect3DSurface9 IDirect3DSurface;
-typedef IDirect3DTexture9 IDirect3DTexture;
-typedef IDirect3D9 IDirect3D;
 typedef IDirect3DDevice9 IDirect3DDevice;
 typedef D3DLIGHT9 D3DLIGHT8;
 typedef D3DMATERIAL9 D3DMATERIAL8;
@@ -115,7 +110,7 @@ public:
     friend RGBVECTOR operator * (FLOAT, CONST RGBVECTOR&);
 
     FLOAT r, g, b;
-} RGBVECTOR, *LPRGBVECTOR;
+} RGBVECTOR;
 
 // RGBVECTOR method definitions
 #include "d3d8header.inl"

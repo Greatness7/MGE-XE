@@ -174,7 +174,7 @@ Version constants that must stay in sync are described in [§10](#10-versioning-
 When Morrowind calls `Direct3DCreate8`, the exported `FakeDirect3DCreate`:
 
 - launches the persistent 64-bit host early when the existing MGE/startup/distant-land gates pass
-  (`StartupGeneration::launchEarlyHost`; mgeHost64 reads the embedded job and owns missing/invalid
+  (`HostLaunch::launchEarly`; mgeHost64 reads the embedded job and owns missing/invalid
   job status plus the `automatic_rebuild` decision), and
 - returns `MGEProxyD3D` wrapping a real `IDirect3D9`. In `OnlyProxyD3D8To9` mode a plain
   `ProxyD3D` is returned instead — pure API translation, no MGE features.

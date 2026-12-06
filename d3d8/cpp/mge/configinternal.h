@@ -1,7 +1,4 @@
 #pragma once
-#ifdef _CONF
-#ifndef _CONFIGINTERNAL_H_
-#define _CONFIGINTERNAL_H_
 
 #ifndef countof
 template <typename T, size_t N>
@@ -30,6 +27,3 @@ struct iniSetting {
     const char* path;
     DWORD flags;
 };
-
-#endif /* _CONFIGINTERNAL_H_ */
-#endif /* _CONF */

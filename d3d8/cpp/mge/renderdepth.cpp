@@ -200,7 +200,7 @@ void DistantLand::renderDepth() {
                 effectDepth->BeginPass(PASS_RENDERSTATICSDEPTH);
                 device->SetVertexDeclaration(StaticDecl);
                 depthReplayDips += visDistantShared.Size();
-                visDistantShared.Render(device, effectDepth, effect, &ehTex0, &ehHasAlpha, &ehHasVCol, &ehWorld, &ehUvBoundPalette, SIZEOFSTATICVERT);
+                visDistantShared.Render(device, effectDepth, effect, ehTex0, ehHasAlpha, ehHasVCol, ehWorld, ehUvBoundPalette, SIZEOFSTATICVERT);
                 effectDepth->EndPass();
             }
         }
@@ -280,8 +280,7 @@ void DistantLand::renderDepthRecorded() {
     const float solidThreshold = 0.499f;
 
     // Recorded renders
-    const auto& recordMW_const = recordMW;
-    for (const auto& i : recordMW_const) {
+    for (const auto& i : recordMW) {
         if (i.alphaTestRejectsAll()) {
             continue;
         }

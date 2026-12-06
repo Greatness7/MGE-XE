@@ -53,7 +53,6 @@ namespace {
         std::uint64_t indexOffset = 0;
         std::uint32_t vertexBytes = 0;
         std::uint32_t indexBytes = 0;
-        bool merged = false;
         bool streamed = false;   // published without buffers; admission owns its lifetime
         bool readmitRequested = false;
         StaticResourceState state = StaticResourceState::Resident;
@@ -289,8 +288,8 @@ namespace {
                 return readAt(handle, request.indexOffset, result.indexData.data(), request.indexBytes);
             }
 
-            // Merged subsets are reordered into very-far/far/near tier runs, matching the
-            // startup path's copyTier(2)/copyTier(1)/copyTier(0) sequence.
+            // Merged subsets are reordered into very-far/far/near tier runs by the plan that
+            // stepStaticsPhase builds.
             scratch.resize(request.indexBytes);
             if (!readAt(handle, request.indexOffset, scratch.data(), request.indexBytes)) {
                 return false;
@@ -536,10 +535,6 @@ namespace {
         }
     }
 
-    bool isFiniteVec3(const D3DXVECTOR3& value) {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-    }
-
     bool isFiniteVec3(const StaticMeshesBin::Vec3& value) {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
@@ -592,7 +587,6 @@ struct DistantLand::StaticsLoader {
     std::vector<DistantStatic> distantStatics;
     std::vector<DistantSubset> distantSubsets;
     std::vector<StaticResource> loadedResources;
-    std::vector<std::uint8_t> indexScratch;
 
     // Resumable cursors.
     std::uint32_t shardIndex = 0;
@@ -1110,8 +1104,8 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
             subset.sphere = subsetRecord.sphere.toRuntime();
             subset.aabbMin = subsetRecord.aabb.minRuntime();
             subset.aabbMax = subsetRecord.aabb.maxRuntime();
-            subset.hasAlpha = (subsetRecord.flags & 0x1u) != 0;
-            subset.hasUVController = (subsetRecord.flags & 0x2u) != 0;
+            subset.hasAlpha = (subsetRecord.flags & StaticMeshesBin::SubsetFlagHasAlpha) != 0;
+            subset.hasUVController = (subsetRecord.flags & StaticMeshesBin::SubsetFlagHasUvController) != 0;
             subset.verts = runtimeVertexCount;
             subset.faces = runtimeTriangleCount;
             subset.farFaces = runtimeFarFaceCount;
@@ -1214,44 +1208,13 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
                     vb->Release();
                     return false;
                 }
-                if (subsetRecord.component_count == 0) {
-                    if (!L.activeShard->mapping.copyRange(subsetRecord.index_offset, indexBytes, lockdata)) {
-                        ib->Unlock();
-                        ib->Release();
-                        vb->Release();
-                        MappedFileUtil::LogMappingFailure("Distant statics: failed to map static shard index data", L.activeShard->mapping);
-                        LOG::flush();
-                        return false;
-                    }
-                } else {
-                    L.indexScratch.resize(static_cast<std::size_t>(indexBytes));
-                    if (!L.activeShard->mapping.copyRange(subsetRecord.index_offset, indexBytes, L.indexScratch.data())) {
-                        ib->Unlock();
-                        ib->Release();
-                        vb->Release();
-                        MappedFileUtil::LogMappingFailure("Distant statics: failed to map static shard index data", L.activeShard->mapping);
-                        LOG::flush();
-                        return false;
-                    }
-
-                    auto* output = static_cast<std::uint8_t*>(lockdata);
-                    auto copyTier = [&](int tier) {
-                        for (std::uint32_t componentIndex = 0; componentIndex < subsetRecord.component_count; ++componentIndex) {
-                            const auto& component = components[componentIndex];
-                            if (classifyStaticComponent(component, Configuration.DL.FarStaticMinSize, Configuration.DL.VeryFarStaticMinSize) != tier) {
-                                continue;
-                            }
-                            const std::size_t sourceOffset =
-                                static_cast<std::size_t>(component.first_triangle) * 3u * StaticMeshesBin::IndexElementSize;
-                            const std::size_t byteCount =
-                                static_cast<std::size_t>(component.triangle_count) * 3u * StaticMeshesBin::IndexElementSize;
-                            std::memcpy(output, L.indexScratch.data() + sourceOffset, byteCount);
-                            output += byteCount;
-                        }
-                    };
-                    copyTier(2);
-                    copyTier(1);
-                    copyTier(0);
+                if (!L.activeShard->mapping.copyRange(subsetRecord.index_offset, indexBytes, lockdata)) {
+                    ib->Unlock();
+                    ib->Release();
+                    vb->Release();
+                    MappedFileUtil::LogMappingFailure("Distant statics: failed to map static shard index data", L.activeShard->mapping);
+                    LOG::flush();
+                    return false;
                 }
                 ib->Unlock();
                 L.createIndexBuffersMs += DistantLoadInstrumentation::elapsed_ms(ibStart);
@@ -1287,11 +1250,10 @@ bool DistantLand::stepStaticsPhase(int budgetMs, bool& phaseDone) {
             resource.indexOffset = subsetRecord.index_offset;
             resource.vertexBytes = vertexUploadBytes;
             resource.indexBytes = indexUploadBytes;
-            resource.merged = L.currentStaticMerged;
             resource.streamed = streamThisSubset;
             resource.state = streamThisSubset ? StaticResourceState::Unloaded : StaticResourceState::Resident;
             resource.palette = std::move(palette);
-            if (resource.merged) {
+            if (streamThisSubset) {
                 for (int tier = 2; tier >= 0; --tier) {
                     for (std::uint32_t componentIndex = 0; componentIndex < subsetRecord.component_count; ++componentIndex) {
                         const auto& component = components[componentIndex];
@@ -1453,11 +1415,7 @@ bool DistantLand::finishStaticsPhase() {
         if (resource.vb) {
             staticUvBoundPalettes.emplace(resource.vb, resource.palette);
         }
-        if (resource.merged && resource.state == StaticResourceState::Resident) {
-            logicalReservedMergedBytes += resource.geometryBytes();
-        }
     }
-    residencyStats.peakReservedBytes = std::max(residencyStats.peakReservedBytes, logicalReservedMergedBytes);
     staticResourceCatalog.insert(
         staticResourceCatalog.end(),
         std::make_move_iterator(L.loadedResources.begin()),
@@ -2380,7 +2338,7 @@ void tickResidencyAdmission(double budgetMs, std::uint64_t budgetBytes, std::uin
 // returns Complete and the host reports success: on timeout, server loss or host rejection the
 // buffers, palette and ledger bytes stay in removal-in-flight and residency freezes for the device
 // session.
-bool tickResidencyEviction(double budgetMs, std::uint32_t budgetResources) {
+bool tickResidencyEviction(std::uint32_t budgetResources) {
     if (!residencyActive() || (residencyEvictQueue.empty() && residencyRemovalInFlight.empty())) {
         return false;
     }
@@ -2467,7 +2425,6 @@ bool tickResidencyEviction(double budgetMs, std::uint32_t budgetResources) {
 
     // Carry any remainder to the next quiescent point rather than overrunning further. One slow
     // Release can exceed the wall-clock limit, but it is processed alone.
-    (void)budgetMs;
     (void)start;
     return residencyStats.evictedCount != evictedBefore;
 }

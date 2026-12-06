@@ -61,11 +61,7 @@ namespace {
     }
 
     bool reserveLogSlot(volatile LONG* logged) {
-        if (InterlockedIncrement(logged) > 16) {
-            return false;
-        }
-
-        return true;
+        return InterlockedIncrement(logged) <= 16;
     }
 
     void writeExceptionLog(EXCEPTION_POINTERS* info, const char* source) {

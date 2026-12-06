@@ -17,10 +17,6 @@ namespace Address {
 // Total real time elapsed this session; does not advance in menus.
 inline constexpr uintptr_t simulationTimestamp = 0x7C6708;
 
-
-// Set once both intro movies are done and the main menu is about to display.
-inline constexpr uintptr_t isIntroDone = 0x7D5005;
-
 // Set and cleared by ui_showLoadingMenu / ui_destroyLoadingMenu. This is the
 // genuine "a loading bar is on screen" flag.
 inline constexpr uintptr_t ui_MenuLoading_active = 0x7D4294;

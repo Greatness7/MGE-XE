@@ -14,6 +14,9 @@ namespace IPC {
 	constexpr bool is_vec_safe_v = std::is_trivially_destructible_v<T> && std::is_standard_layout_v<T>;
 
 	class VecBase {
+		// Client maps the VecShare header when it hands out a view.
+		friend class Client;
+
 	protected:
 #pragma pack(push, 4)
 		struct VecShare {
@@ -58,7 +61,6 @@ namespace IPC {
 		WakeReason await_update(DWORD ms = MaxWait);
 
 	public:
-		~VecBase();
 		VecBase(const VecBase&) = delete;
 		VecBase& operator=(const VecBase&) = delete;
 

@@ -7,8 +7,6 @@
 #include <algorithm>
 #include <sstream>
 #include <thread>
-#include <chrono>
-#include <atomic>
 
 using std::string;
 using std::stringstream;
@@ -253,7 +251,18 @@ void FixedFunctionShader::precacheAsync() {
         skCommon.uvSets = 1;
 
         int compiledVariants = 0;
-        ID3DXBuffer* code = nullptr;
+
+        // Compiles one variant ahead of time, for generateMWShader to pick up.
+        auto precompile = [&](const ShaderKey& key) {
+            ID3DXBuffer* code = compileMWShader(key);
+            if (code) {
+                std::scoped_lock lk(precacheMutex);
+                if (!precompiled.emplace(key, code).second) {
+                    code->Release();
+                }
+            }
+            compiledVariants++;
+        };
 
         for (int vertexCol = 0; vertexCol <= 1; ++vertexCol) {
             skCommon.vertexColour = vertexCol;
@@ -271,14 +280,7 @@ void FixedFunctionShader::precacheAsync() {
                     skCommon.usesTexgen = 0;
                     skCommon.stage[0] = { D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT, 1, 0, 0, 0 };
                     memset(&skCommon.stage[1], 0, sizeof skCommon.stage[1]);
-                    code = compileMWShader(skCommon);
-                    if (code) {
-                        std::scoped_lock lk(precacheMutex);
-                        if (!precompiled.emplace(skCommon, code).second) {
-                            code->Release();
-                        }
-                    }
-                    compiledVariants++;
+                    precompile(skCommon);
 
                     // Dual texture (common for details)
                     skCommon.activeStages = 2;
@@ -286,14 +288,7 @@ void FixedFunctionShader::precacheAsync() {
                     skCommon.usesTexgen = 0;
                     skCommon.stage[0] = { D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT, 1, 0, 0, 0 };
                     skCommon.stage[1] = { D3DTOP_ADD, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT, 0, 0, 0, 0 };
-                    code = compileMWShader(skCommon);
-                    if (code) {
-                        std::scoped_lock lk(precacheMutex);
-                        if (!precompiled.emplace(skCommon, code).second) {
-                            code->Release();
-                        }
-                    }
-                    compiledVariants++;
+                    precompile(skCommon);
 
                     // Particle effects (additive blend)
                     skCommon.activeStages = 1;
@@ -301,14 +296,7 @@ void FixedFunctionShader::precacheAsync() {
                     skCommon.usesTexgen = 0;
                     skCommon.stage[0] = { D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT, 1, 0, 0, 0 };
                     memset(&skCommon.stage[1], 0, sizeof skCommon.stage[1]);
-                    code = compileMWShader(skCommon);
-                    if (code) {
-                        std::scoped_lock lk(precacheMutex);
-                        if (!precompiled.emplace(skCommon, code).second) {
-                            code->Release();
-                        }
-                    }
-                    compiledVariants++;
+                    precompile(skCommon);
 
                     // Enchantment effects
                     skCommon.activeStages = 2;
@@ -316,14 +304,7 @@ void FixedFunctionShader::precacheAsync() {
                     skCommon.usesTexgen = 1;
                     skCommon.stage[0] = { D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT, 0, 1, 0, 3 };
                     skCommon.stage[1] = { D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT, 1, 0, 0, 0 };
-                    code = compileMWShader(skCommon);
-                    if (code) {
-                        std::scoped_lock lk(precacheMutex);
-                        if (!precompiled.emplace(skCommon, code).second) {
-                            code->Release();
-                        }
-                    }
-                    compiledVariants++;
+                    precompile(skCommon);
                 }
 
                 // Untextured surfaces
@@ -333,14 +314,7 @@ void FixedFunctionShader::precacheAsync() {
                 skCommon.activeStages = 1;
                 skCommon.stage[0] = { D3DTOP_SELECTARG2, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT, 1, 0, 0, 0 };
                 memset(&skCommon.stage[1], 0, sizeof skCommon.stage[1]);
-                code = compileMWShader(skCommon);
-                if (code) {
-                    std::scoped_lock lk(precacheMutex);
-                    if (!precompiled.emplace(skCommon, code).second) {
-                        code->Release();
-                    }
-                }
-                compiledVariants++;
+                precompile(skCommon);
 
                 // Progress logging
                 if (compiledVariants % 4 == 0) {
@@ -546,11 +520,6 @@ void FixedFunctionShader::updatePplSceneState(
     float nearFogStart,
     float nearFogRange,
     const RGBVECTOR& fogColor) {
-    if (!projection) {
-        m_pplSceneState.initialized = false;
-        return;
-    }
-
     m_pplSceneState.projection = *projection;
     m_pplSceneState.nearFogStart = nearFogStart;
     m_pplSceneState.nearFogRange = nearFogRange;
@@ -562,10 +531,6 @@ void FixedFunctionShader::renderMorrowind(
     const RenderedState* rs,
     const FragmentState* frs,
     LightState* lightrs) {
-    if (!rs || !frs || !lightrs) {
-        return;
-    }
-
     const ShaderKey key(rs, frs, lightrs);
 
     // Decide the renderer before packing: the native packet takes 32 point

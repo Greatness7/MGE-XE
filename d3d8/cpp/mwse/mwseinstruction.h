@@ -49,6 +49,18 @@ struct mwseInstruction {
     TES3MACHINE& vm;
 };
 
+// Declares the instruction struct for one opcode. Its .cpp defines the vtable with
+// MWSEINSTRUCTION_DECLARE_VTABLE and then the execute function.
+#define MWSEINSTRUCTION_DECLARE(classname) \
+struct classname : public mwseInstruction { \
+    classname(TES3MACHINE& mach) : mwseInstruction(mach) { \
+        vptr = &vtable; \
+    } \
+    static bool __thiscall execute(mwseInstruction* _this); \
+private: \
+    static vtable_t vtable; \
+};
+
 // vmPush(VMREGTYPE) - Pushes an integer (of any type) onto the stack
 inline bool mwseInstruction::vmPush(VMREGTYPE val) {
     // Call <vtbl + 0x34> bool TES3MACHINE::push(VMREGTYPE)

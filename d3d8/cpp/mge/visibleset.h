@@ -30,17 +30,18 @@ public:
                 unsigned int vertex_size,
                 bool parallelRead = false);
 
-    // `uv_bound_palette_handle` is non-null only for distant statics, whose vertex shaders
-    // resolve an atlas rect from a shared palette array indexed by position.w. Terrain and
-    // grass pass nullptr.
+    // Distant statics only: their vertex shaders resolve an atlas rect from the shared palette
+    // array that `uv_bound_palette_handle` names, indexed by position.w.
+    // A null `has_alpha_handle` selects world rendering, which toggles the alpha-test render
+    // state instead of the effect variable.
     void Render(IDirect3DDevice9* device,
                 ID3DXEffect* effect,
                 ID3DXEffect* effectPool,
-                const D3DXHANDLE* texture_handle,
-                const D3DXHANDLE* has_alpha_handle,
-                const D3DXHANDLE* animate_uv_handle,
-                const D3DXHANDLE* world_matrix_handle,
-                const D3DXHANDLE* uv_bound_palette_handle,
+                D3DXHANDLE texture_handle,
+                D3DXHANDLE has_alpha_handle,
+                D3DXHANDLE animate_uv_handle,
+                D3DXHANDLE world_matrix_handle,
+                D3DXHANDLE uv_bound_palette_handle,
                 unsigned int vertex_size,
                 bool parallelRead = false);
 
@@ -69,7 +70,6 @@ public:
 
 private:
     IPC::VecView<RenderMesh> view;
-    bool is_at_beginning = true;
     // Index of the element Next() will return. The view's own cursor cannot serve this role:
     // Next() returns the element it is already sitting on before advancing, so once iteration
     // has begun the view's cursor names the element already handed out, one behind this.

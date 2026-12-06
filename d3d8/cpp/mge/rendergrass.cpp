@@ -37,9 +37,9 @@ void DistantLand::cullGrass(const D3DXMATRIX* view, const D3DXMATRIX* proj) {
 void DistantLand::buildGrassInstanceVB(VisibleSet& grassSet) {
     batchedGrass.clear();
 
-	if (grassSet.Empty()) {
-		return;
-	}
+    if (grassSet.Empty()) {
+        return;
+    }
 
     if (grassSet.Size() > MaxGrassElements) {
         static bool warnOnce = true;
