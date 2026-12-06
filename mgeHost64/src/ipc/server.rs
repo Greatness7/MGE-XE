@@ -236,8 +236,9 @@ impl Server {
         params.was_freed = 0;
 
         // `INVALID_VECTOR` is past the end of `vecs`, so freeing a failed allocation does nothing.
+        // An empty slot's id is already on the free list, so a repeated free must not queue it twice.
         if let Some(entry) = self.vecs.get_mut(params.id as usize)
-            && entry.as_ref().is_none_or(SharedVec::can_free)
+            && entry.as_ref().is_some_and(SharedVec::can_free)
         {
             *entry = None;
             self.free_vecs.push_back(params.id);

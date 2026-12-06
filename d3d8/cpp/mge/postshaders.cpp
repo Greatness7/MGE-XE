@@ -541,6 +541,8 @@ bool PostShaders::initBuffers() {
     }
     hr = device->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texDoubleBuffer[1], NULL);
     if (hr != D3D_OK) {
+        // Not yet owned by doublebuffer, so release() would miss it and block the next device Reset
+        texDoubleBuffer[0]->Release();
         LOG::logline("!! Failed to create post-process render target");
         return false;
     }

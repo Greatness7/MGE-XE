@@ -256,7 +256,8 @@ local function createCellDistanceEdit(parent, varname, setter, allowNegative)
 end
 
 -- On/Off button row. isOn reads the current state and flip changes it, so the display always
--- reflects what the setter accepted. onChange runs after the button text is refreshed.
+-- reflects what the setter accepted. onChange runs after the button text is refreshed, and receives
+-- the new state.
 local function createToggle(parent, id, text, labelMinWidth, isOn, flip, onChange)
 	local block = parent:createBlock{id = id}
 	block.widthProportional = 1.0
@@ -276,7 +277,7 @@ local function createToggle(parent, id, text, labelMinWidth, isOn, flip, onChang
 		flip()
 		b.text = getter()
 		if onChange then
-			onChange()
+			onChange(isOn())
 		end
 	end)
 

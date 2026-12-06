@@ -3,6 +3,7 @@
 #include "configuration.h"
 #include "mged3d8device.h"
 #include "proxydx/d3d9header.h"
+#include "support/log.h"
 
 #include <cstdio>
 
@@ -25,9 +26,15 @@ const char* fontFace = "Lucida Console";
 const int fontHeight = 14;
 
 void StatusOverlay::init(IDirect3DDevice9* device) {
-    D3DXCreateFont(device, fontHeight, 0, 400, 1, false, ANSI_CHARSET, OUT_DEFAULT_PRECIS,
-                   DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, fontFace, &font);
-    D3DXCreateSprite(device, &sprite);
+    HRESULT hrFont = D3DXCreateFont(device, fontHeight, 0, 400, 1, false, ANSI_CHARSET, OUT_DEFAULT_PRECIS,
+                                    DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, fontFace, &font);
+    HRESULT hrSprite = D3DXCreateSprite(device, &sprite);
+
+    // Without both the overlay stays dark; show() skips while either is null.
+    if (FAILED(hrFont) || FAILED(hrSprite)) {
+        LOG::logline("!! Failed to create status overlay font or sprite");
+        release();
+    }
 
     statusRect = {8, 10, 635, 25};
     shadowRect = {statusRect.left+1, statusRect.top+1, statusRect.right+1, statusRect.bottom+1};
@@ -35,12 +42,19 @@ void StatusOverlay::init(IDirect3DDevice9* device) {
 }
 
 void StatusOverlay::release() {
-    sprite->Release();
-    font->Release();
+    // Also runs for a device that never reached init, and again after a device is recreated.
+    if (sprite) {
+        sprite->Release();
+        sprite = nullptr;
+    }
+    if (font) {
+        font->Release();
+        font = nullptr;
+    }
 }
 
 void StatusOverlay::show() {
-    if (!(Configuration.MGEFlags & DISPLAY_MESSAGES)) {
+    if (!(Configuration.MGEFlags & DISPLAY_MESSAGES) || !font || !sprite) {
         return;
     }
 
