@@ -176,11 +176,11 @@ float4 blurHor3(in float2 Tex : TEXCOORD) : COLOR0
         #endif
     
         #if BLOOM_QUALITY >= 3
-            Color += sample0(s1, float2(Tex.x-(rcpres.y*5), Tex.y)) * 0.15;
-            Color += sample0(s1, float2(Tex.x+(rcpres.y*5), Tex.y)) * 0.15;
+            Color += sample0(s1, float2(Tex.x-(rcpres.x*5), Tex.y)) * 0.15;
+            Color += sample0(s1, float2(Tex.x+(rcpres.x*5), Tex.y)) * 0.15;
         
-            Color += sample0(s1, float2(Tex.x-(rcpres.y*6), Tex.y)) * 0.10;
-            Color += sample0(s1, float2(Tex.x+(rcpres.y*6), Tex.y)) * 0.10;
+            Color += sample0(s1, float2(Tex.x-(rcpres.x*6), Tex.y)) * 0.10;
+            Color += sample0(s1, float2(Tex.x+(rcpres.x*6), Tex.y)) * 0.10;
             #if ( BLOOM_FX_DARK == 1 )
                 div = 5.65;
             #else
