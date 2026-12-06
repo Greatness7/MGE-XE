@@ -515,7 +515,7 @@ pub fn build_merge_geometry(
 ///
 /// Groups are built in order of `shard_of(synthetic id)`, `batch_groups` at a time, so the only
 /// packed records held back are those of the shards the current batch spans. Production passes
-/// [`MERGE_GEOMETRY_BATCH_GROUPS`] and a `shard_count` that covers every id `shard_of` returns.
+/// [`MERGE_GEOMETRY_BATCH_GROUPS`]. `shard_of` must return ids below `shard_count`.
 ///
 /// `emit_shard` runs once for each shard id in `0..shard_count`, in ascending order, including
 /// shards that received no merged records. Records within a shard arrive unsorted. The records and
@@ -528,8 +528,7 @@ pub fn build_merge_geometry(
 ///
 /// # Panics
 ///
-/// Panics if a member's static ID is missing from `distant_statics`, if `shard_of` returns an id
-/// of `shard_count` or more, or if `batch_groups` is zero.
+/// Panics if a member's static ID is missing from `distant_statics`, or if `batch_groups` is zero.
 pub fn build_merge_geometry_by_shard<E>(
     plan: &MergePlan<'_>,
     shard_of: impl Fn(&str) -> usize,
@@ -582,6 +581,10 @@ pub fn build_merge_geometry_by_shard<E>(
 /// many slots to take a whole batch without blocking. The hand-over after the last batch is left
 /// out. It runs once all merge work has finished, and of the shards it covers, only the last
 /// group's holds merged records.
+///
+/// # Panics
+///
+/// Panics if `batch_groups` is zero.
 pub fn max_shards_completed_per_batch(plan: &MergePlan<'_>, shard_of: impl Fn(&str) -> usize, batch_groups: usize) -> usize {
     let work_groups = plan.groups_in_shard_order(&shard_of);
 

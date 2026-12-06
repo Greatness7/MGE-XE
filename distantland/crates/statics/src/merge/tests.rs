@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use super::*;
 use crate::mge_xe::distant_statics::{BoundingBox, StaticType, UV_BOUND_PALETTE_CAP};
@@ -983,6 +984,10 @@ fn sharded_world_terrain() -> crate::usage::TerrainCells<'static> {
     flat_terrain((5, 0), 0.0)
 }
 
+/// Shard of each [`sharded_world`] cell. Shard 1 gets no groups and shard 3 gets only the buried
+/// group, which comes out empty. Cell `(2, 0)` is alone in shard 4, so a batch follows the empty one.
+const SHARD_OF_CELL: [usize; 6] = [2, 0, 4, 0, 0, 3];
+
 /// Shards a [`sharded_world`] record by its cell's entry in `shard_of_cell`.
 fn shard_by_cell(shard_of_cell: &[usize]) -> impl Fn(&str) -> usize + Copy + '_ {
     |key| {
@@ -991,12 +996,21 @@ fn shard_by_cell(shard_of_cell: &[usize]) -> impl Fn(&str) -> usize + Copy + '_ 
     }
 }
 
+/// Wraps `shard_of` to count its calls in `calls`. Every batch asks for at least one shard, so the
+/// count advances while the build runs and stops when it ends.
+fn counted<'c>(shard_of: impl Fn(&str) -> usize + Copy + 'c, calls: &'c Cell<usize>) -> impl Fn(&str) -> usize + Copy + 'c {
+    move |key| {
+        calls.set(calls.get() + 1);
+        shard_of(key)
+    }
+}
+
 #[test]
 fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
-    const SHARD_COUNT: usize = 4;
-    // Shards 1 and 3 get no groups. Shard 0's three groups build before shard 2's, so batches of
-    // two end partway through shard 0.
-    let shard_of = shard_by_cell(&[2, 0, 2, 0, 0, 2]);
+    const SHARD_COUNT: usize = 5;
+    // Shard 0's three groups build first, so batches of two end partway through shard 0.
+    let calls = Cell::new(0);
+    let shard_of = counted(shard_by_cell(&SHARD_OF_CELL), &calls);
     let (distant_statics, usage) = sharded_world();
     let terrain_cells = sharded_world_terrain();
     let cull = Some(SubterrainCull::new(&terrain_cells, 0.0));
@@ -1014,6 +1028,7 @@ fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
     );
 
     for batch_groups in [1, 2, MERGE_GEOMETRY_BATCH_GROUPS] {
+        calls.set(0);
         let mut emitted = Vec::new();
         let Ok(metrics) = build_merge_geometry_by_shard(
             &plan,
@@ -1026,18 +1041,34 @@ fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
             &vfs,
             1.0,
             |shard_id, records| {
-                emitted.push((shard_id, records));
+                emitted.push((shard_id, records, calls.get()));
                 Ok::<_, Infallible>(())
             },
         );
 
         assert_eq!(metrics, reference_metrics, "batch size {batch_groups}");
         assert_eq!(
-            emitted.iter().map(|(shard_id, _)| *shard_id).collect::<Vec<_>>(),
+            emitted.iter().map(|(shard_id, _, _)| *shard_id).collect::<Vec<_>>(),
             (0..SHARD_COUNT).collect::<Vec<_>>(),
             "every shard is emitted once, in order, at batch size {batch_groups}"
         );
-        for (shard_id, records) in &emitted {
+        if batch_groups < plan.group_count() {
+            let (_, _, first_emitted_at) = emitted.first().unwrap();
+            let (_, _, last_emitted_at) = emitted.last().unwrap();
+            assert!(
+                first_emitted_at < last_emitted_at,
+                "shards must be handed over while later batches are still building, at batch size {batch_groups}"
+            );
+        }
+        if batch_groups == 1 {
+            let (_, _, shard_2_emitted_at) = &emitted[2];
+            let (_, _, shard_3_emitted_at) = &emitted[3];
+            assert!(
+                shard_2_emitted_at < shard_3_emitted_at,
+                "the buried group's batch emits no records but must still close shard 2"
+            );
+        }
+        for (shard_id, records, _) in &emitted {
             let expected: crate::PackedDistantStatics = reference
                 .iter()
                 .filter(|(key, _)| shard_of(key) == *shard_id)
@@ -1052,26 +1083,42 @@ fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
 fn sharded_build_stops_at_the_first_failed_shard() {
     let (distant_statics, usage) = sharded_world();
     let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    let vfs = test_vfs();
+    let calls = Cell::new(0);
+    let shard_of = counted(shard_by_cell(&SHARD_OF_CELL), &calls);
+    let build = |fail_at: Option<usize>, emitted: &mut Vec<usize>| {
+        build_merge_geometry_by_shard(
+            &plan,
+            shard_of,
+            5,
+            1,
+            &distant_statics,
+            StaticMeshSimplifierConfig::default(),
+            None,
+            &vfs,
+            1.0,
+            |shard_id, _| {
+                emitted.push(shard_id);
+                if Some(shard_id) == fail_at {
+                    Err("writer stopped")
+                } else {
+                    Ok(())
+                }
+            },
+        )
+    };
 
     let mut emitted = Vec::new();
-    let result = build_merge_geometry_by_shard(
-        &plan,
-        shard_by_cell(&[2, 0, 2, 0, 0, 2]),
-        4,
-        1,
-        &distant_statics,
-        StaticMeshSimplifierConfig::default(),
-        None,
-        &test_vfs(),
-        1.0,
-        |shard_id, _| {
-            emitted.push(shard_id);
-            if shard_id == 1 { Err("writer stopped") } else { Ok(()) }
-        },
-    );
+    assert!(build(None, &mut emitted).is_ok());
+    let full_build_calls = calls.replace(0);
 
-    assert_eq!(result, Err("writer stopped"));
+    emitted.clear();
+    assert_eq!(build(Some(1), &mut emitted), Err("writer stopped"));
     assert_eq!(emitted, [0, 1], "no shard after the failed one is emitted");
+    assert!(
+        calls.get() < full_build_calls,
+        "the batches after the failed shard must not be built"
+    );
 }
 
 #[test]

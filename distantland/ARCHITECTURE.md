@@ -109,11 +109,13 @@ Stages, in order (enum `GenerationStage` in [src/generation/progress.rs](src/gen
 
 Two scheduling details matter:
 
-- **Dirty static-shard serialization and disk writes run on one background thread.** The fixed
+- **Dirty static-shard serialization and disk writes run on background threads.** The fixed
   128-shard set can be multi-GB; dirty shards are serialized and durably written sequentially after
-  the thread is spawned, while unchanged shards carry their inventory entries untouched. A full
-  rebuild starts the writer before its merge build and feeds it each shard as soon as the shard is
-  complete. The queue between them holds every shard on machines with at least 12 GiB installed.
+  the writer is spawned, while unchanged shards carry their inventory entries untouched. A full
+  rebuild spawns the writer during its merge build, on the first shard that does not carry, and
+  sends it each later fresh shard as soon as that shard is complete. When every shard carries, no
+  writer starts. The queue between the merge and the writer holds every shard on machines with at
+  least 12 GiB installed.
   Below that it holds about one merge batch's shards, which keeps merged geometry from piling up in
   memory but lets a slow disk hold the merge back. An incremental run hands the writer its
   prepared shards, and the writes overlap the atlas render and terrain CPU work. Terrain file I/O
