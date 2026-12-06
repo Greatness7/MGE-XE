@@ -169,7 +169,6 @@ impl QuadTree {
         &mut self.nodes[id]
     }
 
-    /// Returns the root node.
     /// Returns the mesh referenced by `id`.
     pub fn mesh(&self, id: MeshId) -> &QuadTreeMesh {
         &self.meshes[id]
@@ -207,7 +206,7 @@ impl QuadTree {
 
     /// Recomputes bounding spheres and max_z bottom-up.
     pub fn calc_volume(&mut self) {
-        let _ = self.calc_volume_node(self.root);
+        self.calc_volume_node(self.root);
     }
 
     /// Traverses the tree with frustum, distance culling, and optional static-LOD tier selection.
@@ -307,8 +306,8 @@ impl QuadTree {
         child_count(&self.node(node).children) == 1
     }
 
-    /// Recomputes the bounding sphere, max_z, and XY bounds for `node` and returns them.
-    fn calc_volume_node(&mut self, node: NodeId) -> (BoundingSphere, f32, D3dxVector2, D3dxVector2) {
+    /// Recomputes the bounding sphere, max_z, and XY bounds for `node` and its descendants.
+    fn calc_volume_node(&mut self, node: NodeId) {
         let children = self.node(node).children;
         debug_assert!(
             self.node(node).meshes.is_empty() || children.iter().all(|c| c.is_none()),
@@ -328,13 +327,14 @@ impl QuadTree {
         let mut has_children = false;
         for child in children.into_iter().flatten() {
             has_children = true;
-            let (child_sphere, child_max_z, child_xy_min, child_xy_max) = self.calc_volume_node(child);
-            sphere = sphere.union_with(child_sphere);
-            max_z = max_z.max(child_max_z);
-            xy_min.x = xy_min.x.min(child_xy_min.x);
-            xy_min.y = xy_min.y.min(child_xy_min.y);
-            xy_max.x = xy_max.x.max(child_xy_max.x);
-            xy_max.y = xy_max.y.max(child_xy_max.y);
+            self.calc_volume_node(child);
+            let child = self.node(child);
+            sphere = sphere.union_with(child.sphere);
+            max_z = max_z.max(child.max_z);
+            xy_min.x = xy_min.x.min(child.xy_min.x);
+            xy_min.y = xy_min.y.min(child.xy_min.y);
+            xy_max.x = xy_max.x.max(child.xy_max.x);
+            xy_max.y = xy_max.y.max(child.xy_max.y);
         }
         if !has_children {
             let node_ref = self.node(node);
@@ -356,7 +356,6 @@ impl QuadTree {
         node_mut.max_z = max_z;
         node_mut.xy_min = xy_min;
         node_mut.xy_max = xy_max;
-        (sphere, max_z, xy_min, xy_max)
     }
 
     /// Recursively emits visible meshes with frustum and radius culling.
@@ -404,9 +403,6 @@ impl QuadTree {
 
         for child in node_ref.children.into_iter().flatten() {
             self.collect_visible_meshes_node(child, frustum, view_sphere, horizon, bands, output, stats, branch_inside)?;
-        }
-        if node_ref.meshes.is_empty() {
-            return Ok(());
         }
 
         for &mesh_id in &node_ref.meshes {
@@ -513,8 +509,8 @@ impl QuadTree {
 }
 
 /// Counts how many child slots are populated.
-fn child_count(children: &[Option<NodeId>; 4]) -> i32 {
-    children.iter().flatten().count() as i32
+fn child_count(children: &[Option<NodeId>; 4]) -> usize {
+    children.iter().flatten().count()
 }
 
 /// Maps a mesh center to one of the four child quadrants.
@@ -573,57 +569,82 @@ mod tests {
         }
     }
 
-    fn insert_test_mesh(
-        tree: &mut QuadTree,
-        sphere: BoundingSphere,
-        box_value: BoundingBox,
-        horizon_bounds: Option<HorizonMeshBounds>,
-        transform: D3dxMatrix,
-        has_alpha: bool,
-        animate_uv: bool,
-        tex: u32,
-        verts: i32,
-        v_buffer: u32,
-        faces: i32,
-        i_buffer: u32,
-    ) -> MeshId {
-        tree.insert_mesh(QuadTreeMesh::new(
+    fn sphere_at(x: f32, y: f32, z: f32, radius: f32) -> BoundingSphere {
+        BoundingSphere {
+            center: D3dxVector3 { x, y, z },
+            radius,
+        }
+    }
+
+    /// A one-face mesh whose buffer handles derive from `tex`.
+    fn test_mesh(tex: u32, sphere: BoundingSphere, horizon_bounds: Option<HorizonMeshBounds>) -> QuadTreeMesh {
+        QuadTreeMesh::new(
             RenderMesh {
                 enabled: 1,
-                has_alpha: has_alpha as u8,
-                animate_uv: animate_uv as u8,
+                has_alpha: 0,
+                animate_uv: 0,
                 _padding0: 0,
                 tex,
-                transform,
-                verts,
-                v_buffer,
-                faces,
-                i_buffer,
+                transform: D3dxMatrix::identity(),
+                verts: 3,
+                v_buffer: tex + 100,
+                faces: 1,
+                i_buffer: tex + 200,
             },
             sphere,
-            box_value,
+            BoundingBox::default(),
             horizon_bounds,
-        ))
+        )
     }
 
     fn add_test_mesh(tree: &mut QuadTree, tex: u32, x: f32, y: f32) -> MeshId {
-        insert_test_mesh(
-            tree,
-            BoundingSphere {
-                center: D3dxVector3 { x, y, z: 0.0 },
-                radius: 5.0,
+        tree.insert_mesh(test_mesh(tex, sphere_at(x, y, 0.0, 5.0), None))
+    }
+
+    fn add_horizon_mesh(tree: &mut QuadTree, tex: u32, sphere: BoundingSphere, max_z: f32) -> MeshId {
+        tree.insert_mesh(test_mesh(tex, sphere, Some(make_test_bounds(max_z))))
+    }
+
+    /// A table with the same slope in every ring and bin, seen from above the origin.
+    fn uniform_table(eye_z: f32, ring_count: usize, ring_step: f32, slope: f32) -> HorizonTable {
+        HorizonTable {
+            eye: D3dxVector3 {
+                x: 0.0,
+                y: 0.0,
+                z: eye_z,
             },
-            BoundingBox::default(),
+            bin_count: 8,
+            ring_count,
+            ring_step,
+            r_near: 0.0,
+            bias_obj_z: 0.0,
+            bias_z: 0.0,
+            max_slope: vec![slope; 8 * ring_count],
+        }
+    }
+
+    fn view_sphere_from(table: &HorizonTable) -> D3dxVector4 {
+        D3dxVector4 {
+            x: table.eye.x,
+            y: table.eye.y,
+            z: table.eye.z,
+            w: 2000.0,
+        }
+    }
+
+    fn visible_with_horizon(tree: &QuadTree, table: &HorizonTable) -> (Vec<RenderMesh>, HorizonCullStats) {
+        let mut output = Vec::new();
+        let mut stats = HorizonCullStats::default();
+        tree.get_visible_meshes_with_bands(
+            &test_frustum(),
+            view_sphere_from(table),
+            Some(table),
             None,
-            D3dxMatrix::identity(),
-            false,
-            false,
-            tex,
-            3,
-            tex + 100,
-            1,
-            tex + 200,
+            &mut output,
+            &mut stats,
         )
+        .unwrap();
+        (output, stats)
     }
 
     #[test]
@@ -735,31 +756,7 @@ mod tests {
 
     #[test]
     fn degenerate_horizon_footprint_disc_falls_back_to_sphere() {
-        let sphere = BoundingSphere {
-            center: D3dxVector3 {
-                x: 100.0,
-                y: 200.0,
-                z: 300.0,
-            },
-            radius: 40.0,
-        };
-        let mesh = QuadTreeMesh::new(
-            RenderMesh {
-                enabled: 1,
-                has_alpha: 0,
-                animate_uv: 0,
-                _padding0: 0,
-                tex: 1,
-                transform: D3dxMatrix::identity(),
-                verts: 3,
-                v_buffer: 101,
-                faces: 1,
-                i_buffer: 201,
-            },
-            sphere,
-            BoundingBox::default(),
-            Some(make_test_bounds(500.0)),
-        );
+        let mesh = test_mesh(1, sphere_at(100.0, 200.0, 300.0, 40.0), Some(make_test_bounds(500.0)));
 
         assert_eq!(mesh_horizon_disc(&mesh), ((100.0, 200.0), 40.0));
     }
@@ -768,56 +765,11 @@ mod tests {
     fn node_prune_fires_output_empty() {
         let mut tree = QuadTree::default();
         tree.set_box(400.0, D3dxVector2::default());
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 100.0,
-                    y: 100.0,
-                    z: 0.0,
-                },
-                radius: 5.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(10.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(100.0, 100.0, 0.0, 5.0), 10.0);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 20,
-            ring_step: 10.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![1.0; 8 * 20],
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let table = uniform_table(50.0, 20, 10.0, 1.0);
+        let (output, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(output.len(), 0);
         assert_eq!(stats.nodes_pruned, 1);
@@ -829,79 +781,12 @@ mod tests {
         let mut tree = QuadTree::default();
         tree.set_box(800.0, D3dxVector2::default());
 
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 200.0,
-                    y: 200.0,
-                    z: 0.0,
-                },
-                radius: 5.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(10.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
-
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 205.0,
-                    y: 205.0,
-                    z: 0.0,
-                },
-                radius: 5.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(500.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            2,
-            3,
-            102,
-            1,
-            202,
-        );
-
+        add_horizon_mesh(&mut tree, 1, sphere_at(200.0, 200.0, 0.0, 5.0), 10.0);
+        add_horizon_mesh(&mut tree, 2, sphere_at(205.0, 205.0, 0.0, 5.0), 500.0);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 20,
-            ring_step: 10.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![1.0; 8 * 20],
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let table = uniform_table(50.0, 20, 10.0, 1.0);
+        let (output, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(output.len(), 1);
         assert_eq!(output[0].tex, 2);
@@ -1030,23 +915,7 @@ mod tests {
 
                 let radius = rand_f32(5.0, 150.0);
                 let max_z = z + rand_f32(-20.0, 100.0);
-                insert_test_mesh(
-                    &mut tree,
-                    BoundingSphere {
-                        center: D3dxVector3 { x, y, z },
-                        radius,
-                    },
-                    BoundingBox::default(),
-                    Some(make_test_bounds(max_z)),
-                    D3dxMatrix::identity(),
-                    false,
-                    false,
-                    i,
-                    3,
-                    100 + i,
-                    1,
-                    200 + i,
-                );
+                add_horizon_mesh(&mut tree, i, sphere_at(x, y, z, radius), max_z);
             }
             tree.calc_volume();
 
@@ -1081,13 +950,9 @@ mod tests {
             }
             let table = HorizonTable {
                 eye,
-                bin_count: 8,
-                ring_count: 10,
                 ring_step: if trial % 2 == 0 { 256.0 } else { 128.0 },
-                r_near: 0.0,
-                bias_obj_z: 0.0,
-                bias_z: 0.0,
                 max_slope,
+                ..uniform_table(0.0, 10, 0.0, 0.0)
             };
 
             let view_sphere = D3dxVector4 {
@@ -1131,56 +996,11 @@ mod tests {
     fn empty_degenerate_nodes() {
         let mut tree = QuadTree::default();
         tree.set_box(400.0, D3dxVector2::default());
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 10.0,
-                    y: 10.0,
-                    z: 0.0,
-                },
-                radius: 5.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(f32::INFINITY)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(10.0, 10.0, 0.0, 5.0), f32::INFINITY);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 20,
-            ring_step: 10.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![1.0; 8 * 20],
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let table = uniform_table(50.0, 20, 10.0, 1.0);
+        let (output, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(output.len(), 1);
         assert_eq!(stats.nodes_pruned, 0);
@@ -1190,69 +1010,18 @@ mod tests {
     fn below_eye_node_cull_soundness() {
         let mut tree = QuadTree::default();
         tree.set_box(1000.0, D3dxVector2::default());
-
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 200.0,
-                    y: 0.0,
-                    z: -10.0,
-                },
-                radius: 10.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(-10.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(200.0, 0.0, -10.0, 10.0), -10.0);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 10,
-            ring_step: 100.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![-0.4; 8 * 10],
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let table = uniform_table(50.0, 10, 100.0, -0.4);
+        let (output, _) = visible_with_horizon(&tree, &table);
 
         let mut output_no_prune = Vec::new();
         collect_meshes_no_node_prune(
             &tree,
             tree.root,
             &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
+            view_sphere_from(&table),
             Some(&table),
             &mut output_no_prune,
             false,
@@ -1266,52 +1035,11 @@ mod tests {
     fn ring_eye_near_boundaries() {
         let mut tree = QuadTree::default();
         tree.set_box(400.0, D3dxVector2::default());
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 { x: 2.0, y: 0.0, z: 0.0 },
-                radius: 5.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(10.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(2.0, 0.0, 0.0, 5.0), 10.0);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 0.0 },
-            bin_count: 8,
-            ring_count: 5,
-            ring_step: 10.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![1.0; 8 * 5],
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let table = uniform_table(0.0, 5, 10.0, 1.0);
+        let (output, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(output.len(), 1);
         assert_eq!(stats.nodes_pruned, 0);
@@ -1322,27 +1050,8 @@ mod tests {
         let mut tree = QuadTree::default();
         tree.set_box(1000.0, D3dxVector2::default());
         for i in 0..50 {
-            insert_test_mesh(
-                &mut tree,
-                BoundingSphere {
-                    center: D3dxVector3 {
-                        x: i as f32 * 10.0 - 250.0,
-                        y: i as f32 * 5.0 - 125.0,
-                        z: 0.0,
-                    },
-                    radius: 5.0,
-                },
-                BoundingBox::default(),
-                Some(make_test_bounds(i as f32 * 2.0)),
-                D3dxMatrix::identity(),
-                false,
-                false,
-                i,
-                3,
-                100 + i,
-                1,
-                200 + i,
-            );
+            let sphere = sphere_at(i as f32 * 10.0 - 250.0, i as f32 * 5.0 - 125.0, 0.0, 5.0);
+            add_horizon_mesh(&mut tree, i, sphere, i as f32 * 2.0);
         }
         tree.optimize();
         tree.calc_volume();
@@ -1395,23 +1104,7 @@ mod tests {
             let y = rand_f32(-1000.0, 1000.0);
             let z = rand_f32(-100.0, 100.0);
             let radius = rand_f32(5.0, 50.0);
-            insert_test_mesh(
-                &mut tree,
-                BoundingSphere {
-                    center: D3dxVector3 { x, y, z },
-                    radius,
-                },
-                BoundingBox::default(),
-                Some(make_test_bounds(z + 10.0)),
-                D3dxMatrix::identity(),
-                false,
-                false,
-                i,
-                3,
-                100 + i,
-                1,
-                200 + i,
-            );
+            add_horizon_mesh(&mut tree, i, sphere_at(x, y, z, radius), z + 10.0);
         }
         tree.optimize();
         tree.calc_volume();
@@ -1467,48 +1160,8 @@ mod tests {
     fn node_prune_tighter_than_sphere() {
         let mut tree = QuadTree::default();
         tree.set_box(1000.0, D3dxVector2::default());
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 200.0,
-                    y: -100.0,
-                    z: 0.0,
-                },
-                radius: 10.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(0.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 200.0,
-                    y: 100.0,
-                    z: 0.0,
-                },
-                radius: 10.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(0.0)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            2,
-            3,
-            102,
-            1,
-            202,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(200.0, -100.0, 0.0, 10.0), 0.0);
+        add_horizon_mesh(&mut tree, 2, sphere_at(200.0, 100.0, 0.0, 10.0), 0.0);
         tree.calc_volume();
 
         // The node sphere sees -0.25, while the tighter rectangle sees -0.20.
@@ -1521,32 +1174,10 @@ mod tests {
         }
 
         let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 10,
-            ring_step: 50.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
             max_slope,
+            ..uniform_table(50.0, 10, 50.0, 0.0)
         };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        let (output, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(output.len(), 0);
         assert_eq!(stats.nodes_pruned, 1);
@@ -1560,56 +1191,12 @@ mod tests {
     fn node_prune_non_finite_max_z_fails_open() {
         let mut tree = QuadTree::default();
         tree.set_box(400.0, D3dxVector2::default());
-        insert_test_mesh(
-            &mut tree,
-            BoundingSphere {
-                center: D3dxVector3 {
-                    x: 100.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                radius: 10.0,
-            },
-            BoundingBox::default(),
-            Some(make_test_bounds(f32::NEG_INFINITY)),
-            D3dxMatrix::identity(),
-            false,
-            false,
-            1,
-            3,
-            101,
-            1,
-            201,
-        );
+        add_horizon_mesh(&mut tree, 1, sphere_at(100.0, 0.0, 0.0, 10.0), f32::NEG_INFINITY);
         tree.calc_volume();
 
-        let table = HorizonTable {
-            eye: D3dxVector3 { x: 0.0, y: 0.0, z: 50.0 },
-            bin_count: 8,
-            ring_count: 10,
-            ring_step: 50.0,
-            r_near: 0.0,
-            bias_obj_z: 0.0,
-            bias_z: 0.0,
-            max_slope: vec![-10.0; 8 * 10], // very low slope, would cull anything if max_z was negative infinity
-        };
-
-        let mut output = Vec::new();
-        let mut stats = HorizonCullStats::default();
-        tree.get_visible_meshes_with_bands(
-            &test_frustum(),
-            D3dxVector4 {
-                x: 0.0,
-                y: 0.0,
-                z: 50.0,
-                w: 2000.0,
-            },
-            Some(&table),
-            None,
-            &mut output,
-            &mut stats,
-        )
-        .unwrap();
+        // A very low slope would cull anything if max_z were negative infinity.
+        let table = uniform_table(50.0, 10, 50.0, -10.0);
+        let (_, stats) = visible_with_horizon(&tree, &table);
 
         assert_eq!(stats.nodes_pruned, 0);
     }

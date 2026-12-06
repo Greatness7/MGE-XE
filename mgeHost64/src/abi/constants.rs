@@ -1,5 +1,3 @@
-/// Legacy 32-bit flag and size type used by the original MGE ABI.
-pub type Dword = u32;
 /// Identifier for a shared vector managed by the host.
 pub type VecId = u32;
 /// Sentinel value written into requests when no vector allocation succeeded.
@@ -8,31 +6,25 @@ pub const INVALID_VECTOR: VecId = u32::MAX;
 pub const MAX_WAIT: u32 = 60_000;
 
 /// Includes near statics in a visible-set query.
-pub const VIS_NEAR: Dword = 0x01;
+pub const VIS_NEAR: u32 = 0x01;
 /// Includes far statics in a visible-set query.
-pub const VIS_FAR: Dword = 0x02;
+pub const VIS_FAR: u32 = 0x02;
 /// Includes very-far statics in a visible-set query.
-pub const VIS_VERY_FAR: Dword = 0x04;
+pub const VIS_VERY_FAR: u32 = 0x04;
 /// Includes grass instances in a visible-set query.
-pub const VIS_GRASS: Dword = 0x08;
+pub const VIS_GRASS: u32 = 0x08;
 /// Includes distant landscape tiles in a visible-set query.
-pub const VIS_LAND: Dword = 0x10;
+pub const VIS_LAND: u32 = 0x10;
 /// Convenience mask covering all static-detail visibility buckets.
-pub const VIS_STATIC: Dword = VIS_NEAR | VIS_FAR | VIS_VERY_FAR;
+pub const VIS_STATIC: u32 = VIS_NEAR | VIS_FAR | VIS_VERY_FAR;
 
 /// Bit in `mge_flags` that enables distant-land rendering.
-pub const USE_DISTANT_LAND: Dword = 1 << 17;
-/// On-disk distant-land asset version expected by this host build.
-pub const MGE_DL_VERSION: u8 = 18;
-/// Terrain file magic for `terrain.bin`.
-pub const TERRAIN_FILE_MAGIC: [u8; 8] = *b"XELAND02";
-/// Terrain file version.
-pub const TERRAIN_FILE_VERSION: u32 = 2;
-/// Serialized byte size of one terrain vertex in `terrain.bin`.
-pub const SIZE_OF_TERRAIN_VERT: u32 = 20;
-/// Current `terrain.bin` index format: per-mesh index width inferred from
-/// `vertex_count` (`u16[3]` when `vertex_count <= 0xFFFF`, else `u32[3]`).
-pub const TERRAIN_FILE_INDEX_FORMAT_AUTO: u32 = 2;
+pub const USE_DISTANT_LAND: u32 = 1 << 17;
+
+pub use distantland::MGE_DL_VERSION;
+pub use distantland::mge_xe::distant_terrain::{
+    TERRAIN_FILE_INDEX_FORMAT_AUTO, TERRAIN_FILE_MAGIC, TERRAIN_FILE_NAME, TERRAIN_FILE_VERSION, TERRAIN_VERTEX_STRIDE,
+};
 
 /// Lets the host choose the appropriate quadtree based on object size.
 pub const STATIC_AUTO: u8 = 0;
@@ -70,13 +62,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{name} must be an integer literal: {error}"))
     }
 
-    #[test]
-    fn generator_and_host_output_versions_match() {
-        assert_eq!(super::MGE_DL_VERSION, distantland::MGE_DL_VERSION);
-    }
-
-    /// Closes the last unguarded copy of the distant-land format version. The
-    /// GUI no longer keeps one, so these three are now the whole set.
+    /// The host re-exports the generator's constant, so only the C++ header can drift from it.
     #[test]
     fn cpp_runtime_and_generator_output_versions_match() {
         assert_eq!(header_define("MGE_DL_VERSION"), u32::from(distantland::MGE_DL_VERSION));

@@ -12,14 +12,15 @@ use tracing::{error, info, warn};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use crate::abi::{
-    BoundingBox, BoundingSphere, CellName, D3dxMatrix, D3dxVector2, D3dxVector3, DistantStatic, DistantSubset,
-    MGE_DL_VERSION, OcclusionFormatError, RenderMesh, STATIC_AUTO, STATIC_BUILDING, STATIC_FAR, STATIC_GRASS, STATIC_NEAR,
-    STATIC_TREE, STATIC_VERY_FAR, TERRAIN_FILE_NAME, TERRAIN_OCCLUSION_FILE_NAME, TerrainFileHeader, TerrainFileLayout,
-    USE_DISTANT_LAND, parse_terrain_file_layout, parse_terrain_occlusion,
+    BoundingBox, BoundingSphere, CellName, D3dxMatrix, D3dxVector2, D3dxVector3, DISTANT_SUBSET_STREAMABLE_MERGED,
+    DistantStatic, DistantSubset, LandscapeBuffers, MAX_WAIT, MGE_DL_VERSION, OcclusionFormatError, RenderMesh, STATIC_AUTO,
+    STATIC_BUILDING, STATIC_FAR, STATIC_GRASS, STATIC_NEAR, STATIC_TREE, STATIC_VERY_FAR, TERRAIN_FILE_NAME,
+    TERRAIN_OCCLUSION_FILE_NAME, TerrainFileHeader, TerrainFileLayout, USE_DISTANT_LAND, bytes_from_fixed,
+    parse_terrain_file_layout, parse_terrain_occlusion,
 };
 use crate::error::HostError;
 use crate::ipc::shared_vec::SharedVec;
-use crate::state::distant_land::{DistantLandState, DynamicMeshRef, StaticTreeKind, WorldSpace};
+use crate::state::distant_land::{DistantLandState, DynamicMeshRef, ResidencyResource, StaticTreeKind, WorldSpace};
 use crate::state::horizon::{HorizonMeshBounds, TerrainHeightField};
 use crate::state::quadtree::QuadTreeMesh;
 
@@ -83,7 +84,7 @@ const _: () = {
     assert!(core::mem::offset_of!(UsageRecord, scale) == 32);
 };
 
-/// Match the C++ host's sharing mode.
+/// Match the sharing mode the 32-bit client uses on the same files.
 fn open_readonly_file_io(path: impl AsRef<Path>) -> io::Result<File> {
     OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)
 }
@@ -240,7 +241,7 @@ impl DistantLandState {
                     subset.resource_id
                 )));
             }
-            if subset.resource_flags & !crate::abi::DISTANT_SUBSET_STREAMABLE_MERGED != 0 {
+            if subset.resource_flags & !DISTANT_SUBSET_STREAMABLE_MERGED != 0 {
                 return Err(HostError::init(format!(
                     "Distant subset {subset_index} has unknown resource flags 0x{:08x}",
                     subset.resource_flags
@@ -251,9 +252,9 @@ impl DistantLandState {
                     "Distant subset {subset_index} supplied only one GPU buffer pointer"
                 )));
             }
-            self.residency_resources.push(crate::state::distant_land::ResidencyResource {
+            self.residency_resources.push(ResidencyResource {
                 geometry_bytes: subset.geometry_bytes,
-                streamable: subset.resource_flags & crate::abi::DISTANT_SUBSET_STREAMABLE_MERGED != 0,
+                streamable: subset.resource_flags & DISTANT_SUBSET_STREAMABLE_MERGED != 0,
                 resident: subset.vbuffer != 0,
                 ..Default::default()
             });
@@ -340,7 +341,6 @@ impl DistantLandState {
         let usage_len = reader.seek(SeekFrom::End(0))?;
         reader.seek(SeekFrom::Start(start))?;
 
-        let mut worldvis_memory_use = 0_usize;
         let mut read_instances_ms = 0.0;
         let mut expand_instances_ms = 0.0;
         let mut quadtree_ms = 0.0;
@@ -383,7 +383,7 @@ impl DistantLandState {
                 usage_bytes_read += cellname.len();
                 worldspace_count += 1;
                 interior_worldspace_count += 1;
-                CellName::from_bytes(crate::abi::bytes_from_fixed(&cellname))
+                CellName::from_bytes(bytes_from_fixed(&cellname))
             };
 
             // A count whose placements overrun the file is corrupt. Checking before the reserve
@@ -439,7 +439,7 @@ impl DistantLandState {
             let world_space_index = get_or_insert_world_space(world_spaces, world_space_indices, world_name);
             let world_space = &mut world_spaces[world_space_index];
             let quadtree_start = Instant::now();
-            let world_summary = init_distant_statics_qt(
+            init_distant_statics_qt(
                 dynamic_vis_groups,
                 residency_resources,
                 world_space_index,
@@ -449,19 +449,9 @@ impl DistantLandState {
                 &world_statics,
                 far_static_min_size,
                 very_far_static_min_size,
+                &mut qt_summary,
             )?;
             quadtree_ms += elapsed_ms(quadtree_start);
-            worldvis_memory_use += world_summary.memory_use;
-            qt_summary.near_count += world_summary.near_count;
-            qt_summary.far_count += world_summary.far_count;
-            qt_summary.very_far_count += world_summary.very_far_count;
-            qt_summary.grass_count += world_summary.grass_count;
-            qt_summary.dynamic_vis_links += world_summary.dynamic_vis_links;
-            qt_summary.generated_horizon_footprints_used += world_summary.generated_horizon_footprints_used;
-            qt_summary.generated_horizon_footprints_rejected_invalid +=
-                world_summary.generated_horizon_footprints_rejected_invalid;
-            qt_summary.generated_horizon_footprints_rejected_transform +=
-                world_summary.generated_horizon_footprints_rejected_transform;
             world_index += 1;
         }
 
@@ -483,7 +473,7 @@ impl DistantLandState {
             qt_summary.generated_horizon_footprints_rejected_invalid,
             qt_summary.generated_horizon_footprints_rejected_transform
         );
-        info!("Distant worldspaces memory use: {} MB", worldvis_memory_use / (1 << 20));
+        info!("Distant worldspaces memory use: {} MB", qt_summary.memory_use / (1 << 20));
         Ok(())
     }
 
@@ -501,14 +491,13 @@ impl DistantLandState {
     ) -> Result<(), HostError> {
         let total_start = Instant::now();
         let mut file = open_readonly_file(terrain_path)?;
-        let mut read_headers_ms = 0.0;
         let mut total_vertices = 0_usize;
         let mut total_triangles = 0_usize;
         let mut skipped_bytes = 0_usize;
         let parse_start = Instant::now();
         let terrain = parse_terrain_file_layout(&mut file)
             .map_err(|err| HostError::init(format!("Failed to parse {TERRAIN_FILE_NAME}: {err}")))?;
-        read_headers_ms += elapsed_ms(parse_start);
+        let read_headers_ms = elapsed_ms(parse_start);
         let mut meshes = vec![LandMesh::default(); terrain.meshes.len()];
         landscape_buffers.start_read()?;
 
@@ -532,7 +521,7 @@ impl DistantLandState {
             skipped_bytes += buffer_size;
 
             if index as u32 >= landscape_buffers.size() {
-                landscape_buffers.wait_read(crate::abi::MAX_WAIT)?;
+                landscape_buffers.wait_read(MAX_WAIT)?;
             }
             if index as u32 >= landscape_buffers.size() {
                 error!(
@@ -548,7 +537,7 @@ impl DistantLandState {
 
             // Buffer handles arrive asynchronously from the 32-bit client, so the host waits
             // just long enough for the matching record before treating it as a hard mismatch.
-            let buffers = landscape_buffers.get::<crate::abi::LandscapeBuffers>(index as u32);
+            let buffers = landscape_buffers.get::<LandscapeBuffers>(index as u32);
             mesh.vbuffer = buffers.vb;
             mesh.ibuffer = buffers.ib;
 
@@ -589,7 +578,7 @@ impl DistantLandState {
         if self.configuration.horizon_culling {
             // Reuse the terrain we already read and parsed above; no second disk read at load.
             // build_height_field_from invalidates the horizon epoch as it replaces the field.
-            self.build_height_field_from(&terrain)?;
+            self.build_height_field_from(&terrain);
         } else {
             self.replace_height_field(None);
         }
@@ -627,7 +616,8 @@ impl DistantLandState {
         let mut file = open_readonly_file(format!("Data Files\\distantland\\{TERRAIN_FILE_NAME}"))?;
         let terrain = parse_terrain_file_layout(&mut file)
             .map_err(|err| HostError::init(format!("Failed to parse {TERRAIN_FILE_NAME}: {err}")))?;
-        self.build_height_field_from(&terrain)
+        self.build_height_field_from(&terrain);
+        Ok(())
     }
 
     /// Loads the terrain height field from `terrain_occlusion.bin`.
@@ -636,12 +626,7 @@ impl DistantLandState {
     /// from `terrain.bin` survives only as a test oracle. When the asset is absent or unusable, the
     /// field stays cleared so horizon culling self-no-ops and distant-land loading continues;
     /// regenerating distant land restores the asset.
-    ///
-    /// # Errors
-    ///
-    /// Always returns `Ok`. Asset failures degrade to an inactive height field instead of failing
-    /// the distant-land load.
-    pub(super) fn build_height_field_from(&mut self, terrain: &TerrainFileLayout) -> Result<(), HostError> {
+    pub(super) fn build_height_field_from(&mut self, terrain: &TerrainFileLayout) {
         // Bump the epoch and clear the field before building, so a result built from the old field is
         // stale even if this rebuild fails and leaves the field cleared.
         self.replace_height_field(None);
@@ -663,14 +648,14 @@ impl DistantLandState {
                 );
             }
         }
-        Ok(())
     }
 }
 
-/// Classifies expanded statics into quadtrees and records dynamic-visibility links.
+/// Classifies expanded statics into quadtrees and records dynamic-visibility links, adding
+/// what it placed to `summary`.
 fn init_distant_statics_qt(
     dynamic_vis_groups: &mut [Vec<DynamicMeshRef>],
-    residency_resources: &mut [crate::state::distant_land::ResidencyResource],
+    residency_resources: &mut [ResidencyResource],
     world_space_index: usize,
     world_space: &mut WorldSpace,
     distant_statics: &SharedVec,
@@ -678,7 +663,8 @@ fn init_distant_statics_qt(
     used_statics: &[UsedDistantStatic],
     far_static_min_size: f32,
     very_far_static_min_size: f32,
-) -> Result<StaticsQtSummary, HostError> {
+    summary: &mut StaticsQtSummary,
+) -> Result<(), HostError> {
     let mut aabb_max = D3dxVector2 {
         x: -f32::MAX,
         y: -f32::MAX,
@@ -699,12 +685,10 @@ fn init_distant_statics_qt(
 
     let box_size = (aabb_max.x - aabb_min.x).max(aabb_max.y - aabb_min.y);
     let box_center = (aabb_max + aabb_min) * 0.5;
-    world_space.near_statics.set_box(box_size, box_center);
-    world_space.far_statics.set_box(box_size, box_center);
-    world_space.very_far_statics.set_box(box_size, box_center);
-    world_space.grass_statics.set_box(box_size, box_center);
+    for tree in world_space.trees_mut() {
+        tree.set_box(box_size, box_center);
+    }
 
-    let mut summary = StaticsQtSummary::default();
     for used in used_statics {
         let stat = distant_statics.get::<DistantStatic>(used.static_ref);
         let mut radius = used.sphere.radius;
@@ -816,15 +800,11 @@ fn init_distant_statics_qt(
         summary.memory_use += stat.num_subsets as usize * std::mem::size_of::<QuadTreeMesh>();
     }
 
-    world_space.near_statics.optimize();
-    world_space.near_statics.calc_volume();
-    world_space.far_statics.optimize();
-    world_space.far_statics.calc_volume();
-    world_space.very_far_statics.optimize();
-    world_space.very_far_statics.calc_volume();
-    world_space.grass_statics.optimize();
-    world_space.grass_statics.calc_volume();
-    Ok(summary)
+    for tree in world_space.trees_mut() {
+        tree.optimize();
+        tree.calc_volume();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -874,7 +854,7 @@ mod tests {
         let mut distant_subsets = SharedVec::create_for_tests::<DistantSubset>(1, 1).unwrap();
         distant_subsets.push(DistantSubset::zeroed()).unwrap();
         let place = |placements: &[UsedDistantStatic]| {
-            let mut resources = vec![crate::state::distant_land::ResidencyResource {
+            let mut resources = vec![ResidencyResource {
                 streamable: true,
                 ..Default::default()
             }];
@@ -888,8 +868,9 @@ mod tests {
                 placements,
                 0.0,
                 0.0,
+                &mut StaticsQtSummary::default(),
             )
-            .map(|_| resources)
+            .map(|()| resources)
         };
 
         let placement = UsedDistantStatic::default();

@@ -1,7 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal};
 use std::path::Path;
-use std::sync::Once;
 
 use tracing::Level;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -10,8 +9,6 @@ use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::prelude::*;
 
 use crate::error::HostError;
-
-static PANIC_HOOK: Once = Once::new();
 
 /// The guard must outlive logging so queued records can flush.
 pub fn init_logger(path: impl AsRef<Path>) -> Result<WorkerGuard, HostError> {
@@ -76,20 +73,18 @@ pub fn init_logger(path: impl AsRef<Path>) -> Result<WorkerGuard, HostError> {
 }
 
 fn install_panic_hook() {
-    PANIC_HOOK.call_once(|| {
-        std::panic::set_hook(Box::new(|info| {
-            let payload = info
-                .payload()
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("<non-string panic payload>");
-            let location = info
-                .location()
-                .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
-                .unwrap_or_else(|| "<unknown>".to_string());
+    std::panic::set_hook(Box::new(|info| {
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("<non-string panic payload>");
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+            .unwrap_or_else(|| "<unknown>".to_string());
 
-            tracing::error!(panic_message = payload, panic_location = location, "mgeHost64 panicked");
-        }));
-    });
+        tracing::error!(panic_message = payload, panic_location = location, "mgeHost64 panicked");
+    }));
 }

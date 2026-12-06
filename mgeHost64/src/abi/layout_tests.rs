@@ -25,7 +25,7 @@ fn abi_layout_matches_cpp_contract() {
     assert_eq!(size_of::<DistantSubset>(), 144);
     assert_eq!(size_of::<DistantStatic>(), 52);
     assert_eq!(size_of::<VecShare>(), 64);
-    assert_eq!(size_of::<TerrainVertex>(), SIZE_OF_TERRAIN_VERT as usize);
+    assert_eq!(size_of::<TerrainVertex>(), TERRAIN_VERTEX_STRIDE as usize);
     assert_eq!(size_of::<TerrainFileHeader>(), TERRAIN_HEADER_SIZE);
     assert_eq!(size_of::<TerrainMeshHeader>(), TERRAIN_MESH_HEADER_SIZE);
     assert_eq!(align_of::<VecShare>(), 4);

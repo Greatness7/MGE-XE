@@ -410,7 +410,7 @@ layouts, and override semantics. Behavioral parity notes worth knowing:
 - The minimum-size static filter runs *after* mesh optimization (final bounds, not raw source
   geometry), matching MGE-XE.
 - The `version` file byte must equal `MGE_DL_VERSION`, matching
-  `d3d8/cpp/mge/mgeversion.h` and `mgeHost64/src/abi/constants.rs` (paths from the repo
-  root). The GUI keeps no copy of its own — it reads this crate's `MGE_DL_VERSION`.
+  `d3d8/cpp/mge/mgeversion.h` (path from the repo root). The GUI and the host keep no copy
+  of their own — they read this crate's `MGE_DL_VERSION`.
 - The UV-bound palette lane order, its per-subset cap, and the terrain vertex packing are
   shader-coupled; see [docs/architecture/binary-formats.md](docs/architecture/binary-formats.md).

@@ -18,6 +18,9 @@ use crate::state::horizon::{HorizonCullStats, HorizonRuntime, HorizonTable, Terr
 use crate::state::horizon::{MAX_PENDING_FRAMES, MAX_STALE_DISTANCE};
 use crate::state::quadtree::{MeshId, MeshSink, QuadTree, TierBands};
 
+/// Side of one residency cell, in world units.
+const CELL_SIZE: f32 = 8192.0;
+
 struct SharedVecMeshSink<'a> {
     output: &'a mut SharedVec,
 }
@@ -99,6 +102,15 @@ pub struct WorldSpace {
 }
 
 impl WorldSpace {
+    pub(super) fn trees_mut(&mut self) -> [&mut QuadTree; 4] {
+        [
+            &mut self.near_statics,
+            &mut self.far_statics,
+            &mut self.very_far_statics,
+            &mut self.grass_statics,
+        ]
+    }
+
     pub(super) fn tree_mut(&mut self, kind: StaticTreeKind) -> &mut QuadTree {
         match kind {
             StaticTreeKind::Near => &mut self.near_statics,
@@ -273,7 +285,6 @@ impl DistantLandState {
 
     /// Rebuilds the exterior cell buckets after static initialization.
     pub(super) fn rebuild_residency_index(&mut self) {
-        const CELL_SIZE: f32 = 8192.0;
         self.residency_buckets.clear();
         self.resident_streamable.clear();
         for (resource_id, resource) in self.residency_resources.iter().enumerate() {
@@ -291,9 +302,7 @@ impl DistantLandState {
         }
         self.planner_epoch = None;
         self.planner_cell = None;
-        self.planner_offset_cursor = 0;
-        self.planner_bucket_cursor = 0;
-        self.planner_sweep_admitted = false;
+        self.rewind_sweep();
         self.oversize_logged.clear();
         self.planner_heading_bin = None;
         self.planner_order_scratch.clear();
@@ -301,8 +310,14 @@ impl DistantLandState {
         self.repartition(0);
     }
 
+    /// Restarts the sweep from the nearest cell.
+    fn rewind_sweep(&mut self) {
+        self.planner_offset_cursor = 0;
+        self.planner_bucket_cursor = 0;
+        self.planner_sweep_admitted = false;
+    }
+
     fn ensure_residency_offsets(&mut self, radius: f32) {
-        const CELL_SIZE: f32 = 8192.0;
         let radius_cells = (radius / CELL_SIZE).ceil().max(0.0) as i32;
         if self.residency_radius_cells == radius_cells {
             return;
@@ -317,9 +332,7 @@ impl DistantLandState {
             }
         }
         self.residency_offsets.sort_unstable_by_key(|&(x, y)| (x * x + y * y, y, x));
-        self.planner_offset_cursor = 0;
-        self.planner_bucket_cursor = 0;
-        self.planner_sweep_admitted = false;
+        self.rewind_sweep();
         self.planner_order.clear();
         self.planner_order_scratch.clear();
         self.planner_order.reserve(self.residency_offsets.len());
@@ -409,7 +422,6 @@ impl DistantLandState {
 
     /// Advances the bounded radial residency planner and writes requests to `output`.
     pub fn plan_residency(&mut self, output: &mut SharedVec, params: PlanResidencyParameters) -> Result<(), HostError> {
-        const CELL_SIZE: f32 = 8192.0;
         output.reset();
         let center = D3dxVector3 {
             x: params.center_x,
@@ -436,9 +448,7 @@ impl DistantLandState {
         if self.planner_epoch != Some(params.plan_epoch) || self.planner_cell != Some(cell) {
             self.planner_epoch = Some(params.plan_epoch);
             self.planner_cell = Some(cell);
-            self.planner_offset_cursor = 0;
-            self.planner_bucket_cursor = 0;
-            self.planner_sweep_admitted = false;
+            self.rewind_sweep();
             self.planner_heading_bin = incoming_heading;
             self.repartition(0);
         } else if let Some(heading) = incoming_heading
@@ -544,9 +554,7 @@ impl DistantLandState {
         // everything in range is resident, or the cap refuses the rest, the next sweep admits
         // nothing and the cursor parks until the player crosses a cell.
         if self.planner_offset_cursor >= self.residency_offsets.len() && self.planner_sweep_admitted {
-            self.planner_offset_cursor = 0;
-            self.planner_bucket_cursor = 0;
-            self.planner_sweep_admitted = false;
+            self.rewind_sweep();
             self.repartition(0);
         }
         Ok(())
@@ -685,8 +693,7 @@ impl DistantLandState {
         set_flags: u32,
     ) -> Result<HorizonCullStats, HostError> {
         let Some(world_space_index) = self.current_world_space else {
-            // Rust keeps this guard instead of mirroring the C++ null dereference; missing
-            // world-space state safely produces no meshes until the client selects a valid one.
+            // No meshes until the client selects a world space.
             return Ok(HorizonCullStats::default());
         };
         let Some(world_space) = self.world_spaces.get(world_space_index) else {

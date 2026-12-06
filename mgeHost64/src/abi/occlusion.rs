@@ -1,12 +1,9 @@
 use bytemuck::{Pod, Zeroable};
 use thiserror::Error;
 
-/// Fixed filename for the generated terrain occlusion asset.
-pub const TERRAIN_OCCLUSION_FILE_NAME: &str = "terrain_occlusion.bin";
-/// Magic for `terrain_occlusion.bin`.
-pub const TERRAIN_OCCLUSION_FILE_MAGIC: [u8; 8] = *b"XEOCCL02";
-/// Supported `terrain_occlusion.bin` version.
-pub const TERRAIN_OCCLUSION_FILE_VERSION: u32 = 2;
+pub use distantland::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_FILE_NAME;
+use distantland::mge_xe::terrain_occlusion::{TERRAIN_OCCLUSION_MAGIC, TERRAIN_OCCLUSION_VERSION};
+
 /// Fixed byte size of the `terrain_occlusion.bin` header.
 pub const TERRAIN_OCCLUSION_HEADER_SIZE: usize = 56;
 
@@ -128,10 +125,10 @@ fn read_bytes(bytes: &[u8], offset: usize, count: usize) -> Result<&[u8], Occlus
 }
 
 fn validate_header(header: &TerrainOcclusionFileHeader) -> Result<(), OcclusionFormatError> {
-    if header.magic != TERRAIN_OCCLUSION_FILE_MAGIC {
+    if header.magic != TERRAIN_OCCLUSION_MAGIC {
         return Err(OcclusionFormatError::InvalidMagic(header.magic));
     }
-    if header.version != TERRAIN_OCCLUSION_FILE_VERSION {
+    if header.version != TERRAIN_OCCLUSION_VERSION {
         return Err(OcclusionFormatError::UnsupportedVersion(header.version));
     }
     if !(header.base_spacing.is_finite() && header.base_spacing > 0.0) {
@@ -233,8 +230,8 @@ mod tests {
         let bytes = build_minimal_fixture();
         let parsed = parse_terrain_occlusion(&bytes).expect("fixture must parse");
 
-        assert_eq!(parsed.header.magic, TERRAIN_OCCLUSION_FILE_MAGIC);
-        assert_eq!(parsed.header.version, TERRAIN_OCCLUSION_FILE_VERSION);
+        assert_eq!(parsed.header.magic, TERRAIN_OCCLUSION_MAGIC);
+        assert_eq!(parsed.header.version, TERRAIN_OCCLUSION_VERSION);
         assert_eq!(parsed.header.origin_cell, [1, -2]);
         assert_eq!(parsed.header.cell_size_xy, [1, 1]);
         assert_eq!(parsed.header.world_origin, [8192.0, -16384.0]);

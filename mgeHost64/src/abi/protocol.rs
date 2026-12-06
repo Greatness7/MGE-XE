@@ -1,4 +1,4 @@
-use crate::abi::constants::{Dword, VecId};
+use crate::abi::constants::VecId;
 use crate::abi::math::{D3dxVector4, ViewFrustum};
 use bytemuck::{Pod, Zeroable};
 
@@ -269,7 +269,7 @@ pub struct GetMeshesParameters {
     /// View frustum used for culling.
     pub view_frustum: ViewFrustum,
     /// Visibility mask composed from `VIS_*` constants.
-    pub set_flags: Dword,
+    pub set_flags: u32,
     /// XYZ eye position plus W radius limit for precise queries.
     pub view_sphere: D3dxVector4,
     /// Raw near-static band end in world units.

@@ -18,6 +18,17 @@ pub(super) struct BuildRequest {
     pub(super) request_id: u64,
 }
 
+impl BuildRequest {
+    fn build(self) -> BuiltTable {
+        let table = HorizonTable::build(&self.field, self.eye, self.params);
+        BuiltTable {
+            table: Arc::new(table),
+            generation: self.generation,
+            request_id: self.request_id,
+        }
+    }
+}
+
 /// Finished table published by the worker.
 pub(super) struct BuiltTable {
     pub(super) table: Arc<HorizonTable>,
@@ -109,12 +120,7 @@ impl HorizonBuilder {
             slot.request.take()
         };
         if let Some(request) = request {
-            let table = HorizonTable::build(&request.field, request.eye, request.params);
-            self.publish_result_for_tests(BuiltTable {
-                table: Arc::new(table),
-                generation: request.generation,
-                request_id: request.request_id,
-            });
+            self.publish_result_for_tests(request.build());
         }
     }
 
@@ -153,11 +159,6 @@ fn horizon_worker(mailbox: Arc<Mailbox>, result: Arc<ArcSwapOption<BuiltTable>>)
                 slot = mailbox.signal.wait(slot).unwrap_or_else(PoisonError::into_inner);
             }
         };
-        let table = HorizonTable::build(&request.field, request.eye, request.params);
-        result.store(Some(Arc::new(BuiltTable {
-            table: Arc::new(table),
-            generation: request.generation,
-            request_id: request.request_id,
-        })));
+        result.store(Some(Arc::new(request.build())));
     }
 }

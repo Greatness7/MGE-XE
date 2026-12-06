@@ -74,8 +74,8 @@ pub fn ensure_distant_land_ready(configuration: &mut Configuration, morrowind_ro
     };
 
     // `_guard` keeps the mutex until `run_generation` returns, so a second host waits instead of generating too.
-    let (_guard, status) = match mutex.try_acquire() {
-        Ok(Some(guard)) => (guard, status),
+    let _guard = match mutex.try_acquire() {
+        Ok(Some(guard)) => guard,
         Ok(None) => {
             let guard = match wait_for_generation_mutex(&mutex) {
                 Ok(guard) => guard,
@@ -100,14 +100,14 @@ pub fn ensure_distant_land_ready(configuration: &mut Configuration, morrowind_ro
             if !status.should_generate() {
                 return DistantLandStartupStatus::AlreadyValid;
             }
-            (guard, status)
+            guard
         }
         Err(err) => {
             error!(error = %err, "Failed to acquire distant-land generation mutex");
             return handle_generation_failure(configuration, &job);
         }
     };
-    run_generation(configuration, &job, status)
+    run_generation(configuration, &job)
 }
 
 /// Waits for the host that holds the generation mutex to release it, logging once a second, and
@@ -123,8 +123,8 @@ fn wait_for_generation_mutex(mutex: &NamedMutex) -> Result<NamedMutexGuard<'_>, 
     }
 }
 
-fn run_generation(configuration: &mut Configuration, job: &GenerationJob, status: OutputStatus) -> DistantLandStartupStatus {
-    info!(status = ?status.kind(), "Starting distant-land generation");
+fn run_generation(configuration: &mut Configuration, job: &GenerationJob) -> DistantLandStartupStatus {
+    info!("Starting distant-land generation");
     let mut reporter = HostProgressReporter;
     match ensure_generated(job, &mut reporter) {
         Ok(GenerationOutcome::AlreadyValid { status }) => {
@@ -364,17 +364,6 @@ mod tests {
         assert!(configuration.distant_land_enabled());
     }
 
-    #[test]
-    fn configuration_helpers_read_and_clear_distant_land_flag() {
-        let mut configuration = enabled_configuration();
-
-        assert!(configuration.distant_land_enabled());
-
-        configuration.disable_distant_land();
-
-        assert!(!configuration.distant_land_enabled());
-    }
-
     /// Job fixture with an explicit plugin list.
     fn job_with_plugins() -> GenerationJob {
         GenerationJob {
@@ -597,11 +586,10 @@ mod tests {
     fn startup_generation_refuses_a_complete_future_tree_without_mutation() {
         let fixture = FutureTree::new("startup_generation");
         let before = fixture.promote();
-        let input_status = check_output_status(&fixture.job).unwrap();
-        assert_eq!(input_status.kind(), OutputStatusKind::Invalid);
+        assert_eq!(check_output_status(&fixture.job).unwrap().kind(), OutputStatusKind::Invalid);
         let mut configuration = enabled_configuration();
 
-        let status = run_generation(&mut configuration, &fixture.job, input_status);
+        let status = run_generation(&mut configuration, &fixture.job);
 
         assert_eq!(status, DistantLandStartupStatus::GenerationFailedDistantLandDisabled);
         assert!(!configuration.distant_land_enabled());

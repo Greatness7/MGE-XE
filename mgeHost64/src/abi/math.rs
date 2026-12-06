@@ -138,24 +138,18 @@ impl D3dxMatrix {
     ///
     /// The resulting matrix applies `self` first and `rhs` second, matching the
     /// way the original MGE code composes transforms.
-    #[rustfmt::skip]
     pub fn multiply(self, rhs: Self) -> Self {
-        let left = self.as_rows();
-        let right = rhs.as_rows();
-        let mut out = [[0.0; 4]; 4];
-        let mut row = 0;
-        while row < 4 {
-            let mut col = 0;
-            while col < 4 {
-                out[row][col] = left[row][0] * right[0][col]
-                              + left[row][1] * right[1][col]
-                              + left[row][2] * right[2][col]
-                              + left[row][3] * right[3][col];
-                col += 1;
-            }
-            row += 1;
-        }
-        Self::from_rows(out)
+        let left: [[f32; 4]; 4] = bytemuck::cast(self);
+        let right: [[f32; 4]; 4] = bytemuck::cast(rhs);
+        let product: [[f32; 4]; 4] = std::array::from_fn(|row| {
+            std::array::from_fn(|col| {
+                left[row][0] * right[0][col]
+                    + left[row][1] * right[1][col]
+                    + left[row][2] * right[2][col]
+                    + left[row][3] * right[3][col]
+            })
+        });
+        bytemuck::cast(product)
     }
 
     /// Transforms a position by the matrix, dividing by `w` when needed.
@@ -181,36 +175,6 @@ impl D3dxMatrix {
             x: value.x * self._11 + value.y * self._21 + value.z * self._31,
             y: value.x * self._12 + value.y * self._22 + value.z * self._32,
             z: value.x * self._13 + value.y * self._23 + value.z * self._33,
-        }
-    }
-
-    fn as_rows(self) -> [[f32; 4]; 4] {
-        [
-            [self._11, self._12, self._13, self._14],
-            [self._21, self._22, self._23, self._24],
-            [self._31, self._32, self._33, self._34],
-            [self._41, self._42, self._43, self._44],
-        ]
-    }
-
-    fn from_rows(rows: [[f32; 4]; 4]) -> Self {
-        Self {
-            _11: rows[0][0],
-            _12: rows[0][1],
-            _13: rows[0][2],
-            _14: rows[0][3],
-            _21: rows[1][0],
-            _22: rows[1][1],
-            _23: rows[1][2],
-            _24: rows[1][3],
-            _31: rows[2][0],
-            _32: rows[2][1],
-            _33: rows[2][2],
-            _34: rows[2][3],
-            _41: rows[3][0],
-            _42: rows[3][1],
-            _43: rows[3][2],
-            _44: rows[3][3],
         }
     }
 }

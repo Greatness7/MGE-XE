@@ -1,6 +1,6 @@
 use super::{
-    BoundingSphere, D3dxVector3, SIZE_OF_TERRAIN_VERT, TERRAIN_FILE_INDEX_FORMAT_AUTO, TERRAIN_FILE_MAGIC,
-    TERRAIN_FILE_VERSION,
+    BoundingSphere, D3dxVector3, TERRAIN_FILE_INDEX_FORMAT_AUTO, TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION,
+    TERRAIN_VERTEX_STRIDE,
 };
 use bytemuck::{Pod, Zeroable};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -10,8 +10,6 @@ use thiserror::Error;
 #[cfg(test)]
 pub const TERRAIN_HEADER_SIZE: usize = 116;
 pub const TERRAIN_MESH_HEADER_SIZE: usize = 48;
-
-pub const TERRAIN_FILE_NAME: &str = "terrain.bin";
 
 /// One vertex stored in `terrain.bin`.
 #[repr(C)]
@@ -90,7 +88,7 @@ impl TerrainMeshHeader {
     pub fn vertex_data_bytes(self) -> Result<usize, TerrainFormatError> {
         checked_product(
             self.vertex_count as usize,
-            SIZE_OF_TERRAIN_VERT as usize,
+            TERRAIN_VERTEX_STRIDE as usize,
             "terrain vertex payload",
         )
     }
@@ -125,7 +123,7 @@ impl TerrainMeshLayout {
         &self,
         bytes: &'a [u8],
     ) -> Result<impl Iterator<Item = TerrainVertex> + 'a, TerrainFormatError> {
-        let stride = SIZE_OF_TERRAIN_VERT as usize;
+        let stride = TERRAIN_VERTEX_STRIDE as usize;
         let size = self.header.vertex_data_bytes()?;
         let slice =
             bytes
@@ -201,7 +199,7 @@ fn validate_header(header: &TerrainFileHeader) -> Result<(), TerrainFormatError>
     if header.version != TERRAIN_FILE_VERSION {
         return Err(TerrainFormatError::UnsupportedVersion(header.version));
     }
-    if header.vertex_stride != SIZE_OF_TERRAIN_VERT {
+    if header.vertex_stride != TERRAIN_VERTEX_STRIDE {
         return Err(TerrainFormatError::UnsupportedVertexStride(header.vertex_stride));
     }
     if header.file_index_format != TERRAIN_FILE_INDEX_FORMAT_AUTO {
@@ -370,14 +368,12 @@ pub fn parse_terrain_file_layout<R: Read + Seek>(source: &mut R) -> Result<Terra
     let mut meshes = Vec::with_capacity(header.mesh_count as usize);
     for _ in 0..header.mesh_count {
         let mesh_header: TerrainMeshHeader = reader.read()?;
+        #[cfg(test)]
         let vertex_data_offset = reader.offset;
-        #[cfg(not(test))]
-        let _ = vertex_data_offset;
         let vertex_data_size = mesh_header.vertex_data_bytes()?;
         reader.skip(vertex_data_size)?;
+        #[cfg(test)]
         let index_data_offset = reader.offset;
-        #[cfg(not(test))]
-        let _ = index_data_offset;
         let index_data_size = mesh_header.index_data_bytes()?;
         reader.skip(index_data_size)?;
         meshes.push(TerrainMeshLayout {
@@ -484,7 +480,7 @@ mod tests {
         push_u32(&mut bytes, 2);
         push_u32(&mut bytes, 36);
         push_u32(&mut bytes, 4);
-        push_u32(&mut bytes, SIZE_OF_TERRAIN_VERT);
+        push_u32(&mut bytes, TERRAIN_VERTEX_STRIDE);
         push_u32(&mut bytes, TERRAIN_FILE_INDEX_FORMAT_AUTO);
         push_u32(&mut bytes, 1);
 
@@ -516,24 +512,17 @@ mod tests {
     }
 
     #[test]
-    fn terrain_header_and_mesh_struct_sizes_match_contract() {
-        assert_eq!(std::mem::size_of::<TerrainVertex>(), SIZE_OF_TERRAIN_VERT as usize);
-        assert_eq!(std::mem::size_of::<TerrainFileHeader>(), TERRAIN_HEADER_SIZE);
-        assert_eq!(std::mem::size_of::<TerrainMeshHeader>(), TERRAIN_MESH_HEADER_SIZE);
-    }
-
-    #[test]
     fn minimal_fixture_layout_and_payload_parse_exactly() {
         let bytes = build_minimal_fixture();
         assert_eq!(
             bytes.len(),
-            TERRAIN_HEADER_SIZE + TERRAIN_MESH_HEADER_SIZE + 3 * SIZE_OF_TERRAIN_VERT as usize + 6
+            TERRAIN_HEADER_SIZE + TERRAIN_MESH_HEADER_SIZE + 3 * TERRAIN_VERTEX_STRIDE as usize + 6
         );
 
         let layout = parse_terrain_file_layout(&mut Cursor::new(&bytes)).expect("fixture must parse");
         assert_eq!(layout.header.magic, TERRAIN_FILE_MAGIC);
         assert_eq!(layout.header.version, TERRAIN_FILE_VERSION);
-        assert_eq!(layout.header.vertex_stride, SIZE_OF_TERRAIN_VERT);
+        assert_eq!(layout.header.vertex_stride, TERRAIN_VERTEX_STRIDE);
         assert_eq!(layout.header.file_index_format, TERRAIN_FILE_INDEX_FORMAT_AUTO);
         assert_eq!(layout.header.material_size_xy, [16, 16]);
         assert_eq!(layout.meshes.len(), 1);
@@ -577,7 +566,7 @@ mod tests {
     fn minimal_fixture_bytes_match_expected_contract_offsets() {
         let bytes = build_minimal_fixture();
         assert_eq!(&bytes[0..8], b"XELAND02");
-        assert_eq!(&bytes[104..108], &SIZE_OF_TERRAIN_VERT.to_le_bytes());
+        assert_eq!(&bytes[104..108], &TERRAIN_VERTEX_STRIDE.to_le_bytes());
         assert_eq!(&bytes[108..112], &TERRAIN_FILE_INDEX_FORMAT_AUTO.to_le_bytes());
         assert_eq!(&bytes[112..116], &1u32.to_le_bytes());
         assert_eq!(

@@ -1,6 +1,6 @@
 use super::*;
 use crate::abi::{
-    BoundingBox, BoundingSphere, CellName, D3dxMatrix, D3dxVector2, D3dxVector3, RenderMesh, SIZE_OF_TERRAIN_VERT,
+    BoundingBox, BoundingSphere, CellName, D3dxMatrix, D3dxVector2, D3dxVector3, RenderMesh, TERRAIN_VERTEX_STRIDE,
     TerrainFileHeader, TerrainFileLayout, TerrainMeshHeader, TerrainMeshLayout, TerrainVertex,
 };
 use crate::state::horizon::GATE_EVAL_WINDOW;
@@ -9,18 +9,7 @@ use crate::state::test_support::{test_frustum, test_frustum_with_extent};
 
 fn add_visible_mesh(tree: &mut QuadTree, tex: u32, v_buffer: u32, x: f32) -> MeshId {
     tree.insert_mesh(QuadTreeMesh::new(
-        RenderMesh {
-            enabled: 1,
-            has_alpha: 0,
-            animate_uv: 0,
-            _padding0: 0,
-            tex,
-            transform: D3dxMatrix::identity(),
-            verts: 3,
-            v_buffer,
-            faces: 1,
-            i_buffer: v_buffer + 100,
-        },
+        sentinel_mesh(tex, v_buffer),
         BoundingSphere {
             center: D3dxVector3 { x, y: 0.0, z: 0.0 },
             radius: 5.0,
@@ -90,7 +79,7 @@ fn terrain_height_field(vertices: &[(f32, f32, f32)]) -> TerrainHeightField {
         header: TerrainFileHeader {
             world_origin: [-8192.0, -8192.0],
             world_size: [16384.0, 16384.0],
-            vertex_stride: SIZE_OF_TERRAIN_VERT,
+            vertex_stride: TERRAIN_VERTEX_STRIDE,
             mesh_count: 1,
             ..TerrainFileHeader::default()
         },
@@ -149,6 +138,11 @@ fn assert_eye(eye: D3dxVector3, x: f32, y: f32, z: f32) {
     assert_eq!((eye.x, eye.y, eye.z), (x, y, z));
 }
 
+fn install_test_height_field(state: &mut DistantLandState) {
+    let height_field = terrain_height_field(&[(4096.0, 0.0, 2000.0)]);
+    state.horizon.install_height_field_for_tests(Some(Arc::new(height_field)));
+}
+
 /// State with a height field and the real async build path enabled (worker spawns on first post).
 fn async_horizon_state() -> DistantLandState {
     async_horizon_state_with(false)
@@ -161,9 +155,7 @@ fn async_horizon_state_with(hierarchical: bool) -> DistantLandState {
     let mut configuration = horizon_test_configuration();
     configuration.horizon_hierarchical_march = hierarchical;
     let mut state = DistantLandState::new(configuration);
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     state.horizon.enable_async();
     state
 }
@@ -172,9 +164,7 @@ fn adaptive_horizon_state() -> DistantLandState {
     let mut configuration = horizon_test_configuration();
     configuration.horizon_adaptive_gate = true;
     let mut state = DistantLandState::new(configuration);
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     state.horizon.enable_async();
     state
 }
@@ -182,9 +172,7 @@ fn adaptive_horizon_state() -> DistantLandState {
 /// Like [`async_horizon_state`] but with a worker-less builder for deterministic result control.
 fn stalled_async_horizon_state() -> DistantLandState {
     let mut state = DistantLandState::new(horizon_test_configuration());
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     state.horizon.install_stalled_builder();
     state
 }
@@ -520,19 +508,19 @@ fn absent_or_invalid_occlusion_asset_degrades_to_cleared_field() {
     state.replace_height_field(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
 
     // No Data Files\distantland output exists in the test environment, so the asset load fails
-    // (absent or header-mismatched). That must degrade to an inactive field with Ok, never fail
-    // the distant-land load.
+    // (absent or header-mismatched). That must degrade to an inactive field, never fail the
+    // distant-land load.
     let layout = TerrainFileLayout {
         header: TerrainFileHeader {
             world_origin: [-8192.0, -8192.0],
             world_size: [16384.0, 16384.0],
-            vertex_stride: SIZE_OF_TERRAIN_VERT,
+            vertex_stride: TERRAIN_VERTEX_STRIDE,
             mesh_count: 1,
             ..TerrainFileHeader::default()
         },
         meshes: Vec::new(),
     };
-    assert!(state.build_height_field_from(&layout).is_ok());
+    state.build_height_field_from(&layout);
     assert!(state.horizon.height_field_for_tests().is_none());
 }
 
@@ -685,9 +673,7 @@ fn assert_prepare_horizon_reuses_cache_for_same_eye(hierarchical: bool) {
     let mut configuration = horizon_test_configuration();
     configuration.horizon_hierarchical_march = hierarchical;
     let mut state = DistantLandState::new(configuration);
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
 
     state.prepare_horizon(horizon_view_sphere());
     state.prepare_horizon(horizon_view_sphere());
@@ -917,9 +903,7 @@ fn bias_only_change_rebuilds_cached_horizon() {
     // Regression guard for the cache-match fix: a bias-only change with an unchanged eye must
     // invalidate the cached table (it would otherwise be reused, leaving live tuning dead).
     let mut state = DistantLandState::new(horizon_test_configuration());
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
 
     state.prepare_horizon(horizon_view_sphere());
     assert_eq!(state.horizon.build_count_for_tests(), 1);
@@ -935,9 +919,7 @@ fn apply_horizon_config_bias_change_clears_cache_without_rebuilding_field() {
     // Existing field ⇒ no disk rebuild regardless of param changes. (There is no terrain.bin in the
     // test environment, so any attempted rebuild would make apply_horizon_config return Err.)
     let mut state = DistantLandState::new(horizon_test_configuration());
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     state.prepare_horizon(horizon_view_sphere());
     assert!(state.horizon.cached_horizon_for_tests().is_some());
 
@@ -966,9 +948,7 @@ fn adaptive_config_change_moves_gate_to_warming() {
 #[test]
 fn apply_horizon_config_clamps_and_disables_without_touching_disk() {
     let mut state = DistantLandState::new(horizon_test_configuration());
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
 
     let params = SetHorizonConfigParameters {
         enabled: 0,
@@ -1000,9 +980,7 @@ fn height_field_needs_build_only_when_enabled_without_field() {
 
     // Enabled, field present ⇒ no build. A runtime march-step (sample spacing) change must NOT
     // rebuild the field: the occluder grid is fixed at load time by the generated asset.
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     assert!(!state.height_field_needs_build());
     state.configuration.horizon_sample_spacing += 512.0;
     assert!(!state.height_field_needs_build());
@@ -1037,9 +1015,7 @@ fn horizon_culling_applies_to_all_static_ranges() {
         ..Configuration::default()
     });
     let mut culled = static_bucket_state(horizon_test_configuration());
-    culled
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut culled);
     baseline.prepare_horizon(horizon_view_sphere());
     culled.prepare_horizon(horizon_view_sphere());
 
@@ -1053,9 +1029,7 @@ fn horizon_culling_applies_to_all_static_ranges() {
 #[test]
 fn horizon_culling_does_not_apply_to_interior_world_spaces() {
     let mut state = static_bucket_state(horizon_test_configuration());
-    state
-        .horizon
-        .install_height_field_for_tests(Some(Arc::new(terrain_height_field(&[(4096.0, 0.0, 2000.0)]))));
+    install_test_height_field(&mut state);
     state.prepare_horizon(horizon_view_sphere());
     assert!(state.horizon.cached_horizon_for_tests().is_some());
 

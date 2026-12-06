@@ -164,7 +164,7 @@ impl HorizonGate {
     }
 
     pub fn on_warm_adopted(&mut self) {
-        if self.enabled && self.state == GateState::Warming {
+        if self.is_warming() {
             self.eval.reset();
             self.warm_build_posted = false;
             self.transition(GateState::Active { probing: true }, "warm-table-adopted", None);
@@ -177,7 +177,7 @@ impl HorizonGate {
             return;
         }
 
-        let displacement = self.last_eye.map(|last| eye_distance(last, eye)).unwrap_or(0.0);
+        let displacement = self.last_eye.map_or(0.0, |last| (eye - last).length());
         self.last_eye = Some(eye);
         self.note_fast_sample(displacement > fast_distance);
 
@@ -324,13 +324,6 @@ impl HorizonGate {
         self.warming_frames = 0;
         self.warm_build_posted = false;
     }
-}
-
-fn eye_distance(a: D3dxVector3, b: D3dxVector3) -> f32 {
-    let dx = a.x - b.x;
-    let dy = a.y - b.y;
-    let dz = a.z - b.z;
-    (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
 #[cfg(test)]

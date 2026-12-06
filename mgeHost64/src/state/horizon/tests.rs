@@ -1,5 +1,5 @@
 use super::*;
-use crate::abi::{SIZE_OF_TERRAIN_VERT, TerrainFileHeader, TerrainMeshHeader, TerrainMeshLayout, parse_terrain_occlusion};
+use crate::abi::{TERRAIN_VERTEX_STRIDE, TerrainFileHeader, TerrainMeshHeader, TerrainMeshLayout, parse_terrain_occlusion};
 use distantland::mge_xe::terrain_occlusion as generator_occlusion;
 
 fn test_params() -> HorizonParams {
@@ -339,7 +339,7 @@ fn layout_from_vertices(vertices: &[(f32, f32, f32)], origin: [f32; 2], size: [f
     let header = TerrainFileHeader {
         world_origin: origin,
         world_size: size,
-        vertex_stride: SIZE_OF_TERRAIN_VERT,
+        vertex_stride: TERRAIN_VERTEX_STRIDE,
         mesh_count: 1,
         ..TerrainFileHeader::default()
     };
@@ -739,21 +739,6 @@ fn max_over_aabb_matches_base_cells_covered_by_the_selected_level_including_out_
             let actual = field.max_over_aabb(level, min_x, min_y, max_x, max_y);
             assert_eq!(actual, expected, "level={level} aabb=({min_x},{min_y})-({max_x},{max_y})");
         }
-    }
-}
-
-#[test]
-fn clone_preserves_mip_levels() {
-    let field = field_from_vertices(&[(1024.0, 0.0, 5.0), (4096.0, 0.0, 9.0), (8192.0, 0.0, 3.0)]);
-    let cloned = field.clone();
-
-    assert_eq!(cloned.mip_level_count(), field.mip_level_count());
-    assert_eq!(cloned.levels.len(), field.levels.len());
-    for (original_level, cloned_level) in field.levels.iter().zip(cloned.levels.iter()) {
-        assert_eq!(original_level.nx, cloned_level.nx);
-        assert_eq!(original_level.ny, cloned_level.ny);
-        assert_eq!(original_level.spacing, cloned_level.spacing);
-        assert_eq!(original_level.max_z, cloned_level.max_z);
     }
 }
 

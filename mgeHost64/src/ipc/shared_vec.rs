@@ -207,7 +207,7 @@ impl SharedVec {
         };
 
         unsafe {
-            // Safety: the mapped header view has been committed for at least size_of::<VecShare>()
+            // SAFETY: the mapped header view has been committed for at least size_of::<VecShare>()
             // bytes, so writing a freshly initialized header into that region is valid.
             shared.as_ptr().write(initial_header);
         }
@@ -238,6 +238,8 @@ impl SharedVec {
 
     /// Returns the mapped shared header.
     fn shared(&self) -> &VecShare {
+        // SAFETY: `shared` points into `_header_view`, which stays mapped for as long as `self`
+        // exists. The peer writes the header concurrently, but only through its atomic fields.
         unsafe { self.shared.as_ref() }
     }
 

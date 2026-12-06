@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 
 use bytemuck::Pod;
 use tracing::{error, info};
-use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 
 use crate::abi::{
-    Command, DynVisFlag, INVALID_VECTOR, Parameters, RenderMesh, VIS_STATIC, VecId, VisibleSetSort, bytes_from_fixed,
+    AllocVecParameters, Command, DistantStatic, DistantSubset, DynVisFlag, INVALID_VECTOR, LandscapeBuffers, Parameters,
+    RenderMesh, ResidencyCommit, ResidencyPlan, VIS_STATIC, VecId, VisibleSetSort, bytes_from_fixed,
 };
 use crate::config::Configuration;
 use crate::error::HostError;
@@ -49,7 +50,7 @@ struct MappedParams {
 
 impl MappedParams {
     #[allow(clippy::cast_ptr_alignment)]
-    fn map(handle: windows_sys::Win32::Foundation::HANDLE) -> Result<Self, HostError> {
+    fn map(handle: HANDLE) -> Result<Self, HostError> {
         let mapped = map_view(handle, 0, size_of::<Parameters>())?;
         let mut view = MappedView::new(mapped, size_of::<Parameters>())?;
         let ptr = NonNull::new(view.as_bytes_mut().as_mut_ptr().cast::<Parameters>())
@@ -59,14 +60,14 @@ impl MappedParams {
 
     fn get(&self) -> &Parameters {
         unsafe {
-            // Safety: ptr always points into the live parameter mapping owned by _view.
+            // SAFETY: ptr always points into the live parameter mapping owned by _view.
             self.ptr.as_ref()
         }
     }
 
     fn get_mut(&mut self) -> &mut Parameters {
         unsafe {
-            // Safety: ptr always points into the live parameter mapping owned by _view, and
+            // SAFETY: ptr always points into the live parameter mapping owned by _view, and
             // mutable access is only exposed through &mut self.
             self.ptr.as_mut()
         }
@@ -138,19 +139,13 @@ impl Server {
             match command {
                 Command::None => {}
                 Command::AllocVec => Self::log_nonfatal_rpc_error("AllocVec", self.alloc_vec()),
-                Command::FreeVec => {
-                    self.free_vec();
-                    Self::log_nonfatal_rpc_error("FreeVec", Ok(()));
-                }
+                Command::FreeVec => self.free_vec(),
                 Command::UpdateDynVis => Self::log_nonfatal_rpc_error("UpdateDynVis", self.update_dyn_vis()),
                 Command::InitDistantStatics => {
                     Self::log_nonfatal_rpc_error("InitDistantStatics", self.init_distant_statics());
                 }
                 Command::InitLandscape => Self::log_nonfatal_rpc_error("InitLandscape", self.init_landscape()),
-                Command::SetWorldSpace => {
-                    self.set_world_space();
-                    Self::log_nonfatal_rpc_error("SetWorldSpace", Ok(()));
-                }
+                Command::SetWorldSpace => self.set_world_space(),
                 Command::GetVisibleMeshesCoarse => {
                     Self::log_nonfatal_rpc_error("GetVisibleMeshesCoarse", self.get_visible_meshes_coarse());
                 }
@@ -159,9 +154,7 @@ impl Server {
                 Command::SetHorizonConfig => {
                     Self::log_nonfatal_rpc_error("SetHorizonConfig", self.set_horizon_config());
                 }
-                Command::FinishHorizonFrame => {
-                    Self::log_nonfatal_rpc_error("FinishHorizonFrame", self.finish_horizon_frame());
-                }
+                Command::FinishHorizonFrame => self.finish_horizon_frame(),
                 Command::QueryOutputStatus => self.query_output_status(),
                 Command::UpdateResidency => {
                     Self::log_nonfatal_rpc_error("UpdateResidency", self.update_residency());
@@ -178,6 +171,8 @@ impl Server {
         }
     }
 
+    /// Every `ParameterUnion` variant is plain integers and floats, so reading any variant is
+    /// valid. The command decides which one holds the client's request.
     fn params(&self) -> &Parameters {
         self.parameters.as_ref().expect("server initialized").get()
     }
@@ -194,11 +189,7 @@ impl Server {
     /// Shared implementation for vector allocation, with an injectable constructor for tests.
     fn alloc_vec_with<F>(&mut self, create: F) -> Result<(), HostError>
     where
-        F: FnOnce(
-            VecId,
-            windows_sys::Win32::Foundation::HANDLE,
-            &mut crate::abi::AllocVecParameters,
-        ) -> Result<SharedVec, HostError>,
+        F: FnOnce(VecId, HANDLE, &mut AllocVecParameters) -> Result<SharedVec, HostError>,
     {
         let mut request = unsafe { self.params().params.alloc_vec_params };
         request.id = INVALID_VECTOR;
@@ -217,13 +208,15 @@ impl Server {
 
         let recycled_id = self.free_vecs.pop_front();
         let id = recycled_id.unwrap_or(self.vecs.len() as VecId);
-        let vec = match create(id, self.client_process.raw(), &mut request) {
+        let created = create(id, self.client_process.raw(), &mut request);
+        self.params_mut().params.alloc_vec_params = request;
+
+        let vec = match created {
             Ok(vec) => vec,
             Err(error) => {
                 if recycled_id.is_some() {
                     self.free_vecs.push_back(id);
                 }
-                self.params_mut().params.alloc_vec_params = request;
                 return Err(error);
             }
         };
@@ -232,7 +225,6 @@ impl Server {
         } else {
             self.vecs[id as usize] = Some(vec);
         }
-        self.params_mut().params.alloc_vec_params = request;
         Ok(())
     }
 
@@ -242,23 +234,15 @@ impl Server {
     fn free_vec(&mut self) {
         let mut params = unsafe { self.params().params.free_vec_params };
         params.was_freed = 0;
-        if params.id == INVALID_VECTOR {
-            self.params_mut().params.free_vec_params = params;
-            return;
-        }
-        let Some(entry) = self.vecs.get_mut(params.id as usize) else {
-            self.params_mut().params.free_vec_params = params;
-            return;
-        };
-        if let Some(vec) = entry.as_ref()
-            && !vec.can_free()
+
+        // `INVALID_VECTOR` is past the end of `vecs`, so freeing a failed allocation does nothing.
+        if let Some(entry) = self.vecs.get_mut(params.id as usize)
+            && entry.as_ref().is_none_or(SharedVec::can_free)
         {
-            self.params_mut().params.free_vec_params = params;
-            return;
+            *entry = None;
+            self.free_vecs.push_back(params.id);
+            params.was_freed = 1;
         }
-        *entry = None;
-        self.free_vecs.push_back(params.id);
-        params.was_freed = 1;
         self.params_mut().params.free_vec_params = params;
     }
 
@@ -276,8 +260,8 @@ impl Server {
         let mut params = unsafe { self.params().params.distant_static_params };
         let result = {
             let vecs = &self.vecs;
-            let distant_statics = get_vec_ref_from::<crate::abi::DistantStatic>(vecs, params.distant_statics)?;
-            let distant_subsets = get_vec_ref_from::<crate::abi::DistantSubset>(vecs, params.distant_subsets)?;
+            let distant_statics = get_vec_ref_from::<DistantStatic>(vecs, params.distant_statics)?;
+            let distant_subsets = get_vec_ref_from::<DistantSubset>(vecs, params.distant_subsets)?;
             self.distant_land.init_distant_statics(
                 distant_statics,
                 distant_subsets,
@@ -296,16 +280,12 @@ impl Server {
         let result = {
             let vecs = &mut self.vecs;
             let distant_land = &mut self.distant_land;
-            let commits = get_vec_mut_from::<crate::abi::ResidencyCommit>(vecs, params.commits)?;
+            let commits = get_vec_mut_from::<ResidencyCommit>(vecs, params.commits)?;
             // The client retains every buffer in a batch it is told failed, so a partly applied
             // batch would leave the two sides disagreeing. Validate all of it before mutating
             // anything, then apply all of it.
-            let mut result = Ok(());
-            for index in 0..commits.size() {
-                if result.is_ok() {
-                    result = distant_land.validate_residency_commit(commits.get(index));
-                }
-            }
+            let mut result =
+                (0..commits.size()).try_for_each(|index| distant_land.validate_residency_commit(commits.get(index)));
             if result.is_ok() {
                 for index in 0..commits.size() {
                     let outcome = distant_land.apply_residency_commit(commits.get(index));
@@ -326,7 +306,7 @@ impl Server {
         let params = unsafe { self.params().params.plan_residency_params };
         let vecs = &mut self.vecs;
         let distant_land = &mut self.distant_land;
-        let plan = get_vec_mut_from::<crate::abi::ResidencyPlan>(vecs, params.plan)?;
+        let plan = get_vec_mut_from::<ResidencyPlan>(vecs, params.plan)?;
         distant_land.plan_residency(plan, params)
     }
 
@@ -348,7 +328,7 @@ impl Server {
         let result = {
             let vecs = &mut self.vecs;
             let distant_land = &mut self.distant_land;
-            let vec = get_vec_mut_from::<crate::abi::LandscapeBuffers>(vecs, params.buffers)?;
+            let vec = get_vec_mut_from::<LandscapeBuffers>(vecs, params.buffers)?;
             distant_land.init_landscape(vec, params.terrain_sort_token, &terrain_path)
         };
         params.success = result.is_ok() as u32;
@@ -451,9 +431,8 @@ impl Server {
     /// horizon gate. Sent once per rendered frame while horizon culling is enabled, independent of
     /// `SortVisibleSet`, so reflection-only frames (main distant statics disabled) still tick the gate
     /// and stats never bleed across a real frame boundary.
-    fn finish_horizon_frame(&mut self) -> Result<(), HostError> {
+    fn finish_horizon_frame(&mut self) {
         self.distant_land.finish_horizon_frame();
-        Ok(())
     }
 }
 
@@ -512,10 +491,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(server.free_vecs.front().copied(), Some(0));
-        assert_eq!(
-            unsafe { server.params().params.alloc_vec_params.id },
-            crate::abi::INVALID_VECTOR
-        );
+        assert_eq!(unsafe { server.params().params.alloc_vec_params.id }, INVALID_VECTOR);
 
         server.params_mut().params.alloc_vec_params = test_alloc_request();
         let mut allocated_id = None;
