@@ -99,11 +99,6 @@ const iniSetting iniSettings[] = {
         0),
     NUM(Configuration.Horizon.AdaptiveGate, t_bool, "distant_land.horizon.adaptive_gate", 0),
     NUM(
-        Configuration.Horizon.HierarchicalMarch,
-        t_bool,
-        "distant_land.horizon.hierarchical_march",
-        0),
-    NUM(
         Configuration.DL.AboveWaterFogStart,
         t_float,
         "distant_land.fog.above_water_start",

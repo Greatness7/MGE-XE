@@ -239,10 +239,7 @@ for each bin:
   prefix-fill any later ring slots
 ```
 
-The implementation retains the linear path permanently as:
-
-- the exact behavioral oracle for hierarchical tests; and
-- a load-time escape hatch through `Horizon Hierarchical March=False`.
+The linear path is kept, in tests only, as the exact behavioral oracle for the hierarchical builder.
 
 ### 5.2 Hierarchical algorithm
 
@@ -515,10 +512,9 @@ All keys live under `[distant_land.horizon]` in game-root `mgeXE.toml`.
 | `sample_spacing` | 512 | 1..8192 | yes | exact radial sample step |
 | `adaptive_gate` | true | bool | yes | self-suspend when unprofitable or too fast |
 | `rebuild_eye_threshold` | 16 | 0..8192 | no | translation tolerated by cache |
-| `hierarchical_march` | true | bool | no | pyramid builder; false selects linear oracle |
 
 The live `SetHorizonConfig` payload contains fields through Adaptive Gate. The rebuild eye
-threshold and hierarchical selection remain load-time host controls.
+threshold remains a load-time host control.
 
 ### 10.2 MWSE options integration
 
@@ -538,7 +534,6 @@ Parameter IDs are:
 | 6 | azimuth bins | read/write |
 | 7 | sample spacing | read/write |
 | 8 | adaptive gate | read/write |
-| 9 | hierarchical march | read-only |
 
 Both C++ and the host clamp runtime values. A dirty flag causes the render thread to push changed
 values to the host on the next exterior frame.
@@ -552,8 +547,7 @@ maxRange = min(drawDistanceCells * 0.75, 30.0) * 8192
 ringStep = 4096 when maxRange <= 12 cells, otherwise 8192
 bins = 512
 budgetSpacing = maxRange * bins / 48000
-sampleSpacing = min(1024, budgetSpacing) when hierarchical marching is enabled
-sampleSpacing = budgetSpacing when the linear escape hatch is active
+sampleSpacing = min(1024, budgetSpacing)
 ```
 
 This policy preserves 512 bins for angular safety, caps useful horizon reach at 30 cells, and keeps
@@ -628,7 +622,7 @@ step evaluated roughly 18% while retaining almost all culling obtained at 512.
 In a DD40 Balmora stationary comparison, the final 1024 cap rendered about 91 meshes at 185.8 FPS,
 versus about 130 meshes at 167.2 FPS for the coarse 48k-budget step. A fixed 512 step rendered only
 about two fewer meshes than 1024 but reduced motion-run P10 FPS in the measured route. The current
-policy caps at 1024 under the hierarchical builder and retains budget spacing for the linear fallback.
+policy caps at 1024.
 
 These measurements are tuning evidence, not universal performance guarantees.
 
@@ -747,7 +741,7 @@ insufficient and MGE XE supplies the missing metadata.
 - Treat this file as the single current horizon-culling design document.
 - Update it when defaults, state-machine thresholds, ABI fields, or correctness invariants change.
 - Keep the Rust configuration ranges authoritative and mirror them in C++ and Lua.
-- Keep the linear builder and bit-equivalence tests while hierarchical marching ships.
+- Keep the linear test oracle and bit-equivalence tests while hierarchical marching ships.
 - Do not remove fail-open behavior to gain culling without a new proof and regression tests.
 - Do not infer a production default from one benchmark scene or from mesh counts alone.
 - Keep generated-occluder format changes in

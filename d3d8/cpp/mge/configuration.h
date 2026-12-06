@@ -148,7 +148,6 @@ struct ConfigurationStruct {
         DWORD Bins;
         float SampleSpacing;
         bool AdaptiveGate;
-        bool HierarchicalMarch;
     } Horizon;
 
     // Grass settings with no weather to key off. Kept outside DL for the same layout reason as

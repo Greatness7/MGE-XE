@@ -567,12 +567,7 @@ function this.run()
 			end
 			local bins = 512.0
 			local queryBudget = 48000.0
-			local sampleSpacing = (maxRange * bins) / queryBudget
-
-			local hierarchicalOn = horizonFfi.MGE_HorizonGetParam(9) ~= 0
-			if hierarchicalOn then
-				sampleSpacing = math.min(1024.0, sampleSpacing)
-			end
+			local sampleSpacing = math.min(1024.0, (maxRange * bins) / queryBudget)
 
 			horizonFfi.MGE_HorizonSetParam(horizonId.maxRange, maxRange)
 			horizonFfi.MGE_HorizonSetParam(horizonId.ringStep, ringStep)

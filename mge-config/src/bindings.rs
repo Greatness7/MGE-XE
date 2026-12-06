@@ -207,7 +207,6 @@ impl Settings {
             "distant_land.horizon.azimuth_bins" => self.distant_land.horizon.azimuth_bins.into(),
             "distant_land.horizon.sample_spacing" => self.distant_land.horizon.sample_spacing.into(),
             "distant_land.horizon.adaptive_gate" => bool_number(self.distant_land.horizon.adaptive_gate),
-            "distant_land.horizon.hierarchical_march" => bool_number(self.distant_land.horizon.hierarchical_march),
             _ => return self.weather_number(path),
         };
         Some(value)
@@ -324,9 +323,6 @@ impl Settings {
             "distant_land.horizon.azimuth_bins" => self.distant_land.horizon.azimuth_bins = integer::<u32>(value, path)?,
             "distant_land.horizon.sample_spacing" => self.distant_land.horizon.sample_spacing = finite_f32(value, path)?,
             "distant_land.horizon.adaptive_gate" => self.distant_land.horizon.adaptive_gate = number_bool(value, path)?,
-            "distant_land.horizon.hierarchical_march" => {
-                self.distant_land.horizon.hierarchical_march = number_bool(value, path)?
-            }
             _ => return self.set_weather_number(path, value),
         }
         Ok(())

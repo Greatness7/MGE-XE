@@ -168,7 +168,6 @@ azimuth_bins = 512
 sample_spacing = 512.0
 adaptive_gate = true
 rebuild_eye_threshold = 16.0
-hierarchical_march = true
 
 # Each weather table defines wind ratio, fog-distance ratio, and fog offset.
 [distant_land.weather.clear]

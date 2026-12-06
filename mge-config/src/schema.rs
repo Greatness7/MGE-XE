@@ -604,7 +604,6 @@ pub struct HorizonSettings {
     pub sample_spacing: f32,
     pub adaptive_gate: bool,
     pub rebuild_eye_threshold: f32,
-    pub hierarchical_march: bool,
 }
 
 impl Default for HorizonSettings {
@@ -620,7 +619,6 @@ impl Default for HorizonSettings {
             sample_spacing: 512.0,
             adaptive_gate: true,
             rebuild_eye_threshold: 16.0,
-            hierarchical_march: true,
         }
     }
 }

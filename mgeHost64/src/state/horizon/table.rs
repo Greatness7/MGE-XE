@@ -20,8 +20,6 @@ pub struct HorizonParams {
     pub bias_z: f32,
     pub bias_obj_z: f32,
     pub march_step: f32,
-    /// Selects the max-height-pyramid builder; set once at startup and unchanged mid-run.
-    pub hierarchical_march: bool,
 }
 
 impl HorizonParams {
@@ -43,7 +41,6 @@ impl HorizonParams {
             bias_z: configuration.horizon_bias_z.max(0.0),
             bias_obj_z: configuration.horizon_object_bias_z.max(0.0),
             march_step: configuration.horizon_sample_spacing.max(MIN_DISTANCE),
-            hierarchical_march: configuration.horizon_hierarchical_march,
         }
     }
 
@@ -99,23 +96,24 @@ impl HorizonTable {
         Self::build_with_stats(field, eye, params).0
     }
 
-    /// Builds a horizon and returns work counters; the linear path is the equivalence oracle.
+    /// Builds a horizon with the max-height pyramid, skipping segments proven unable to raise
+    /// it, and returns the work counters.
     pub(super) fn build_with_stats(
         field: &TerrainHeightField,
         eye: D3dxVector3,
         params: HorizonParams,
     ) -> (Self, MarchStats) {
-        if params.hierarchical_march {
-            Self::build_hierarchical(field, eye, params)
-        } else {
-            let table = Self::build_linear(field, eye, params);
-            let leaf_samples = params.samples_per_bin() as u64 * params.bin_count as u64;
-            let stats = MarchStats {
-                leaf_samples,
-                segments_skipped: 0,
-            };
-            (table, stats)
+        let mut table = Self::new_empty(eye, params);
+        let mut stats = MarchStats::default();
+        let n = params.samples_per_bin();
+
+        for bin in 0..params.bin_count {
+            let ray = BinRay::new(field, eye, &params, bin);
+            let mut running = EMPTY_SLOPE;
+            ray.march_segment(&mut table, 0..n, &mut running, &mut stats);
+            table.carry_rings_outward(bin);
         }
+        (table, stats)
     }
 
     fn new_empty(eye: D3dxVector3, params: HorizonParams) -> Self {
@@ -135,8 +133,9 @@ impl HorizonTable {
         }
     }
 
-    /// Linear march retained as the bit-identical test oracle.
-    fn build_linear(field: &TerrainHeightField, eye: D3dxVector3, params: HorizonParams) -> Self {
+    /// Linear march, kept as the bit-identical test oracle for [`Self::build`].
+    #[cfg(test)]
+    pub(super) fn build_linear(field: &TerrainHeightField, eye: D3dxVector3, params: HorizonParams) -> Self {
         let mut table = Self::new_empty(eye, params);
         let n = params.samples_per_bin();
 
@@ -147,21 +146,6 @@ impl HorizonTable {
             table.carry_rings_outward(bin);
         }
         table
-    }
-
-    /// Hierarchical builder that skips segments proven unable to raise the horizon.
-    fn build_hierarchical(field: &TerrainHeightField, eye: D3dxVector3, params: HorizonParams) -> (Self, MarchStats) {
-        let mut table = Self::new_empty(eye, params);
-        let mut stats = MarchStats::default();
-        let n = params.samples_per_bin();
-
-        for bin in 0..params.bin_count {
-            let ray = BinRay::new(field, eye, &params, bin);
-            let mut running = EMPTY_SLOPE;
-            ray.march_segment(&mut table, 0..n, &mut running, &mut stats);
-            table.carry_rings_outward(bin);
-        }
-        (table, stats)
     }
 
     /// Makes each ring's slope at least that of the ring inside it.

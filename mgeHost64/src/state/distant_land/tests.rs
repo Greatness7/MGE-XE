@@ -145,16 +145,7 @@ fn install_test_height_field(state: &mut DistantLandState) {
 
 /// State with a height field and the real async build path enabled (worker spawns on first post).
 fn async_horizon_state() -> DistantLandState {
-    async_horizon_state_with(false)
-}
-
-/// Like [`async_horizon_state`], parametrized on the hierarchical-march flag so the async/sync
-/// pipeline tests can be re-run under the hierarchical builder (`docs/architecture/horizon-culling.md`
-/// §5.2 and §6).
-fn async_horizon_state_with(hierarchical: bool) -> DistantLandState {
-    let mut configuration = horizon_test_configuration();
-    configuration.horizon_hierarchical_march = hierarchical;
-    let mut state = DistantLandState::new(configuration);
+    let mut state = DistantLandState::new(horizon_test_configuration());
     install_test_height_field(&mut state);
     state.horizon.enable_async();
     state
@@ -177,11 +168,9 @@ fn stalled_async_horizon_state() -> DistantLandState {
     state
 }
 
-/// Body of `async_eye_move_produces_same_table_as_sync`, parametrized so it can be re-run with
-/// the hierarchical builder forced on. The async pipeline (staleness cap, worker pickup,
-/// cache population) must behave identically regardless of which builder produced the table.
-fn assert_async_eye_move_produces_same_table_as_sync(hierarchical: bool) {
-    let mut state = async_horizon_state_with(hierarchical);
+#[test]
+fn async_eye_move_produces_same_table_as_sync() {
+    let mut state = async_horizon_state();
     let params = HorizonParams::from_configuration(state.configuration);
 
     // Cold frame: synchronous build.
@@ -213,16 +202,6 @@ fn assert_async_eye_move_produces_same_table_as_sync(hierarchical: bool) {
     let direct = HorizonTable::build(&terrain_height_field(&[(4096.0, 0.0, 2000.0)]), eye3(10.0, 0.0, 0.0), params);
     assert_eye(cached.eye, direct.eye.x, direct.eye.y, direct.eye.z);
     assert_eq!(cached.max_slope, direct.max_slope);
-}
-
-#[test]
-fn async_eye_move_produces_same_table_as_sync() {
-    assert_async_eye_move_produces_same_table_as_sync(false);
-}
-
-#[test]
-fn async_eye_move_produces_same_table_as_sync_hierarchical() {
-    assert_async_eye_move_produces_same_table_as_sync(true);
 }
 
 #[test]
@@ -669,10 +648,9 @@ fn sorting_keeps_equal_state_meshes_in_traversal_order() {
     assert_eq!(order, vec![1, 3, 4, 0, 2]);
 }
 
-fn assert_prepare_horizon_reuses_cache_for_same_eye(hierarchical: bool) {
-    let mut configuration = horizon_test_configuration();
-    configuration.horizon_hierarchical_march = hierarchical;
-    let mut state = DistantLandState::new(configuration);
+#[test]
+fn prepare_horizon_reuses_cache_for_same_eye() {
+    let mut state = DistantLandState::new(horizon_test_configuration());
     install_test_height_field(&mut state);
 
     state.prepare_horizon(horizon_view_sphere());
@@ -680,16 +658,6 @@ fn assert_prepare_horizon_reuses_cache_for_same_eye(hierarchical: bool) {
 
     assert!(state.horizon.cached_horizon_for_tests().is_some());
     assert_eq!(state.horizon.build_count_for_tests(), 1);
-}
-
-#[test]
-fn prepare_horizon_reuses_cache_for_same_eye() {
-    assert_prepare_horizon_reuses_cache_for_same_eye(false);
-}
-
-#[test]
-fn prepare_horizon_reuses_cache_for_same_eye_hierarchical() {
-    assert_prepare_horizon_reuses_cache_for_same_eye(true);
 }
 
 #[test]

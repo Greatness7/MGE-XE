@@ -56,7 +56,6 @@ extern "C" {
         case 6: return static_cast<float>(h.Bins);
         case 7: return h.SampleSpacing;
         case 8: return h.AdaptiveGate ? 1.0f : 0.0f;
-        case 9: return h.HierarchicalMarch ? 1.0f : 0.0f;
         default: return 0.0f;
         }
     }

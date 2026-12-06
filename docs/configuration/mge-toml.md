@@ -169,7 +169,6 @@ still installed.
 | `Horizon Azimuth Bins` | `distant_land.horizon.azimuth_bins` |
 | `Horizon Sample Spacing` | `distant_land.horizon.sample_spacing` |
 | `Horizon Adaptive Gate` | `distant_land.horizon.adaptive_gate` |
-| `Horizon Hierarchical March` | `distant_land.horizon.hierarchical_march` |
 
 The host-only horizon setting with no obsolete C++ binding is
 `distant_land.horizon.rebuild_eye_threshold`.

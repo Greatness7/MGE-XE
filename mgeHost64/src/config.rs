@@ -31,10 +31,6 @@ pub struct Configuration {
     /// Host-side only and not part of the live IPC horizon config; it prevents camera sway from
     /// rebuilding the cache.
     pub horizon_rebuild_eye_threshold: f32,
-    /// Selects the hierarchical max-height-pyramid builder in place of the linear march.
-    ///
-    /// Load-time only; the linear builder remains the test oracle.
-    pub horizon_hierarchical_march: bool,
 }
 
 impl Default for Configuration {
@@ -84,7 +80,6 @@ impl Configuration {
             horizon_sample_spacing: distant.horizon.sample_spacing,
             horizon_adaptive_gate: distant.horizon.adaptive_gate,
             horizon_rebuild_eye_threshold: distant.horizon.rebuild_eye_threshold,
-            horizon_hierarchical_march: distant.horizon.hierarchical_march,
         }
     }
 
@@ -181,8 +176,7 @@ mod tests {
              azimuth_bins = 1024\n\
              sample_spacing = 256\n\
              adaptive_gate = false\n\
-             rebuild_eye_threshold = 48\n\
-             hierarchical_march = false\n",
+             rebuild_eye_threshold = 48\n",
         );
         let configuration = Configuration::load_at(root.path());
         assert!(configuration.distant_land_enabled());
@@ -197,7 +191,6 @@ mod tests {
         assert_eq!(configuration.horizon_sample_spacing, 256.0);
         assert!(!configuration.horizon_adaptive_gate);
         assert_eq!(configuration.horizon_rebuild_eye_threshold, 48.0);
-        assert!(!configuration.horizon_hierarchical_march);
     }
 
     #[test]

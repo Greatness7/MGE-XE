@@ -11,7 +11,6 @@ fn test_params() -> HorizonParams {
         bias_z: 0.0,
         bias_obj_z: 0.0,
         march_step: 512.0,
-        hierarchical_march: false,
     }
 }
 
@@ -473,15 +472,12 @@ fn assert_occlusion_matches_layout_for_land_cells(
         z: 250.0,
     };
     assert_tables_bitwise_equal(
+        &HorizonTable::build_linear(&from_layout, eye, test_params()),
+        &HorizonTable::build_linear(&from_asset, eye, test_params()),
+    );
+    assert_tables_bitwise_equal(
         &HorizonTable::build(&from_layout, eye, test_params()),
         &HorizonTable::build(&from_asset, eye, test_params()),
-    );
-
-    let mut hierarchical_params = test_params();
-    hierarchical_params.hierarchical_march = true;
-    assert_tables_bitwise_equal(
-        &HorizonTable::build(&from_layout, eye, hierarchical_params),
-        &HorizonTable::build(&from_asset, eye, hierarchical_params),
     );
 }
 
@@ -1095,25 +1091,10 @@ fn assert_tables_bitwise_equal(linear: &HorizonTable, hierarchical: &HorizonTabl
 
 /// Builds both the linear and hierarchical tables for the same `(field, eye, params)` and
 /// asserts their `max_slope` vectors are bit-identical. This is the safety contract in
-/// `docs/architecture/horizon-culling.md` §5.2/§9.5. `params.hierarchical_march` is ignored (both variants are
-/// forced explicitly).
+/// `docs/architecture/horizon-culling.md` §5.2/§9.5.
 fn assert_hierarchical_matches_linear(field: &TerrainHeightField, eye: D3dxVector3, params: HorizonParams) {
-    let linear = HorizonTable::build(
-        field,
-        eye,
-        HorizonParams {
-            hierarchical_march: false,
-            ..params
-        },
-    );
-    let hierarchical = HorizonTable::build(
-        field,
-        eye,
-        HorizonParams {
-            hierarchical_march: true,
-            ..params
-        },
-    );
+    let linear = HorizonTable::build_linear(field, eye, params);
+    let hierarchical = HorizonTable::build(field, eye, params);
     assert_tables_bitwise_equal(&linear, &hierarchical);
 }
 
@@ -1216,7 +1197,6 @@ fn hierarchical_builder_matches_linear_on_randomized_terrain_eyes_and_params() {
                 bias_z: 0.0,
                 bias_obj_z: 0.0,
                 march_step: 700.0,
-                hierarchical_march: false,
             },
             HorizonParams {
                 bin_count: 64,
@@ -1226,7 +1206,6 @@ fn hierarchical_builder_matches_linear_on_randomized_terrain_eyes_and_params() {
                 bias_z: 128.0,
                 bias_obj_z: 64.0,
                 march_step: 128.0,
-                hierarchical_march: false,
             },
             HorizonParams {
                 bin_count: 64,
@@ -1236,7 +1215,6 @@ fn hierarchical_builder_matches_linear_on_randomized_terrain_eyes_and_params() {
                 bias_z: 0.0,
                 bias_obj_z: 0.0,
                 march_step: 4096.0,
-                hierarchical_march: false,
             },
             HorizonParams {
                 bin_count: 64,
@@ -1246,7 +1224,6 @@ fn hierarchical_builder_matches_linear_on_randomized_terrain_eyes_and_params() {
                 bias_z: 0.0,
                 bias_obj_z: 0.0,
                 march_step: 512.0,
-                hierarchical_march: false,
             },
             HorizonParams {
                 bin_count: 64,
@@ -1256,7 +1233,6 @@ fn hierarchical_builder_matches_linear_on_randomized_terrain_eyes_and_params() {
                 bias_z: 0.0,
                 bias_obj_z: 0.0,
                 march_step: 512.0,
-                hierarchical_march: false,
             },
         ];
 
@@ -1283,7 +1259,6 @@ fn hierarchical_builder_skips_most_of_the_march_on_flat_far_field_with_one_near_
         bias_z: 0.0,
         bias_obj_z: 0.0,
         march_step: 128.0,
-        hierarchical_march: true,
     };
     let (_, stats) = HorizonTable::build_with_stats(&field, eye, params);
     let linear_total = params.samples_per_bin() as u64 * params.bin_count as u64;
