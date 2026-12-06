@@ -44,11 +44,9 @@ namespace DistantLoaders {
     bool residencyActive();
     bool residencyHasPendingEviction();
     bool residencyQuiescent();
-    void noteResidencyPresent();
-    void noteResidencyEvictionBoundary(bool stage0);
     void planResidency(const D3DXVECTOR3& center, std::uint32_t viewHeadingBin);
     void tickResidencyAdmission(double budgetMs, std::uint64_t budgetBytes, std::uint32_t budgetResources);
-    bool tickResidencyEviction(std::uint32_t budgetResources);
+    void tickResidencyEviction(std::uint32_t budgetResources);
     void logResidencySummary();
 }
 
@@ -1706,9 +1704,7 @@ void DistantLand::evictResidencyAtStage0() {
 
     visDistantShared.RemoveAll();
     visExtraShared.RemoveAll();
-    if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources)) {
-        DistantLoaders::noteResidencyEvictionBoundary(true);
-    }
+    DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources);
 }
 
 namespace {
@@ -1749,7 +1745,6 @@ void DistantLand::tickResidency(bool stage0RanThisFrame) {
     if (!DistantLoaders::residencyActive()) {
         return;
     }
-    DistantLoaders::noteResidencyPresent();
     // Every residency RPC below begins with a blocking wait on any outstanding command. Skip
     // the whole tick instead, so a still-running render query can never stall a frame.
     if (ipcClient.pollRpcCompletion() != IPC::Complete) {
@@ -1761,9 +1756,7 @@ void DistantLand::tickResidency(bool stage0RanThisFrame) {
         // same tick.
         visDistantShared.RemoveAll();
         visExtraShared.RemoveAll();
-        if (DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources)) {
-            DistantLoaders::noteResidencyEvictionBoundary(false);
-        }
+        DistantLoaders::tickResidencyEviction(kResidencyEvictBudgetResources);
     }
 
     float position[3] = {};

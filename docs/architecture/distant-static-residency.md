@@ -14,7 +14,7 @@ residency is in [distantland-lifecycle.md](distantland-lifecycle.md); the transp
 
 | Where | What |
 | --- | --- |
-| `d3d8/cpp/mge/distantstatics.cpp` | The whole client runtime: resource catalog, I/O worker, admission, eviction, ledger, transition instrumentation. |
+| `d3d8/cpp/mge/distantstatics.cpp` | The whole client runtime: resource catalog, I/O worker, admission, eviction, ledger. |
 | `d3d8/cpp/mge/distantinit.cpp` | Cap selection and resampling, the pump's drain/bootstrap phases, the per-frame `tickResidency`. |
 | `d3d8/cpp/mge/distantland.h` | Budgets, radii, timeouts, and the cap state (lines ~123-141). |
 | `mgeHost64/src/state/distant_land.rs` | Residency resource index, cell buckets, admission-order partition, `plan_residency`. |
@@ -197,10 +197,6 @@ actually being drawn rather than planner overhead.
 - `Merged-static cap selected:` — source, cap, `merged_total`, and whether the cap binds.
 - `Merged-static residency schedule:` — `full_drain` or `capped_bootstrap`.
 - `Merged-static cap sample:` / `cap ratchet:` — the automatic cap tracking `memory_used`.
-- `Distant static transition summary:` — one per epoch: trigger, destination, whether an admission
-  landed and how many Presents behind the sample, which eviction boundary ran, planner and upload
-  time maxima. `lead_frames` is the count of frames rendered without the geometry; its tail is the
-  acceptable case, a stall is not.
 - `Distant static residency summary:` at teardown — admitted/evicted bytes and counts, `peak_gpu`
   against the cap, and the fault counters. `unavailable`, `palette_misses`, `removal_non_complete`
   and `frozen` should all be zero.

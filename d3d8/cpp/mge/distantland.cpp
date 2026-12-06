@@ -17,7 +17,7 @@
 using std::string;
 
 namespace DistantLoaders {
-    void armLiveLoadResidencyTransition(const D3DXVECTOR3* destination);
+    void restartResidencyPlan();
 }
 
 namespace {
@@ -103,15 +103,9 @@ void DistantLand::onResolveDuringInit() {
         // object pointers for the newly loaded save.
         resolveDynamicVisGroups();
 
-        float position[3] = {};
-        D3DXVECTOR3 destination;
-        const D3DXVECTOR3* resolvedDestination = nullptr;
-        if (MWBridge::get()->tryGetPlayerPosition(position)) {
-            destination = D3DXVECTOR3(position[0], position[1], position[2]);
-            resolvedDestination = &destination;
-        }
-        // Arm only: the next load-screen Present starts the epoch and performs bounded work.
-        DistantLoaders::armLiveLoadResidencyTransition(resolvedDestination);
+        // The load may resolve into the cell the player already stood in, which would continue
+        // the previous save's plan. The next load-screen Present starts a fresh epoch instead.
+        DistantLoaders::restartResidencyPlan();
     }
 }
 
