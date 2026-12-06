@@ -16,7 +16,7 @@ use crate::terrain::package::{
     TerrainPackageInputs, TerrainPackagePlan, plan_terrain_package, prepare_terrain_package_inputs,
 };
 use crate::{
-    TerrainAtlasLayout, UsageInfo, write_bc1_dds_from_chain_unflipped, write_bc1_dds_unflipped, write_rgba8_dds_unflipped,
+    TerrainRegions, UsageInfo, write_bc1_dds_from_chain_unflipped, write_bc1_dds_unflipped, write_rgba8_dds_unflipped,
 };
 
 use super::identity::ContentIdentityCollector;
@@ -187,7 +187,7 @@ impl TerrainStagePlan<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_terrain_stage<'a>(
     ctx: &StageContext<'a>,
-    terrain_atlas_layout: &TerrainAtlasLayout,
+    terrain_regions: &TerrainRegions,
     usage_info: &UsageInfo<'a>,
     state: &mut GenerationState,
     previous_terrain_domain_digest: Option<[u8; 32]>,
@@ -199,7 +199,7 @@ pub(super) fn prepare_terrain_stage<'a>(
 ) -> Result<TerrainPreparation<'a>> {
     let StageContext { job, vfs, .. } = *ctx;
     if !job.settings.generate_terrain {
-        unit_fingerprint::populate_terrain_state(state, &job.settings, projections, identities, terrain_atlas_layout, None);
+        unit_fingerprint::populate_terrain_state(state, &job.settings, projections, identities, terrain_regions, None);
         warnings.push(GenerationWarning {
             code: "terrain_package_disabled".to_string(),
             message:
@@ -241,17 +241,12 @@ pub(super) fn prepare_terrain_stage<'a>(
         &job.settings,
         projections,
         identities,
-        terrain_atlas_layout,
+        terrain_regions,
         Some(&gate_inputs),
     );
     state.terrain_domain_digest = unit_fingerprint::terrain_domain_digest(state);
-    state.terrain_dds_domain_digest = unit_fingerprint::terrain_dds_domain_digest(
-        &job.settings,
-        projections,
-        identities,
-        terrain_atlas_layout,
-        &gate_inputs,
-    );
+    state.terrain_dds_domain_digest =
+        unit_fingerprint::terrain_dds_domain_digest(&job.settings, projections, identities, terrain_regions, &gate_inputs);
 
     metrics.terrain.atlas_size = inputs.atlas_size();
     metrics.terrain.estimated_control_texture_bytes = inputs.estimated_control_texture_bytes();
@@ -312,7 +307,7 @@ pub(super) fn prepare_terrain_stage<'a>(
 pub(super) fn plan_terrain_stage<'a>(
     preparation: TerrainPreparation<'a>,
     ctx: &StageContext<'a>,
-    terrain_atlas_layout: &TerrainAtlasLayout,
+    terrain_regions: &TerrainRegions,
     usage_info: &UsageInfo<'a>,
     state: &GenerationState,
     previous_state: Option<&GenerationState>,
@@ -359,7 +354,7 @@ pub(super) fn plan_terrain_stage<'a>(
     }
 
     let plan = plan_terrain_package(inputs, usage_info)?;
-    let work = enumerate_terrain_mesh_work(terrain_atlas_layout)?;
+    let work = enumerate_terrain_mesh_work(terrain_regions)?;
     metrics.terrain.mesh_work_items = work.len();
 
     let reused = match previous {

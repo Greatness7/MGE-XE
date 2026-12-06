@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use tracing::{debug, info_span};
 
 use crate::UsageInfo;
-use crate::layout::TerrainAtlasRegion;
+use crate::layout::TerrainRegion;
 use crate::mge_xe::distant_statics::{BoundingBox, BoundingSphere, float_to_u8, pack_d3dcolor_vclr};
 use crate::mge_xe::distant_terrain::{TerrainMesh, TerrainVertex, pack_ubyte4n_bias_normal};
 use crate::mge_xe::world::LAND_CELL_SIZE;
@@ -598,7 +598,7 @@ fn mesh_chunk_contains_populated_cells(terrain_cells: &TerrainCells<'_>, rect: W
 fn default_chunk_uniform_height(
     terrain_cells: &TerrainCells<'_>,
     default_cells: &HashSet<(i32, i32)>,
-    region: &TerrainAtlasRegion,
+    region: &TerrainRegion,
     patch_x: usize,
     patch_y: usize,
 ) -> Option<f32> {

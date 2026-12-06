@@ -39,7 +39,7 @@ use crate::statics::metadata::{
 };
 use crate::{
     AtlasManager, AtlasTextureSet, IndexSet, OverridesBuilder, StaticTextureSizingMode, UsageFilterOptions, UsageInfo, Vfs,
-    build_terrain_atlas_layout, vfs::VfsLoadOptions,
+    build_terrain_regions, vfs::VfsLoadOptions,
 };
 
 #[doc(hidden)]
@@ -529,21 +529,19 @@ fn run_generation(
     metrics.usage.exterior_reference_count_after_parse = usage_info.exterior_references_count();
     metrics.usage.script_disable = usage_info.script_disable.clone();
 
-    // Terrain layout depends only on the set of participating terrain cells, so it can
-    // be computed once up front and reused by both texture and world-mesh stages.
-    let terrain_atlas_layout = {
+    // Terrain regions depend only on which cells participate. Build them once for the
+    // terrain fingerprints and the mesh stage.
+    let terrain_regions = {
         let _span = info_span!(
             "terrain.build_layout",
             report = true,
             terrain_cell_count = usage_info.terrain_cells.len() as u64,
         )
         .entered();
-        build_terrain_atlas_layout(usage_info.terrain_cells.keys().copied())
+        build_terrain_regions(usage_info.terrain_cells.keys().copied())
     };
-    metrics.terrain.atlas_region_count = terrain_atlas_layout.regions.len();
-    metrics.terrain.atlas_span_x = terrain_atlas_layout.span_x;
-    metrics.terrain.atlas_span_y = terrain_atlas_layout.span_y;
-    metrics.terrain.atlas_covered_cell_count = atlas_covered_cell_count(&terrain_atlas_layout);
+    metrics.terrain.region_count = terrain_regions.regions.len();
+    metrics.terrain.covered_cell_count = covered_cell_count(&terrain_regions);
 
     let (mut distant_statics, mesh_consumptions) = run_stage(GenerationStage::GenerateStatics, reporter, || {
         let _stage_guard = info_span!(
@@ -684,7 +682,7 @@ fn run_generation(
     // both coarse gates are available before the first output write.
     let terrain_preparation = terrain_stage::prepare_terrain_stage(
         &ctx,
-        &terrain_atlas_layout,
+        &terrain_regions,
         &usage_info,
         &mut current_state,
         previous_state.state().map(|state| state.terrain_domain_digest),
@@ -739,7 +737,7 @@ fn run_generation(
     let terrain_plan = terrain_stage::plan_terrain_stage(
         terrain_preparation,
         &ctx,
-        &terrain_atlas_layout,
+        &terrain_regions,
         &usage_info,
         &current_state,
         previous_state.state(),
@@ -1117,8 +1115,8 @@ fn record_u32(span: &Span, field: &'static str, value: u32) {
     span.record(field, value as u64);
 }
 
-/// Returns the total cell count covered by all regions in a terrain atlas layout.
-fn atlas_covered_cell_count(layout: &crate::TerrainAtlasLayout) -> usize {
+/// Returns the cell count covered by the terrain regions.
+fn covered_cell_count(layout: &crate::TerrainRegions) -> usize {
     layout
         .regions
         .iter()

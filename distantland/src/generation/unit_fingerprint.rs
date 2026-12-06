@@ -24,7 +24,7 @@ use crate::mge_xe::distant_statics::StaticType;
 use crate::statics::atlas::sizing::{AtlasDomain, SizingPlan, SourceTextureInfo};
 use crate::terrain::package::TerrainGateInputs;
 use crate::usage::StableRefKey;
-use crate::{AtlasTextureSet, DistantStatics, GenerationSettings, IndexSet, TerrainAtlasLayout, UsageInfo, Vfs};
+use crate::{AtlasTextureSet, DistantStatics, GenerationSettings, IndexSet, TerrainRegions, UsageInfo, Vfs};
 
 /// Builds all statics-domain state before atlas lowering and merge mutation destroy logical inputs.
 pub(crate) fn build_static_state(
@@ -131,7 +131,7 @@ pub(crate) fn populate_terrain_state(
     settings: &GenerationSettings,
     projections: &Projections,
     identities: &ContentIdentityCollector,
-    layout: &TerrainAtlasLayout,
+    layout: &TerrainRegions,
     gate_inputs: Option<&TerrainGateInputs>,
 ) {
     if !settings.generate_terrain {
@@ -488,12 +488,12 @@ fn write_coordinate_fingerprint_table<K: std::fmt::Display>(writer: &mut Canonic
 /// texture identity live here.
 fn fingerprint_terrain_global(
     settings: &GenerationSettings,
-    layout: &TerrainAtlasLayout,
+    layout: &TerrainRegions,
     inputs: &TerrainGateInputs,
 ) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
     writer.write_str("terrain_global_v2");
-    write_atlas_layout(&mut writer, layout);
+    write_terrain_regions(&mut writer, layout);
     write_terrain_texture_settings(&mut writer, settings);
     writer.write_u32(inputs.recipe_version);
     writer.write_u32(inputs.terrain_file_version);
@@ -538,7 +538,7 @@ pub(crate) fn terrain_dds_domain_digest(
     settings: &GenerationSettings,
     projections: &Projections,
     identities: &ContentIdentityCollector,
-    layout: &TerrainAtlasLayout,
+    layout: &TerrainRegions,
     inputs: &TerrainGateInputs,
 ) -> [u8; 32] {
     let mut writer = CanonicalWriter::new();
@@ -546,7 +546,7 @@ pub(crate) fn terrain_dds_domain_digest(
     writer.write_bytes(TERRAIN_PACKAGE_INPUT_FINGERPRINT_MAGIC);
     writer.write_u32(TERRAIN_RECIPE_VERSION);
 
-    write_atlas_layout(&mut writer, layout);
+    write_terrain_regions(&mut writer, layout);
 
     write_terrain_texture_settings(&mut writer, settings);
 
@@ -615,18 +615,14 @@ fn fingerprint_settings(settings: &GenerationSettings) -> [u8; 32] {
     writer.finish()
 }
 
-/// Writes the atlas layout's span and regions.
-fn write_atlas_layout(writer: &mut CanonicalWriter, layout: &TerrainAtlasLayout) {
-    writer.write_i32(layout.span_x);
-    writer.write_i32(layout.span_y);
+/// Writes the terrain region bounds.
+fn write_terrain_regions(writer: &mut CanonicalWriter, layout: &TerrainRegions) {
     writer.write_u64(layout.regions.len() as u64);
     for region in &layout.regions {
         writer.write_i32(region.min_x);
         writer.write_i32(region.max_x);
         writer.write_i32(region.min_y);
         writer.write_i32(region.max_y);
-        writer.write_i32(region.offset_x);
-        writer.write_i32(region.offset_y);
     }
 }
 

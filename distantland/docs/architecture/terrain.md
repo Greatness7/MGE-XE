@@ -21,13 +21,12 @@ Disabling `generate_terrain` skips package publication and records the
 `terrain_package_disabled` manifest warning. The committed output remains a valid statics-only
 tree, but it does not provide the full terrain runtime set.
 
-## Atlas layout (`crates/terrain/src/layout.rs`)
+## Terrain regions (`crates/terrain/src/layout.rs`)
 
-`build_terrain_atlas_layout` packs the set of landscape cell coordinates into
-`TerrainAtlasRegion`s, rectangular groups of cells with an offset into a shared logical
-atlas space. The layout depends only on *which* cells exist, so the orchestrator computes it
-once, right after plugin parsing, and shares it between the texture and mesh stages. Regions
-also define the world-space chunking used by mesh generation.
+`build_terrain_regions` groups adjacent landscape cells into rectangular `TerrainRegion` values.
+The regions depend only on which cells exist, so the generator computes them once after plugin
+parsing. The mesh stage uses the regions to divide the world into chunks, and the terrain
+fingerprints include the region bounds.
 
 ## Source textures (`crates/terrain/src/texture/`)
 

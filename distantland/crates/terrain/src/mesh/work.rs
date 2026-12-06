@@ -1,9 +1,8 @@
 //! Terrain mesh work identity and dependency enumeration.
 //!
-//! Declares *what* must be built from a terrain atlas layout: stable work keys,
-//! per-item chunk dependencies, and the region-relative geometry coordinates the
-//! parent builder consumes. Dense-grid construction and simplification live in
-//! the parent module and depend on this one-way handoff.
+//! Derives stable work keys, per-item chunk dependencies, and region-relative
+//! geometry coordinates from the terrain regions. The parent module uses these
+//! to build and simplify dense grids.
 
 use anyhow::{Result, bail};
 use hashbrown::HashSet;
@@ -11,7 +10,7 @@ use hashbrown::HashSet;
 use distantland_foundation::units::{TerrainChunkUnitKey, TerrainMeshWorkKey, overlapping_absolute_chunks};
 
 use super::MESH_CHUNK_CELLS_PER_SIDE;
-use crate::layout::{TerrainAtlasLayout, TerrainAtlasRegion};
+use crate::layout::{TerrainRegion, TerrainRegions};
 
 /// Inclusive absolute cell rectangle a work item owns, clipped to its region.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,7 +23,7 @@ pub(super) struct WorkCellRect {
 
 impl WorkCellRect {
     /// Clips a work item's nominal square to the cells its region actually owns.
-    pub(super) fn owned_by(region: &TerrainAtlasRegion, start_cell_x: i32, start_cell_y: i32) -> Self {
+    pub(super) fn owned_by(region: &TerrainRegion, start_cell_x: i32, start_cell_y: i32) -> Self {
         let span = i32::try_from(MESH_CHUNK_CELLS_PER_SIDE).expect("mesh chunk cells per side must fit in i32");
         Self {
             min_x: start_cell_x,
@@ -43,8 +42,8 @@ pub struct TerrainMeshWorkItem {
     pub key: TerrainMeshWorkKey,
     /// Every absolute chunk unit whose fingerprint covers something this item reads.
     pub dependencies: Vec<TerrainChunkUnitKey>,
-    /// Atlas region that owns this work item's cell square.
-    pub(super) region: TerrainAtlasRegion,
+    /// Terrain region that owns this work item's cell square.
+    pub(super) region: TerrainRegion,
     /// Region-relative patch column index.
     pub(super) patch_x: usize,
     /// Region-relative patch row index.
@@ -65,7 +64,7 @@ impl TerrainMeshWorkItem {
 /// # Errors
 ///
 /// Returns an error when two items share a work key, which would make record identity ambiguous.
-pub fn enumerate_terrain_mesh_work(layout: &TerrainAtlasLayout) -> Result<Vec<TerrainMeshWorkItem>> {
+pub fn enumerate_terrain_mesh_work(layout: &TerrainRegions) -> Result<Vec<TerrainMeshWorkItem>> {
     let cells_per_side = u32::try_from(MESH_CHUNK_CELLS_PER_SIDE).expect("mesh chunk cells per side must fit in u32");
     let mut work = Vec::new();
     let mut seen = HashSet::new();

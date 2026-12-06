@@ -97,7 +97,7 @@ fn sample_terrain_gate_inputs() -> TerrainGateInputs {
 #[test]
 fn terrain_global_v2_is_sensitive_to_every_prepared_fact() {
     let settings = GenerationSettings::default();
-    let layout = TerrainAtlasLayout::default();
+    let layout = TerrainRegions::default();
     let baseline = sample_terrain_gate_inputs();
     let digest = fingerprint_terrain_global(&settings, &layout, &baseline);
     let assert_changed = |changed: TerrainGateInputs| {

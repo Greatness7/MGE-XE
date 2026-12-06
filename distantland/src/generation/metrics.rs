@@ -191,14 +191,10 @@ pub struct AtlasMetrics {
 /// Metrics captured while building terrain outputs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct TerrainMetrics {
-    /// Number of packed terrain atlas regions.
-    pub atlas_region_count: usize,
-    /// Horizontal cell span of the terrain atlas.
-    pub atlas_span_x: i32,
-    /// Vertical cell span of the terrain atlas.
-    pub atlas_span_y: i32,
-    /// Number of terrain cells covered by the atlas layout.
-    pub atlas_covered_cell_count: usize,
+    /// Number of terrain regions.
+    pub region_count: usize,
+    /// Number of cells covered by the terrain regions.
+    pub covered_cell_count: usize,
     /// Side length in pixels of `terrain_atlas.dds`.
     pub atlas_size: u32,
     /// Estimated control-texture memory footprint used by the rectangular guard.

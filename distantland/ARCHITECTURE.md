@@ -33,7 +33,7 @@ Morrowind.ini / data dirs / load order
         │                            interiors, per-mesh max scales
         ├──────────────────────────────────────────────┐
         ▼                                            ▼
-   DistantStatics (NIF extraction)              TerrainAtlasLayout
+   DistantStatics (NIF extraction)              TerrainRegions
         │                                              │
         ▼                                             │
    Static texture analysis + atlas packing             │
@@ -91,7 +91,7 @@ Stages, in order (enum `GenerationStage` in [src/generation/progress.rs](src/gen
 | `InitializeVfs` | Resolve INI/data dirs/plugins/BSAs and build the caller-owned asset maps | [crates/vfs/src/loader.rs](crates/vfs/src/loader.rs) |
 | `ParseOverrides` | Parse `.ovr` override files, then merge plugin `-metadata.toml` directives (in load order, after `.ovr` so mods win) | [crates/statics/src/overrides.rs](crates/statics/src/overrides.rs), [crates/statics/src/metadata.rs](crates/statics/src/metadata.rs) |
 | `ParsePlugins` | Scan and merge active plugins into `UsageInfo`; capture canonical DL-relevant projections before reference remapping/interior filtering; then derive the filtered usage view and per-mesh scale maxima. Dedicated grass placements join the projection as statics-domain globals after their separate classification pass. | [crates/usage/src/info/load.rs](crates/usage/src/info/load.rs), [src/generation/projection.rs](src/generation/projection.rs) |
-| *(inline)* | Build `TerrainAtlasLayout` from landscape cells — done once, reused by terrain texture and mesh stages | [crates/terrain/src/layout.rs](crates/terrain/src/layout.rs) |
+| *(inline)* | Build `TerrainRegions` once from landscape cells for the terrain fingerprints and the mesh stage | [crates/terrain/src/layout.rs](crates/terrain/src/layout.rs) |
 | `GenerateStatics` | Extract a `DistantStatic` from each unique referenced NIF mesh | [crates/statics/src/extract.rs](crates/statics/src/extract.rs) |
 | *(inline)* | Prune usage: drop references to filtered-out meshes, deep-water statics, and terrain-buried (low-visibility) statics | [crates/usage/src/info/filter.rs](crates/usage/src/info/filter.rs) |
 | `AnalyzeTextureDensity` | Single hoisted read pass over all atlas-eligible source textures: fingerprints, geometry-informed sizing plan, dedupe reconciliation, and bounded aggregate sizing metrics | [crates/statics/src/atlas/sizing/](crates/statics/src/atlas/sizing/) |

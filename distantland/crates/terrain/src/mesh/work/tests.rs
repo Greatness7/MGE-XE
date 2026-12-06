@@ -1,23 +1,17 @@
 use super::*;
 use distantland_foundation::units::TerrainChunkUnitKey;
 
-fn make_region(min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> TerrainAtlasRegion {
-    TerrainAtlasRegion {
+fn make_region(min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> TerrainRegion {
+    TerrainRegion {
         min_x,
         max_x,
         min_y,
         max_y,
-        offset_x: 0,
-        offset_y: 0,
     }
 }
 
-fn layout_of(regions: Vec<TerrainAtlasRegion>) -> TerrainAtlasLayout {
-    TerrainAtlasLayout {
-        regions,
-        span_x: 0,
-        span_y: 0,
-    }
+fn layout_of(regions: Vec<TerrainRegion>) -> TerrainRegions {
+    TerrainRegions { regions }
 }
 
 fn key(start_cell_x: i32, start_cell_y: i32) -> TerrainMeshWorkKey {
