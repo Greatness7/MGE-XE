@@ -1,5 +1,7 @@
 //! Static-bundle decision and sharded publication.
 
+use std::path::PathBuf;
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -7,11 +9,12 @@ use anyhow::Result;
 use hashbrown::HashSet;
 use itertools::Itertools;
 use rayon::prelude::*;
-use tracing::{Span, field, info_span};
+use tracing::{Span, field, info, info_span};
 
 use crate::{
-    AtlasTextureSet, CellFilter, DistantStatics, StaticOverrides, SubterrainCull, UsageInfo, Vfs, apply_merge_usage,
-    build_merge_geometry, plan_exterior_merge_groups,
+    AtlasTextureSet, CellFilter, DistantStatics, MERGE_GEOMETRY_BATCH_GROUPS, MergePlan, StaticMeshSimplifierConfig,
+    StaticOverrides, SubterrainCull, UsageInfo, Vfs, apply_merge_usage, build_merge_geometry, build_merge_geometry_by_shard,
+    max_shards_completed_per_batch, plan_exterior_merge_groups,
 };
 
 use super::cache::static_mesh_shard_id;
@@ -37,29 +40,56 @@ use splice::{build_static_assembly, owner_key_is_dirty, shard_state_of, splice_s
 const SELECTIVE_OPTIMIZE_FULL_NUMERATOR: usize = 3;
 const SELECTIVE_OPTIMIZE_FULL_DENOMINATOR: usize = 4;
 
+/// Installed memory from which a full rebuild may queue every finished shard for the writer.
+///
+/// A 16 GB machine reports slightly under 16 GiB, so the line sits well below that.
+const UNBOUNDED_SHARD_QUEUE_MIN_MEMORY: u64 = 12 << 30;
+
 pub(super) type StaticMeshesWrite = JoinHandle<Result<Vec<RequiredArtifact>>>;
+
+/// One shard on its way to the background writer: its id, output path, and packed records.
+type ShardWrite = (usize, PathBuf, crate::PackedDistantStatics);
 
 enum StaticShardPlan {
     Carry(RequiredArtifact),
     Fresh(crate::PackedDistantStatics),
 }
 
-enum StaticsPublishMode {
+enum StaticsPublishMode<'a> {
     Reuse {
         usage: RequiredArtifact,
         shards: Vec<RequiredArtifact>,
     },
+    /// Owner-partial rebuild, with every shard already decided and usage already serialized.
     Rebuild {
         usage_bytes: Vec<u8>,
         previous_usage: Option<RequiredArtifact>,
         shards: Vec<StaticShardPlan>,
-        final_counts: (usize, usize, usize),
     },
+    /// Full rebuild, whose merged geometry is built during publication.
+    StreamedRebuild(Box<StreamedRebuild<'a>>),
+}
+
+/// What a full rebuild carries from planning into publication.
+///
+/// Payload writes may start only after `begin_dirty`, so the merge build waits for publication.
+/// There it hands each shard to the writer as soon as the shard is complete, instead of holding
+/// every merged record until all of them are built.
+struct StreamedRebuild<'a> {
+    /// Unpacked statics, still holding every source mesh the merge plan looks up.
+    distant_statics: DistantStatics,
+    merge_plan: MergePlan<'a>,
+    /// Packed ordinary records, each waiting for its shard's merged records.
+    ordinary_by_shard: [crate::PackedDistantStatics; STATIC_MESH_SHARD_COUNT],
+    simplifier_config: StaticMeshSimplifierConfig,
+    subterrain_margin: f32,
+    can_carry_shards: bool,
+    previous_usage: Option<RequiredArtifact>,
 }
 
 /// Complete static-bundle decision and prepared miss inputs.
-pub(super) struct StaticsStagePlan {
-    mode: StaticsPublishMode,
+pub(super) struct StaticsStagePlan<'a> {
+    mode: StaticsPublishMode<'a>,
 }
 
 /// Synchronous publication results plus an optional background payload writer.
@@ -152,12 +182,7 @@ fn remaining_unoptimized_meshes(distant_statics: &DistantStatics, optimized_mesh
 }
 
 /// Records which shards this run carries and which it writes fresh.
-fn record_shard_publication(cache: &mut CacheMetadata, shards: &[StaticShardPlan]) {
-    let written_shard_ids = shards
-        .iter()
-        .enumerate()
-        .filter_map(|(shard_id, shard)| matches!(shard, StaticShardPlan::Fresh(_)).then_some(shard_id as u8))
-        .collect_vec();
+fn record_shard_publication(cache: &mut CacheMetadata, written_shard_ids: Vec<u8>) {
     cache.static_shards.shard_count = STATIC_MESH_SHARD_COUNT;
     cache.static_shards.carried_shard_count = STATIC_MESH_SHARD_COUNT - written_shard_ids.len();
     cache.static_shards.written_shard_count = written_shard_ids.len();
@@ -172,14 +197,41 @@ fn record_shard_publication(cache: &mut CacheMetadata, shards: &[StaticShardPlan
 /// still degrade to the full rebuild after calling this, and that rebuild's merge pass looks up
 /// every group member's source mesh. A merge swallows all of those meshes out of the usage table.
 fn retain_referenced_statics(distant_statics: &mut DistantStatics, usage_info: &UsageInfo<'_>) -> DistantStatics {
-    let referenced_ids: HashSet<&str> = usage_info
+    let referenced_ids = referenced_static_ids(usage_info);
+    distant_statics
+        .extract_if(.., |key, _| !referenced_ids.contains(key.as_str()))
+        .collect()
+}
+
+/// Returns the id of every static that a surviving placement selects.
+fn referenced_static_ids<'u>(usage_info: &'u UsageInfo<'_>) -> HashSet<&'u str> {
+    usage_info
         .cells
         .values()
         .flat_map(|references| references.values())
         .map(|reference| reference.id.as_ref())
-        .collect();
+        .collect()
+}
+
+/// Packs a copy of every ordinary static a full rebuild publishes, leaving `distant_statics` whole.
+///
+/// These are the statics with geometry that a surviving placement still selects. Each record is
+/// cloned just before it is packed, because the merge build during publication still looks up
+/// every group member's source mesh in `distant_statics`.
+fn pack_ordinary_statics(
+    distant_statics: &DistantStatics,
+    usage_info: &UsageInfo<'_>,
+    vfs: &Vfs,
+    door_size_multiplier: f32,
+) -> crate::PackedDistantStatics {
+    let referenced_ids = referenced_static_ids(usage_info);
     distant_statics
-        .extract_if(.., |key, _| !referenced_ids.contains(key.as_str()))
+        .par_iter()
+        .filter(|(key, distant_static)| !distant_static.subsets.is_empty() && referenced_ids.contains(key.as_str()))
+        .map(|(key, distant_static)| {
+            let packed = distant_static.clone().into_distant_static(vfs, door_size_multiplier);
+            (key.clone(), packed)
+        })
         .collect()
 }
 
@@ -193,16 +245,14 @@ fn reconcile_usage_with_ordinals(
     metrics.usage.exterior_reference_count_after_merge = usage_info.exterior_references_count();
 }
 
-/// Runs the `ConvertStatics` stage, packing `statics` and recording the result's totals.
+/// Runs the `ConvertStatics` stage around `pack`, recording the packed result's totals.
 ///
-/// Both publication paths convert through here. The owner-partial path handles its dirty records
-/// only, while the full path handles everything, so their stage span and its four recorded counts cannot
-/// drift apart.
+/// Both publication paths convert through here. The owner-partial path packs its dirty records
+/// only, while the full path packs every ordinary record, so their stage span and its four recorded
+/// counts cannot drift apart.
 fn convert_statics_stage(
-    statics: DistantStatics,
-    vfs: &Vfs,
-    door_size_multiplier: f32,
     reporter: &mut dyn ProgressReporter,
+    pack: impl FnOnce() -> crate::PackedDistantStatics,
 ) -> Result<crate::PackedDistantStatics> {
     run_stage(GenerationStage::ConvertStatics, reporter, || {
         let stage_span = info_span!(
@@ -214,7 +264,7 @@ fn convert_statics_stage(
             triangle_count = field::Empty,
         );
         let _stage_guard = stage_span.enter();
-        let packed = finalize_distant_statics(statics, vfs, door_size_multiplier);
+        let packed = pack();
         let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&packed);
         record_usize(&stage_span, "generated_static_count", packed.len());
         record_usize(&stage_span, "subset_count", subset_count);
@@ -224,29 +274,39 @@ fn convert_statics_stage(
     })
 }
 
-impl StaticsStagePlan {
+impl StaticsStagePlan<'_> {
     pub(super) fn is_hit(&self) -> bool {
         matches!(self.mode, StaticsPublishMode::Reuse { .. })
     }
 
     pub(super) fn publication_bytes_estimate(&self, previous_size: u64) -> u64 {
+        let fresh_payload = previous_size.saturating_mul(5).div_ceil(4).max(512 * 1024 * 1024);
         match &self.mode {
             StaticsPublishMode::Reuse { .. } => 0,
             StaticsPublishMode::Rebuild { usage_bytes, shards, .. } => {
                 let payload = if shards.iter().any(|shard| matches!(shard, StaticShardPlan::Fresh(_))) {
-                    previous_size.saturating_mul(5).div_ceil(4).max(512 * 1024 * 1024)
+                    fresh_payload
                 } else {
                     0
                 };
                 payload.saturating_add(usage_bytes.len() as u64)
             }
+            // Which shards are fresh, and the new usage size, are known only after the stream, so
+            // this assumes a fresh shard and stands in the previous usage size.
+            StaticsPublishMode::StreamedRebuild(streamed) => {
+                let usage_size = streamed.previous_usage.as_ref().map_or(0, |usage| usage.byte_length);
+                fresh_payload.saturating_add(usage_size)
+            }
         }
     }
 }
 
-/// Plans the static bundle and records its shard states and optimized bounds in `current_state`.
+/// Plans the static bundle and records its optimized bounds in `current_state`.
+///
+/// Shard states are recorded here too, except on a full rebuild, which builds its merged geometry
+/// and records them in [`publish_statics_bundle`].
 #[allow(clippy::too_many_arguments)]
-pub(super) fn prepare_statics_bundle(
+pub(super) fn prepare_statics_bundle<'a>(
     ctx: &StageContext<'_>,
     generation_span: &Span,
     static_bundle_fingerprint: [u8; 32],
@@ -257,12 +317,12 @@ pub(super) fn prepare_statics_bundle(
     base_shards: &[Option<&RequiredArtifact>; STATIC_MESH_SHARD_COUNT],
     base_usage: Option<&RequiredArtifact>,
     overrides: &StaticOverrides,
-    usage_info: &mut UsageInfo<'_>,
+    usage_info: &mut UsageInfo<'a>,
     mut distant_statics: DistantStatics,
     metrics: &mut GenerationMetrics,
     cache: &mut CacheMetadata,
     reporter: &mut dyn ProgressReporter,
-) -> Result<StaticsStagePlan> {
+) -> Result<StaticsStagePlan<'a>> {
     let StageContext { job, vfs, migration, .. } = *ctx;
     let force_rebuild = ctx.force_rebuild();
     let static_bundle_hit = !migration
@@ -424,6 +484,8 @@ pub(super) fn prepare_statics_bundle(
             drop(decode_guard);
 
             let dirty_cells = owners.dirty_cells.iter().map(|cell| (cell.x, cell.y)).collect();
+            // Merge geometry runs outside every `run_stage` call, so without its own `stage.*`
+            // span the merge LOD builds, subterrain culling, and packing never reach the reported timeline.
             let merge_span = merge_geometry_span();
             let (partial_merge_metrics, merged_statics) = {
                 let _guard = merge_span.enter();
@@ -436,7 +498,7 @@ pub(super) fn prepare_statics_bundle(
                     vfs,
                     job.settings.door_size_multiplier,
                 );
-                record_merged_pack_metrics(&merge_span, &built.1);
+                record_merged_pack_metrics(&merge_span, built.1.len(), summarize_distant_statics(&built.1));
                 built
             };
             cache.static_shards.merge_groups_geometry_built = partial_merge_metrics.group_count;
@@ -457,8 +519,8 @@ pub(super) fn prepare_statics_bundle(
             };
 
             // This must stay a clone, not an `extract_if` move: `splice_static_shards` below can
-            // still `break 'partial` into the full rebuild, which re-runs `build_merge_geometry`
-            // under `CellFilter::All` and looks every planned member up in `distant_statics`
+            // still `break 'partial` into the full rebuild, whose merge build at publication
+            // looks every planned member up in `distant_statics`
             // (`debug_assert!` then `.unwrap()`). The only restore on that path,
             // `distant_statics.extend(merged_away_statics)`, puts back records trimmed by
             // `retain_referenced_statics` - not dirty surviving records. Moving these out would
@@ -468,7 +530,9 @@ pub(super) fn prepare_statics_bundle(
                 .filter(|(key, distant_static)| !distant_static.subsets.is_empty() && owner_key_is_dirty(key, &owners))
                 .map(|(key, distant_static)| (key.clone(), distant_static.clone()))
                 .collect();
-            let mut fresh_records = convert_statics_stage(dirty_statics, vfs, job.settings.door_size_multiplier, reporter)?;
+            let mut fresh_records = convert_statics_stage(reporter, || {
+                finalize_distant_statics(dirty_statics, vfs, job.settings.door_size_multiplier)
+            })?;
             // Every group built above sits in a dirty cell by construction, so all of these records
             // are dirty by `owner_key_is_dirty`, as the clone above was. Order does
             // not matter: `splice_static_shards` re-sorts each shard by key bytes.
@@ -494,7 +558,13 @@ pub(super) fn prepare_statics_bundle(
                 job.settings.min_static_size,
             )?;
             cache.static_shards.reuse_mode = StaticReuseMode::OwnerPartial;
-            record_shard_publication(cache, &spliced.shards);
+            let written_shard_ids = spliced
+                .shards
+                .iter()
+                .enumerate()
+                .filter_map(|(shard_id, shard)| matches!(shard, StaticShardPlan::Fresh(_)).then_some(shard_id as u8))
+                .collect_vec();
+            record_shard_publication(cache, written_shard_ids);
             metrics.statics.merge_simplification = partial_merge_metrics;
             metrics.statics.after_merge_static_count = spliced.ordinals.len();
             current_state.static_mesh_shards = spliced.static_mesh_shards;
@@ -504,16 +574,15 @@ pub(super) fn prepare_statics_bundle(
                     usage_bytes,
                     previous_usage: base_usage.cloned(),
                     shards: spliced.shards,
-                    final_counts: spliced.final_counts,
                 },
             });
         }
     };
 
     // A degraded owner-partial attempt already trimmed the meshes its merge swallowed, so put them
-    // back before the full merge pass below looks them up again. Map order does not matter here:
-    // `finalize_distant_statics` sorts records into shard-major key order, and `retain_referenced_statics`
-    // drops these same entries again after the rebuild's own merge.
+    // back before the full merge build looks them up again at publication. Map order does not
+    // matter here: publication sorts each shard's records by key bytes, and `pack_ordinary_statics`
+    // skips these same entries because no surviving placement selects them.
     distant_statics.extend(merged_away_statics);
 
     let prior_shard_bytes_are_trusted = !matches!(
@@ -546,89 +615,57 @@ pub(super) fn prepare_statics_bundle(
         }
         optimized_mesh_bounds = capture_optimized_bounds(&distant_statics);
     }
-    // Merge geometry runs outside every `run_stage` call, so without its own `stage.*`
-    // span the merge LOD builds, subterrain culling, and packing never reach the reported timeline.
-    let merge_span = merge_geometry_span();
-    let (merge_metrics, merged_statics) = {
-        let _guard = merge_span.enter();
-        // Every planned member's source mesh must still be present: a degraded owner-partial
-        // attempt trims the meshes its merge swallowed, and the restore above is what keeps this
-        // pass's lookups total.
-        debug_assert!(
-            merge_plan.member_ids().all(|id| distant_statics.contains_key(id)),
-            "merge plan member missing from statics map"
-        );
-        let built = build_merge_geometry(
-            &merge_plan,
-            &CellFilter::All,
-            &distant_statics,
-            cfg,
-            Some(SubterrainCull::new(&usage_info.terrain_cells, subterrain_margin)),
-            vfs,
-            job.settings.door_size_multiplier,
-        );
-        record_merged_pack_metrics(&merge_span, &built.1);
-        built
-    };
-    metrics.statics.merge_simplification = merge_metrics;
-    cache.static_shards.merge_groups_geometry_built = metrics.statics.merge_simplification.group_count;
-    distant_statics.retain(|_, distant_static| !distant_static.subsets.is_empty());
-    retain_referenced_statics(&mut distant_statics, usage_info);
-    // Merged records left the unpacked map when they were packed, so the count spans both halves.
-    metrics.statics.after_merge_static_count = distant_statics.len() + merged_statics.len();
+    // Every planned member's source mesh must still be present when publication builds the merge:
+    // a degraded owner-partial attempt trims the meshes its merge swallowed, and the restore above
+    // is what keeps those lookups total. Nothing from here on removes an entry.
+    debug_assert!(
+        merge_plan.member_ids().all(|id| distant_statics.contains_key(id)),
+        "merge plan member missing from statics map"
+    );
 
-    let mut distant_statics = convert_statics_stage(distant_statics, vfs, job.settings.door_size_multiplier, reporter)?;
-    distant_statics.extend(merged_statics);
-    sort_packed_statics(&mut distant_statics);
-    let final_counts = summarize_distant_statics(&distant_statics);
-
-    let ordinals = crate::usage::StaticOrdinalView::from_packed(&distant_statics);
-    reconcile_usage_with_ordinals(usage_info, &ordinals, metrics);
-    let usage_bytes =
-        crate::usage::serialize_usage_data(usage_info, &ordinals, &overrides.dynamic_vis, job.settings.min_static_size)?;
-    let mut packed_shards: [crate::PackedDistantStatics; STATIC_MESH_SHARD_COUNT] =
+    let ordinary_statics = convert_statics_stage(reporter, || {
+        pack_ordinary_statics(&distant_statics, usage_info, vfs, job.settings.door_size_multiplier)
+    })?;
+    let mut ordinary_by_shard: [crate::PackedDistantStatics; STATIC_MESH_SHARD_COUNT] =
         std::array::from_fn(|_| crate::PackedDistantStatics::default());
-    for (key, distant_static) in distant_statics {
-        packed_shards[static_mesh_shard_id(&key)].insert(key, distant_static);
+    for (key, packed) in ordinary_statics {
+        ordinary_by_shard[static_mesh_shard_id(&key)].insert(key, packed);
     }
 
-    let mut static_mesh_shards: [StaticShardState; STATIC_MESH_SHARD_COUNT] =
-        std::array::from_fn(|_| StaticShardState::default());
-    let mut shards = Vec::with_capacity(STATIC_MESH_SHARD_COUNT);
-    let can_carry_shards = !force_rebuild && !migration && prior_shard_bytes_are_trusted;
-    for (shard_id, packed) in packed_shards.into_iter().enumerate() {
-        let records = packed.keys().map(|key| StaticRecordKey::parse(key)).collect();
-        let shard_state = shard_state_of(shard_id, &packed, records)?;
-        // Compare (and thus borrow) `shard_state` before moving it into the shard-state array.
-        let carried = can_carry_shards
-            && previous_state.is_some_and(|state| state.static_mesh_shards[shard_id] == shard_state)
-            && base_shards[shard_id].is_some();
-        shards.push(if carried {
-            StaticShardPlan::Carry(base_shards[shard_id].expect("checked shard inventory").clone())
-        } else {
-            StaticShardPlan::Fresh(packed)
-        });
-        static_mesh_shards[shard_id] = shard_state;
-    }
-
-    record_shard_publication(cache, &shards);
-
-    current_state.static_mesh_shards = static_mesh_shards;
     current_state.optimized_mesh_bounds = optimized_mesh_bounds;
     Ok(StaticsStagePlan {
-        mode: StaticsPublishMode::Rebuild {
-            usage_bytes,
+        mode: StaticsPublishMode::StreamedRebuild(Box::new(StreamedRebuild {
+            distant_statics,
+            merge_plan,
+            ordinary_by_shard,
+            simplifier_config: cfg,
+            subterrain_margin,
+            can_carry_shards: !force_rebuild && !migration && prior_shard_bytes_are_trusted,
             previous_usage: base_usage.cloned(),
-            shards,
-            final_counts,
-        },
+        })),
     })
 }
 
+/// Publishes the static bundle. Unchanged `usage.data` and unchanged shards carry over; everything
+/// else is written, the shards on a background thread whose handle the result returns.
+///
+/// A full rebuild builds its merged geometry here, after the caller's `begin_dirty`, so it can hand
+/// each finished shard to the writer while later shards are still being built. Its shard states,
+/// merge metrics, and usage are therefore recorded here rather than in [`prepare_statics_bundle`].
+///
+/// The shard writer starts before `usage.data` is written in every mode. The GUI's progress bar
+/// shows `WriteStaticMeshes` first, so the other order would step it backwards.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn publish_statics_bundle(
-    plan: StaticsStagePlan,
+    plan: StaticsStagePlan<'_>,
     ctx: &StageContext<'_>,
     writes: &PublicationWrites,
+    current_state: &mut GenerationState,
+    previous_state: Option<&GenerationState>,
+    base_shards: &[Option<&RequiredArtifact>; STATIC_MESH_SHARD_COUNT],
+    overrides: &StaticOverrides,
+    usage_info: &mut UsageInfo<'_>,
+    metrics: &mut GenerationMetrics,
     cache: &mut CacheMetadata,
     reporter: &mut dyn ProgressReporter,
 ) -> Result<StaticsPublishResult> {
@@ -647,30 +684,7 @@ pub(super) fn publish_statics_bundle(
             usage_bytes,
             previous_usage,
             shards,
-            final_counts,
         } => {
-            let usage_hash = *blake3::hash(&usage_bytes).as_bytes();
-            let usage = if !ctx.force_rebuild()
-                && previous_usage
-                    .as_ref()
-                    .is_some_and(|entry| entry.byte_length == usage_bytes.len() as u64 && entry.content_blake3 == usage_hash)
-            {
-                cache.writes.usage_data = Some(OutputWriteDecision::SkippedUnchanged);
-                previous_usage.expect("checked previous usage")
-            } else {
-                let written = run_stage(GenerationStage::WriteUsageData, reporter, || {
-                    let _stage_guard = info_span!("stage.write_usage_data", report = true).entered();
-                    Ok(writes.write_durable(&output.usage_data_path, &usage_bytes, SyncClass::SmallArtifact)?)
-                })?;
-                cache.writes.usage_data = Some(OutputWriteDecision::Written);
-                artifact_from_written(
-                    ArtifactKind::Usage,
-                    "statics\\usage.data",
-                    written.byte_length,
-                    written.content_blake3,
-                )
-            };
-
             let mut carried = Vec::with_capacity(STATIC_MESH_SHARD_COUNT);
             let mut fresh = Vec::new();
             for (shard_id, shard) in shards.into_iter().enumerate() {
@@ -682,90 +696,370 @@ pub(super) fn publish_statics_bundle(
                 }
             }
 
-            if fresh.is_empty() {
+            // Every shard is already resident, so the writer takes the whole list at once rather
+            // than through a bounded queue that would only block this thread.
+            let writer = if fresh.is_empty() {
                 cache.writes.static_meshes = Some(OutputWriteDecision::SkippedUnchanged);
-                return Ok(StaticsPublishResult {
-                    usage,
-                    shards: carried,
-                    writer: None,
-                });
-            }
+                None
+            } else {
+                let handle = run_stage(GenerationStage::WriteStaticMeshes, reporter, || {
+                    Ok(spawn_static_shard_writer(fresh, writes.clone()))
+                })?;
+                Some(handle)
+            };
 
-            let writes = writes.clone();
-            let handle = run_stage(GenerationStage::WriteStaticMeshes, reporter, || {
-                Ok(std::thread::spawn(move || {
-                    let outer_span = info_span!(
-                        "io.write_static_meshes_async",
-                        report = true,
-                        written_shard_count = fresh.len() as u64,
-                        subset_count = final_counts.0 as u64,
-                        vertex_count = final_counts.1 as u64,
-                        triangle_count = final_counts.2 as u64,
-                    );
-                    let _outer_guard = outer_span.enter();
-
-                    // A rendezvous channel keeps only the shard being written and the next shard
-                    // being serialized resident while still overlapping the two operations.
-                    let (serialized_tx, serialized_rx) = std::sync::mpsc::sync_channel(0);
-                    let serializer_span = info_span!(
-                        parent: &outer_span,
-                        "io.serialize_static_meshes_pipeline",
-                        report = true,
-                    );
-                    let serializer = std::thread::spawn(move || -> Result<()> {
-                        let _guard = serializer_span.enter();
-                        for (shard_id, path, packed) in fresh {
-                            let serialize_started = Instant::now();
-                            let bytes = crate::statics::serialize_static_meshes(&packed)?;
-                            let serialization_us =
-                                u64::try_from(serialize_started.elapsed().as_micros()).unwrap_or(u64::MAX);
-                            serialized_tx.send((shard_id, path, bytes, serialization_us)).map_err(|_| {
-                                anyhow::anyhow!("static shard writer stopped before serialization completed")
-                            })?;
-                        }
-                        Ok(())
-                    });
-
-                    let write_result: Result<Vec<RequiredArtifact>> = (|| {
-                        let mut artifacts = Vec::new();
-                        for (shard_id, path, bytes, serialization_us) in serialized_rx {
-                            let span = info_span!(
-                                "io.write_static_mesh_shard",
-                                report = true,
-                                shard_id = shard_id as u64,
-                                path = field::display(path.display()),
-                                serialization_us,
-                            );
-                            let _guard = span.enter();
-                            let written = writes.write_durable(&path, bytes, SyncClass::Payload)?;
-                            artifacts.push(artifact_from_written(
-                                ArtifactKind::StaticShard,
-                                static_mesh_shard_relative_path(shard_id),
-                                written.byte_length,
-                                written.content_blake3,
-                            ));
-                        }
-                        Ok(artifacts)
-                    })();
-
-                    let serializer_result = serializer
-                        .join()
-                        .map_err(|_| anyhow::anyhow!("static shard serializer thread panicked"))
-                        .and_then(|result| result);
-                    match (write_result, serializer_result) {
-                        (Err(error), _) => Err(error),
-                        (Ok(_), Err(error)) => Err(error),
-                        (Ok(artifacts), Ok(())) => Ok(artifacts),
+            let usage = match publish_usage(&usage_bytes, previous_usage, ctx, writes, cache, reporter) {
+                Ok(usage) => usage,
+                Err(error) => {
+                    // An error never unwinds past an in-flight write. The usage error is the one
+                    // to report, so the writer's own result is dropped.
+                    if let Some(handle) = writer {
+                        let _ = handle.join();
                     }
-                }))
-            })?;
+                    return Err(error);
+                }
+            };
             Ok(StaticsPublishResult {
                 usage,
                 shards: carried,
-                writer: Some(handle),
+                writer,
             })
         }
+        StaticsPublishMode::StreamedRebuild(streamed) => {
+            let mut stream = None;
+            let published = publish_streamed_rebuild(
+                *streamed,
+                ctx,
+                writes,
+                current_state,
+                previous_state,
+                base_shards,
+                overrides,
+                usage_info,
+                metrics,
+                cache,
+                reporter,
+                &mut stream,
+            );
+            match published {
+                Ok((usage, carried)) => Ok(StaticsPublishResult {
+                    usage,
+                    shards: carried,
+                    writer: stream.map(ShardStream::finish),
+                }),
+                Err(error) => Err(match stream {
+                    Some(stream) => stream.abandon(error),
+                    None => error,
+                }),
+            }
+        }
     }
+}
+
+/// Builds a full rebuild's merged geometry shard by shard, sending each fresh shard to the
+/// background writer as soon as it is complete, then publishes `usage.data`. Returns the usage
+/// entry and the carried shards.
+///
+/// The writer starts on the first fresh shard and is stored in `stream`, so the caller can stop it
+/// when this fails. No writer starts when every shard carries.
+#[allow(clippy::too_many_arguments)]
+fn publish_streamed_rebuild(
+    streamed: StreamedRebuild<'_>,
+    ctx: &StageContext<'_>,
+    writes: &PublicationWrites,
+    current_state: &mut GenerationState,
+    previous_state: Option<&GenerationState>,
+    base_shards: &[Option<&RequiredArtifact>; STATIC_MESH_SHARD_COUNT],
+    overrides: &StaticOverrides,
+    usage_info: &mut UsageInfo<'_>,
+    metrics: &mut GenerationMetrics,
+    cache: &mut CacheMetadata,
+    reporter: &mut dyn ProgressReporter,
+    stream: &mut Option<ShardStream>,
+) -> Result<(RequiredArtifact, Vec<RequiredArtifact>)> {
+    let StreamedRebuild {
+        distant_statics,
+        merge_plan,
+        mut ordinary_by_shard,
+        simplifier_config,
+        subterrain_margin,
+        can_carry_shards,
+        previous_usage,
+    } = streamed;
+    let settings = &ctx.job.settings;
+    let queue_capacity = shard_queue_capacity(&merge_plan);
+
+    let mut ordered_keys = Vec::new();
+    let mut static_mesh_shards: [StaticShardState; STATIC_MESH_SHARD_COUNT] =
+        std::array::from_fn(|_| StaticShardState::default());
+    let mut carried = Vec::with_capacity(STATIC_MESH_SHARD_COUNT);
+    let mut written_shard_ids = Vec::new();
+
+    let merge_metrics = run_stage(GenerationStage::WriteStaticMeshes, reporter, || {
+        // Besides the merge, this span covers shard fingerprinting and any wait for queue space.
+        let merge_span = merge_geometry_span();
+        let _guard = merge_span.enter();
+
+        let mut merged_static_count = 0;
+        let mut merged_counts = (0, 0, 0);
+        let merge_metrics = build_merge_geometry_by_shard(
+            &merge_plan,
+            static_mesh_shard_id,
+            STATIC_MESH_SHARD_COUNT,
+            MERGE_GEOMETRY_BATCH_GROUPS,
+            &distant_statics,
+            simplifier_config,
+            Some(SubterrainCull::new(&usage_info.terrain_cells, subterrain_margin)),
+            ctx.vfs,
+            settings.door_size_multiplier,
+            |shard_id, merged| -> Result<()> {
+                // Tally the merged half before it joins the shard's ordinary records.
+                let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&merged);
+                merged_static_count += merged.len();
+                merged_counts.0 += subset_count;
+                merged_counts.1 += vertex_count;
+                merged_counts.2 += triangle_count;
+
+                let mut shard = std::mem::take(&mut ordinary_by_shard[shard_id]);
+                shard.extend(merged);
+                // Shards arrive in id order, so sorting each by key bytes reproduces the global
+                // shard-major/key-byte order that usage ordinals index.
+                shard.sort_unstable_by(|left, _, right, _| left.as_bytes().cmp(right.as_bytes()));
+                ordered_keys.extend(shard.keys().cloned());
+
+                let records = shard.keys().map(|key| StaticRecordKey::parse(key)).collect();
+                let shard_state = shard_state_of(shard_id, &shard, records)?;
+                // Compare (and thus borrow) `shard_state` before moving it into the shard-state array.
+                let carry = can_carry_shards
+                    && previous_state.is_some_and(|state| state.static_mesh_shards[shard_id] == shard_state)
+                    && base_shards[shard_id].is_some();
+                if carry {
+                    carried.push(base_shards[shard_id].expect("checked shard inventory").clone());
+                } else {
+                    let path = ctx.output_paths.static_mesh_shard_paths[shard_id].clone();
+                    let writer = stream.get_or_insert_with(|| ShardStream::spawn(queue_capacity, writes.clone()));
+                    writer.send((shard_id, path, shard))?;
+                    written_shard_ids.push(shard_id as u8);
+                }
+                static_mesh_shards[shard_id] = shard_state;
+                Ok(())
+            },
+        )?;
+        record_merged_pack_metrics(&merge_span, merged_static_count, merged_counts);
+        Ok(merge_metrics)
+    })?;
+    // Free the merge inputs before usage serialization and the atlas render, so neither carries
+    // them. Before the merge moved into publication, both ran after these were gone.
+    drop(distant_statics);
+    drop(merge_plan);
+
+    cache.static_shards.merge_groups_geometry_built = merge_metrics.group_count;
+    metrics.statics.merge_simplification = merge_metrics;
+    metrics.statics.after_merge_static_count = ordered_keys.len();
+    record_shard_publication(cache, written_shard_ids);
+    if stream.is_none() {
+        cache.writes.static_meshes = Some(OutputWriteDecision::SkippedUnchanged);
+    }
+    current_state.static_mesh_shards = static_mesh_shards;
+
+    let ordinals = crate::usage::StaticOrdinalView::from_ordered_keys(ordered_keys);
+    reconcile_usage_with_ordinals(usage_info, &ordinals, metrics);
+    let usage_bytes =
+        crate::usage::serialize_usage_data(usage_info, &ordinals, &overrides.dynamic_vis, settings.min_static_size)?;
+    let usage = publish_usage(&usage_bytes, previous_usage, ctx, writes, cache, reporter)?;
+    Ok((usage, carried))
+}
+
+/// Chooses how many finished shards a full rebuild may queue ahead of the shard writer.
+///
+/// With [`UNBOUNDED_SHARD_QUEUE_MIN_MEMORY`] or more installed, every shard may queue, so the merge
+/// never waits on the disk. Smaller machines queue only as many shards as one merge batch completes,
+/// so packed shards waiting on a slow disk stay near one batch's worth instead of growing toward the
+/// whole bundle. The merge may then run at disk speed. Output does not depend on the capacity.
+fn shard_queue_capacity(merge_plan: &MergePlan<'_>) -> usize {
+    let installed_memory = distantland_diagnostics::memory::installed_physical_memory();
+    let capacity = match installed_memory {
+        Some(bytes) if bytes >= UNBOUNDED_SHARD_QUEUE_MIN_MEMORY => STATIC_MESH_SHARD_COUNT,
+        // A plan with almost no merge groups still gets two slots.
+        _ => max_shards_completed_per_batch(merge_plan, static_mesh_shard_id, MERGE_GEOMETRY_BATCH_GROUPS).max(2),
+    };
+    info!(capacity, installed_memory_bytes = ?installed_memory, "Static shard queue capacity");
+    capacity
+}
+
+/// The background writer of a streamed full rebuild, and the bounded queue that feeds it.
+struct ShardStream {
+    sender: SyncSender<ShardWrite>,
+    handle: StaticMeshesWrite,
+    /// Whether a send found the writer gone, in which case its own error explains the failure.
+    writer_stopped: bool,
+}
+
+impl ShardStream {
+    fn spawn(capacity: usize, writes: PublicationWrites) -> Self {
+        let (sender, receiver) = sync_channel(capacity);
+        Self {
+            sender,
+            handle: spawn_static_shard_writer(receiver, writes),
+            writer_stopped: false,
+        }
+    }
+
+    /// Queues `shard` for writing, blocking while the queue is full.
+    fn send(&mut self, shard: ShardWrite) -> Result<()> {
+        if self.sender.send(shard).is_err() {
+            self.writer_stopped = true;
+            anyhow::bail!("static shard writer stopped before every shard was sent");
+        }
+        Ok(())
+    }
+
+    /// Closes the queue, so the writer finishes once it has written what is queued.
+    fn finish(self) -> StaticMeshesWrite {
+        drop(self.sender);
+        self.handle
+    }
+
+    /// Stops the writer after publication failed with `error`, and returns the error to report.
+    ///
+    /// The writer is joined, because a detached one would keep writing shard files after the
+    /// writer session releases `.writer.lock`. The queue closes first, because until then the
+    /// serializer waits on it and the join would never return. When a send found the writer gone,
+    /// the writer's own error is the cause and replaces `error`.
+    fn abandon(self, error: anyhow::Error) -> anyhow::Error {
+        let writer_stopped = self.writer_stopped;
+        let writer_result = self.finish().join();
+        if !writer_stopped {
+            return error;
+        }
+        match writer_result {
+            Ok(Err(writer_error)) => writer_error,
+            Err(_) => anyhow::anyhow!("static shard writer thread panicked"),
+            Ok(Ok(_)) => error,
+        }
+    }
+}
+
+/// Spawns the background static-shard writer over `shards`, which may be a prepared list or the
+/// receiving end of a queue that a producer is still filling.
+///
+/// The `io.write_static_meshes_async` span counts the subsets, vertices, and triangles of the shards
+/// this writer wrote.
+fn spawn_static_shard_writer(
+    shards: impl IntoIterator<Item = ShardWrite> + Send + 'static,
+    writes: PublicationWrites,
+) -> StaticMeshesWrite {
+    std::thread::spawn(move || {
+        let outer_span = info_span!(
+            "io.write_static_meshes_async",
+            report = true,
+            written_shard_count = field::Empty,
+            subset_count = field::Empty,
+            vertex_count = field::Empty,
+            triangle_count = field::Empty,
+        );
+        let _outer_guard = outer_span.enter();
+
+        // A rendezvous channel keeps only the shard being written and the next shard
+        // being serialized resident while still overlapping the two operations.
+        let (serialized_tx, serialized_rx) = std::sync::mpsc::sync_channel(0);
+        let serializer_span = info_span!(
+            parent: &outer_span,
+            "io.serialize_static_meshes_pipeline",
+            report = true,
+        );
+        let serializer = std::thread::spawn(move || -> Result<(usize, usize, usize)> {
+            let _guard = serializer_span.enter();
+            let mut written_counts = (0, 0, 0);
+            for (shard_id, path, packed) in shards {
+                let serialize_started = Instant::now();
+                let bytes = crate::statics::serialize_static_meshes(&packed)?;
+                let serialization_us = u64::try_from(serialize_started.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&packed);
+                written_counts.0 += subset_count;
+                written_counts.1 += vertex_count;
+                written_counts.2 += triangle_count;
+                // Free the records before waiting on the writer, so only the bytes stay resident.
+                drop(packed);
+                serialized_tx
+                    .send((shard_id, path, bytes, serialization_us))
+                    .map_err(|_| anyhow::anyhow!("static shard writer stopped before serialization completed"))?;
+            }
+            Ok(written_counts)
+        });
+
+        let write_result: Result<Vec<RequiredArtifact>> = (|| {
+            let mut artifacts = Vec::new();
+            for (shard_id, path, bytes, serialization_us) in serialized_rx {
+                let span = info_span!(
+                    "io.write_static_mesh_shard",
+                    report = true,
+                    shard_id = shard_id as u64,
+                    path = field::display(path.display()),
+                    serialization_us,
+                );
+                let _guard = span.enter();
+                let written = writes.write_durable(&path, bytes, SyncClass::Payload)?;
+                artifacts.push(artifact_from_written(
+                    ArtifactKind::StaticShard,
+                    static_mesh_shard_relative_path(shard_id),
+                    written.byte_length,
+                    written.content_blake3,
+                ));
+            }
+            Ok(artifacts)
+        })();
+
+        let serializer_result = serializer
+            .join()
+            .map_err(|_| anyhow::anyhow!("static shard serializer thread panicked"))
+            .and_then(|result| result);
+        match (write_result, serializer_result) {
+            (Err(error), _) => Err(error),
+            (Ok(_), Err(error)) => Err(error),
+            (Ok(artifacts), Ok((subset_count, vertex_count, triangle_count))) => {
+                record_usize(&outer_span, "written_shard_count", artifacts.len());
+                record_usize(&outer_span, "subset_count", subset_count);
+                record_usize(&outer_span, "vertex_count", vertex_count);
+                record_usize(&outer_span, "triangle_count", triangle_count);
+                Ok(artifacts)
+            }
+        }
+    })
+}
+
+/// Writes `usage.data` unless the previous artifact already holds these exact bytes, and returns
+/// the inventory entry either way.
+fn publish_usage(
+    usage_bytes: &[u8],
+    previous_usage: Option<RequiredArtifact>,
+    ctx: &StageContext<'_>,
+    writes: &PublicationWrites,
+    cache: &mut CacheMetadata,
+    reporter: &mut dyn ProgressReporter,
+) -> Result<RequiredArtifact> {
+    let usage_hash = *blake3::hash(usage_bytes).as_bytes();
+    let usage = if !ctx.force_rebuild()
+        && previous_usage
+            .as_ref()
+            .is_some_and(|entry| entry.byte_length == usage_bytes.len() as u64 && entry.content_blake3 == usage_hash)
+    {
+        cache.writes.usage_data = Some(OutputWriteDecision::SkippedUnchanged);
+        previous_usage.expect("checked previous usage")
+    } else {
+        let written = run_stage(GenerationStage::WriteUsageData, reporter, || {
+            let _stage_guard = info_span!("stage.write_usage_data", report = true).entered();
+            Ok(writes.write_durable(&ctx.output_paths.usage_data_path, usage_bytes, SyncClass::SmallArtifact)?)
+        })?;
+        cache.writes.usage_data = Some(OutputWriteDecision::Written);
+        artifact_from_written(
+            ArtifactKind::Usage,
+            "statics\\usage.data",
+            written.byte_length,
+            written.content_blake3,
+        )
+    };
+    Ok(usage)
 }
 
 /// Opens the merge-geometry stage span, including the fields describing what it packed.
@@ -780,14 +1074,17 @@ fn merge_geometry_span() -> Span {
     )
 }
 
-/// Records what [`build_merge_geometry`] packed onto its own stage span.
+/// Records what the merge build packed onto its own stage span.
 ///
 /// Merged records are packed inside the merge pass and never reach `stage.convert_statics`, so
 /// that stage's counts describe ordinary statics alone. Reporting the merged half here keeps the
 /// two spans summing to the whole rather than leaving merged geometry unaccounted for.
-fn record_merged_pack_metrics(span: &Span, merged_statics: &crate::PackedDistantStatics) {
-    let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(merged_statics);
-    record_usize(span, "packed_merged_static_count", merged_statics.len());
+fn record_merged_pack_metrics(
+    span: &Span,
+    merged_static_count: usize,
+    (subset_count, vertex_count, triangle_count): (usize, usize, usize),
+) {
+    record_usize(span, "packed_merged_static_count", merged_static_count);
     record_usize(span, "packed_merged_subset_count", subset_count);
     record_usize(span, "packed_merged_vertex_count", vertex_count);
     record_usize(span, "packed_merged_triangle_count", triangle_count);
@@ -795,9 +1092,8 @@ fn record_merged_pack_metrics(span: &Span, merged_statics: &crate::PackedDistant
 
 /// Orders packed statics shard-major, then by key bytes, for stable runtime ordinals.
 ///
-/// The order is total, so a map assembled from several sources - the conversion stage plus the
-/// records `build_merge_geometry` packed as it went - sorts into the same sequence a single pass
-/// would have produced.
+/// A streamed full rebuild produces the same order without this, by emitting shards in id order
+/// and sorting each one by key bytes.
 fn sort_packed_statics(distant_statics: &mut crate::PackedDistantStatics) {
     distant_statics.sort_unstable_by(|left_key, _, right_key, _| {
         static_mesh_shard_id(left_key)

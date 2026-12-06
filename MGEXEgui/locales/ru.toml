@@ -581,7 +581,7 @@ optimize_meshes = "Оптимизация сеток"
 convert_statics = "Преобразование статических сеток"
 write_version = "Запись файла версии"
 write_usage = "Запись данных об использовании"
-write_statics = "Запись статических сеток"
+write_statics = "Объединение и запись статических сеток"
 write_terrain = "Запись пакета ландшафта"
 write_generation_report = "Запись отчёта о генерации"
 

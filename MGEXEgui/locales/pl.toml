@@ -581,7 +581,7 @@ optimize_meshes = "Optymalizacja siatek"
 convert_statics = "Konwersja siatek statycznych"
 write_version = "Zapisywanie pliku wersji"
 write_usage = "Zapisywanie danych użytkowych"
-write_statics = "Zapisywanie siatek statycznych"
+write_statics = "Scalanie i zapisywanie siatek statycznych"
 write_terrain = "Zapisywanie pakietu terenu"
 write_generation_report = "Zapisywanie raportu generowania"
 

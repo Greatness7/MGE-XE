@@ -951,3 +951,154 @@ fn merge_subsets_reuses_earlier_compatible_subset_when_tail_cannot_accept() {
     assert_eq!(merged[1].uv_bounds.len(), UV_BOUND_PALETTE_CAP as usize);
     assert!(merged[1].components_tile_triangles());
 }
+
+/// One merge group in each exterior cell from `(0, 0)` to `(5, 0)`, in that plan order.
+///
+/// Cell `(5, 0)`'s pair sits far below the ground of [`sharded_world_terrain`], so the subterrain
+/// cull empties its group entirely. No other cell has terrain, so their groups keep everything.
+fn sharded_world() -> (DistantStatics, UsageInfo<'static>) {
+    let mut distant_statics: DistantStatics = Default::default();
+    distant_statics.insert("pair_a.nif".to_string(), make_merge_source());
+    distant_statics.insert("pair_b.nif".to_string(), make_merge_source());
+
+    let mut usage: UsageInfo<'static> = UsageInfo::default();
+    for cell_x in 0..6 {
+        let x = cell_x as f32 * 8192.0 + 1000.0;
+        let z = if cell_x == 5 { -10_000.0 } else { 0.0 };
+        usage.exterior_references_mut().extend([
+            (
+                StableRefKey::test(2 * cell_x),
+                reference("pair_a.nif", Vec3::new(x, 1000.0, z)),
+            ),
+            (
+                StableRefKey::test(2 * cell_x + 1),
+                reference("pair_b.nif", Vec3::new(x + 32.0, 1000.0, z)),
+            ),
+        ]);
+    }
+    (distant_statics, usage)
+}
+
+fn sharded_world_terrain() -> crate::usage::TerrainCells<'static> {
+    flat_terrain((5, 0), 0.0)
+}
+
+/// Shards a [`sharded_world`] record by its cell's entry in `shard_of_cell`.
+fn shard_by_cell(shard_of_cell: &[usize]) -> impl Fn(&str) -> usize + Copy + '_ {
+    |key| {
+        let (cell_x, _, _) = distantland_foundation::record_key::parse_merged(key).expect("only merged records are sharded");
+        shard_of_cell[cell_x as usize]
+    }
+}
+
+#[test]
+fn sharded_build_hands_over_each_shard_of_the_whole_plan_build() {
+    const SHARD_COUNT: usize = 4;
+    // Shards 1 and 3 get no groups. Shard 0's three groups build before shard 2's, so batches of
+    // two end partway through shard 0.
+    let shard_of = shard_by_cell(&[2, 0, 2, 0, 0, 2]);
+    let (distant_statics, usage) = sharded_world();
+    let terrain_cells = sharded_world_terrain();
+    let cull = Some(SubterrainCull::new(&terrain_cells, 0.0));
+    let config = StaticMeshSimplifierConfig::default();
+    let vfs = test_vfs();
+
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    assert_eq!(plan.group_count(), 6);
+    let (reference_metrics, reference) =
+        build_merge_geometry(&plan, &CellFilter::All, &distant_statics, config, cull, &vfs, 1.0);
+    assert_eq!(
+        reference.len(),
+        5,
+        "the buried group must come out empty, so that a batch can emit no records"
+    );
+
+    for batch_groups in [1, 2, MERGE_GEOMETRY_BATCH_GROUPS] {
+        let mut emitted = Vec::new();
+        let Ok(metrics) = build_merge_geometry_by_shard(
+            &plan,
+            shard_of,
+            SHARD_COUNT,
+            batch_groups,
+            &distant_statics,
+            config,
+            cull,
+            &vfs,
+            1.0,
+            |shard_id, records| {
+                emitted.push((shard_id, records));
+                Ok::<_, Infallible>(())
+            },
+        );
+
+        assert_eq!(metrics, reference_metrics, "batch size {batch_groups}");
+        assert_eq!(
+            emitted.iter().map(|(shard_id, _)| *shard_id).collect::<Vec<_>>(),
+            (0..SHARD_COUNT).collect::<Vec<_>>(),
+            "every shard is emitted once, in order, at batch size {batch_groups}"
+        );
+        for (shard_id, records) in &emitted {
+            let expected: crate::PackedDistantStatics = reference
+                .iter()
+                .filter(|(key, _)| shard_of(key) == *shard_id)
+                .map(|(key, record)| (key.clone(), record.clone()))
+                .collect();
+            assert_eq!(records, &expected, "shard {shard_id} at batch size {batch_groups}");
+        }
+    }
+}
+
+#[test]
+fn sharded_build_stops_at_the_first_failed_shard() {
+    let (distant_statics, usage) = sharded_world();
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+
+    let mut emitted = Vec::new();
+    let result = build_merge_geometry_by_shard(
+        &plan,
+        shard_by_cell(&[2, 0, 2, 0, 0, 2]),
+        4,
+        1,
+        &distant_statics,
+        StaticMeshSimplifierConfig::default(),
+        None,
+        &test_vfs(),
+        1.0,
+        |shard_id, _| {
+            emitted.push(shard_id);
+            if shard_id == 1 { Err("writer stopped") } else { Ok(()) }
+        },
+    );
+
+    assert_eq!(result, Err("writer stopped"));
+    assert_eq!(emitted, [0, 1], "no shard after the failed one is emitted");
+}
+
+#[test]
+fn max_shards_completed_per_batch_counts_the_shards_each_batch_closes() {
+    let (distant_statics, usage) = sharded_world();
+    let plan = plan_exterior_merge_groups(&distant_statics, &usage, crate::DEFAULT_MERGE_GROUP_RADIUS);
+    // The six groups land in shards 0, 0, 1, 3, 3, 5. In batches of two, the second batch closes
+    // shards 0, 1 and 2, and the third closes 3 and 4. Shard 5 stays open until the final hand-over.
+    let shard_of = shard_by_cell(&[0, 0, 1, 3, 3, 5]);
+
+    assert_eq!(max_shards_completed_per_batch(&plan, shard_of, 2), 3);
+    assert_eq!(max_shards_completed_per_batch(&plan, shard_of, 1), 2);
+    assert_eq!(
+        max_shards_completed_per_batch(&plan, shard_of, MERGE_GEOMETRY_BATCH_GROUPS),
+        5
+    );
+
+    let empty_plan = plan_exterior_merge_groups(&DistantStatics::default(), &UsageInfo::default(), 1.0);
+    assert_eq!(max_shards_completed_per_batch(&empty_plan, shard_of, 2), 0);
+}
+
+fn test_vfs() -> crate::Vfs {
+    crate::Vfs {
+        ini_path: std::path::PathBuf::from("Morrowind.ini"),
+        data_dirs: vec![],
+        active_plugins: vec![],
+        archives: vec![],
+        maps: crate::vfs::directory_map::DirectoryMaps::default(),
+    }
+}

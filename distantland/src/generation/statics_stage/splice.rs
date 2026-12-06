@@ -19,7 +19,6 @@ pub(super) struct SpliceResult {
     pub(super) static_mesh_shards: [StaticShardState; STATIC_MESH_SHARD_COUNT],
     pub(super) shards: Vec<StaticShardPlan>,
     pub(super) ordinals: crate::usage::StaticOrdinalView,
-    pub(super) final_counts: (usize, usize, usize),
 }
 
 /// Summarizes one shard's packed records into the state committed for it.
@@ -199,17 +198,9 @@ pub(super) fn splice_static_shards(
         .flat_map(|shard| shard.iter().map(StaticRecordKey::render))
         .collect_vec();
     let ordinals = crate::usage::StaticOrdinalView::from_ordered_keys(ordered_keys);
-    let final_counts = states.iter().fold((0usize, 0usize, 0usize), |counts, state| {
-        (
-            counts.0 + state.subset_count as usize,
-            counts.1 + state.vertex_count as usize,
-            counts.2 + state.triangle_count as usize,
-        )
-    });
     Ok(SpliceResult {
         static_mesh_shards: states,
         shards: shard_plans,
         ordinals,
-        final_counts,
     })
 }

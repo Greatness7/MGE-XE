@@ -581,7 +581,7 @@ optimize_meshes = "Optimisation des maillages"
 convert_statics = "Conversion de maillages statiques"
 write_version = "Écriture du fichier de version"
 write_usage = "Écriture des données d'utilisation"
-write_statics = "Écriture des maillages statiques"
+write_statics = "Fusion et écriture des maillages statiques"
 write_terrain = "Écriture du paquet de terrain"
 write_generation_report = "Écriture du rapport de génération"
 

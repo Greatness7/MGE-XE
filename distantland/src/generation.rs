@@ -183,7 +183,7 @@ pub(crate) struct GenerationInputStatus {
 /// Single pre-write decision object consumed by the publish phase.
 struct CommitPlan<'a> {
     atlas: AtlasPublishPlan,
-    statics: statics_stage::StaticsStagePlan,
+    statics: statics_stage::StaticsStagePlan<'a>,
     terrain: terrain_stage::TerrainStagePlan<'a>,
     units: UnitsReport,
     version_unchanged: bool,
@@ -195,7 +195,7 @@ struct CommitPlan<'a> {
 impl<'a> CommitPlan<'a> {
     fn new(
         atlas: AtlasPublishPlan,
-        statics: statics_stage::StaticsStagePlan,
+        statics: statics_stage::StaticsStagePlan<'a>,
         terrain: terrain_stage::TerrainStagePlan<'a>,
         units: UnitsReport,
         current_state: &state_db::GenerationState,
@@ -933,7 +933,19 @@ fn run_generation(
 
     fs::create_dir_all(&output_paths.statics_dir)?;
     fs::create_dir_all(&output_paths.atlas_texture_dir)?;
-    let mut statics_result = statics_stage::publish_statics_bundle(statics, &ctx, &writes, &mut cache, reporter)?;
+    let mut statics_result = statics_stage::publish_statics_bundle(
+        statics,
+        &ctx,
+        &writes,
+        &mut current_state,
+        previous_state.state(),
+        &base_static_shards,
+        &overrides,
+        &mut usage_info,
+        &mut metrics,
+        &mut cache,
+        reporter,
+    )?;
 
     let atlas_publish_span = info_span!(
         "atlas.publish",

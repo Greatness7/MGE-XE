@@ -1,5 +1,6 @@
 //! Batches compatible exterior references into synthetic static meshes.
 
+use std::convert::Infallible;
 use std::time::Duration;
 
 use glam::{Affine3A, Vec3};
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tracing::info_span;
 
 use crate::DistantStatics;
-use crate::mge_xe::distant_statics::StaticType;
+use crate::mge_xe::distant_statics::{PackedDistantStatic, StaticType};
 use crate::model::{
     DistantStatic, StaticMeshContext, StaticMeshSimplifierConfig, Subset, SubterrainCull, SubterrainCuller,
     update_bounds_with_context,
@@ -296,6 +297,14 @@ impl MergePlan<'_> {
             .iter()
             .flat_map(|group| group.members.iter().map(|(_, reference)| reference.id.as_ref()))
     }
+
+    /// Returns every planned group sorted by the shard of its synthetic record, keeping plan order
+    /// within a shard.
+    fn groups_in_shard_order(&self, shard_of: impl Fn(&str) -> usize) -> Vec<&MergeGroup<'_>> {
+        let mut groups: Vec<_> = self.groups.iter().collect();
+        groups.sort_by_cached_key(|group| shard_of(&group.synthetic_id()));
+        groups
+    }
 }
 
 /// Groups nearby exterior references into synthetic cell-local merge candidates.
@@ -444,25 +453,29 @@ pub fn apply_merge_usage(plan: &MergePlan<'_>, usage_info: &mut UsageInfo<'_>) {
 ///
 /// Two separate costs are at work. Packing each group as it is built, instead of retaining the
 /// unpacked form for a later conversion pass, is what removes the bulk: an unpacked `Vertex` is
-/// 64 bytes against `PackedVertex`'s 28 and nothing pre-sizes the merged buffers, so the whole
+/// 64 bytes against `PackedVertex`'s 20 and nothing pre-sizes the merged buffers, so the whole
 /// run's retained intermediate cost roughly 12 GiB on the reference job against 3.7 GiB of packed
 /// output. Batching then bounds the transient on top of that - at most this many groups' unpacked
 /// geometry is alive at once. Whole-process peak moved under 3% between 64 and 256 on the
-/// reference job, which says some other allocation dominated that run, not that the bound is
-/// inert. The value is deliberately a fixed constant rather than a function of the thread count:
+/// reference job. That run also held every packed merged record in one map until the shard writer
+/// drained it, and the map dominated the peak. Full rebuilds now hand each shard over as soon as
+/// it is complete ([`build_merge_geometry_by_shard`]), so this transient is a larger share of what
+/// remains. The value is deliberately a fixed constant rather than a function of the thread count:
 /// a thread-count-dependent batch would make the reported metrics vary by machine for no memory
 /// benefit.
-const MERGE_GEOMETRY_BATCH_GROUPS: usize = 256;
+pub const MERGE_GEOMETRY_BATCH_GROUPS: usize = 256;
 
 /// Builds merged geometry for the selected cells of a plan, packing each synthetic static as soon
 /// as its geometry is complete, and returns the simplification metrics with the packed records.
 ///
 /// [`CellFilter::All`] reproduces the monolithic geometry pass exactly. A narrower filter builds
-/// only the requested cells' groups; the returned metrics then describe just those groups.
+/// only the requested cells' groups; the returned metrics then describe just those groups. Full
+/// rebuilds use [`build_merge_geometry_by_shard`] instead, which never holds every merged record
+/// at once.
 ///
 /// Merged records are packed here rather than in the caller's conversion stage because the unpacked
-/// form is 2.3x the size of the packed one and nothing downstream ever reads it: packing is a pure
-/// per-record function, and the final map is re-sorted into shard-major key order afterwards.
+/// form is about 2.7x the size of the packed one and nothing downstream ever reads it: packing is a
+/// pure per-record function, and the final map is re-sorted into shard-major key order afterwards.
 /// Groups whose geometry came out empty are dropped rather than packed.
 ///
 /// `subterrain_cull`, when present, removes merged triangles that sit entirely below the terrain
@@ -480,16 +493,106 @@ pub fn build_merge_geometry(
     vfs: &crate::Vfs,
     door_size_multiplier: f32,
 ) -> (MergeSimplificationMetrics, crate::PackedDistantStatics) {
+    let work_groups: Vec<_> = plan.groups.iter().filter(|group| cells.includes(group.cell())).collect();
+
     let mut packed = crate::PackedDistantStatics::default();
-    let metrics = build_merge_batches(plan, cells, distant_statics, config, subterrain_cull, |batch| {
-        // Packing in parallel keeps the stage at wall-time parity; a sequential pack cost +7.6 s.
-        let batch: Vec<_> = batch
-            .into_par_iter()
-            .map(|(id, merged_static)| (id, merged_static.into_distant_static(vfs, door_size_multiplier)))
-            .collect();
-        packed.extend(batch);
-    });
+    let Ok(metrics) = build_merge_batches(
+        &work_groups,
+        MERGE_GEOMETRY_BATCH_GROUPS,
+        distant_statics,
+        config,
+        subterrain_cull,
+        |_, batch| {
+            packed.extend(pack_merged_batch(batch, vfs, door_size_multiplier));
+            Ok::<_, Infallible>(())
+        },
+    );
     (metrics, packed)
+}
+
+/// Builds every planned group's merged geometry, handing each shard's packed records to
+/// `emit_shard` as soon as no later batch can add to that shard.
+///
+/// Groups are built in order of `shard_of(synthetic id)`, `batch_groups` at a time, so the only
+/// packed records held back are those of the shards the current batch spans. Production passes
+/// [`MERGE_GEOMETRY_BATCH_GROUPS`] and a `shard_count` that covers every id `shard_of` returns.
+///
+/// `emit_shard` runs once for each shard id in `0..shard_count`, in ascending order, including
+/// shards that received no merged records. Records within a shard arrive unsorted. The records and
+/// metrics match [`build_merge_geometry`] under [`CellFilter::All`]: group output does not depend
+/// on build order, and the metric tallies are order-independent sums and sorted distributions.
+///
+/// # Errors
+///
+/// Returns the first error from `emit_shard`. No later shard is built or emitted.
+///
+/// # Panics
+///
+/// Panics if a member's static ID is missing from `distant_statics`, if `shard_of` returns an id
+/// of `shard_count` or more, or if `batch_groups` is zero.
+pub fn build_merge_geometry_by_shard<E>(
+    plan: &MergePlan<'_>,
+    shard_of: impl Fn(&str) -> usize,
+    shard_count: usize,
+    batch_groups: usize,
+    distant_statics: &DistantStatics,
+    config: StaticMeshSimplifierConfig,
+    subterrain_cull: Option<SubterrainCull<'_>>,
+    vfs: &crate::Vfs,
+    door_size_multiplier: f32,
+    mut emit_shard: impl FnMut(usize, crate::PackedDistantStatics) -> Result<(), E>,
+) -> Result<MergeSimplificationMetrics, E> {
+    let work_groups = plan.groups_in_shard_order(&shard_of);
+
+    let mut pending: Vec<crate::PackedDistantStatics> = std::iter::repeat_with(Default::default).take(shard_count).collect();
+    let mut next_shard = 0;
+    let metrics = build_merge_batches(
+        &work_groups,
+        batch_groups,
+        distant_statics,
+        config,
+        subterrain_cull,
+        |batch, built| {
+            for (id, packed) in pack_merged_batch(built, vfs, door_size_multiplier) {
+                pending[shard_of(&id)].insert(id, packed);
+            }
+
+            // Later batches can still add to the shard of this batch's last group, but not to any
+            // shard before it. Planned groups decide that rather than emitted records, so a group
+            // that came out empty cannot hold its shard back.
+            let open_shard = shard_of(&batch.last().expect("batches are never empty").synthetic_id());
+            while next_shard < open_shard {
+                emit_shard(next_shard, std::mem::take(&mut pending[next_shard]))?;
+                next_shard += 1;
+            }
+            Ok(())
+        },
+    )?;
+
+    for (shard_id, records) in pending.into_iter().enumerate().skip(next_shard) {
+        emit_shard(shard_id, records)?;
+    }
+    Ok(metrics)
+}
+
+/// Returns the most shards that one batch of [`build_merge_geometry_by_shard`] completes, or 0 for
+/// an empty plan.
+///
+/// A batch hands over every shard it completed at once, so a queue after `emit_shard` needs this
+/// many slots to take a whole batch without blocking. The hand-over after the last batch is left
+/// out. It runs once all merge work has finished, and of the shards it covers, only the last
+/// group's holds merged records.
+pub fn max_shards_completed_per_batch(plan: &MergePlan<'_>, shard_of: impl Fn(&str) -> usize, batch_groups: usize) -> usize {
+    let work_groups = plan.groups_in_shard_order(&shard_of);
+
+    let mut previous_open_shard = 0;
+    let mut most_completed = 0;
+    for batch in work_groups.chunks(batch_groups) {
+        let open_shard = shard_of(&batch.last().expect("chunks are never empty").synthetic_id());
+        most_completed = most_completed.max(open_shard - previous_open_shard);
+        previous_open_shard = open_shard;
+    }
+    most_completed
 }
 
 /// [`build_merge_geometry`] retaining the unpacked merged records in `distant_statics`.
@@ -504,26 +607,47 @@ pub(crate) fn build_merge_geometry_unpacked(
     config: StaticMeshSimplifierConfig,
     subterrain_cull: Option<SubterrainCull<'_>>,
 ) -> MergeSimplificationMetrics {
+    let work_groups: Vec<_> = plan.groups.iter().filter(|group| cells.includes(group.cell())).collect();
+
     let mut built = Vec::new();
-    let metrics = build_merge_batches(plan, cells, distant_statics, config, subterrain_cull, |batch| {
-        built.extend(batch);
-    });
+    let Ok(metrics) = build_merge_batches(
+        &work_groups,
+        MERGE_GEOMETRY_BATCH_GROUPS,
+        distant_statics,
+        config,
+        subterrain_cull,
+        |_, batch| {
+            built.extend(batch);
+            Ok::<_, Infallible>(())
+        },
+    );
     distant_statics.extend(built);
     metrics
 }
 
-/// Builds the selected groups' merged geometry in batches, handing each batch's non-empty records
-/// to `emit` before the next batch is built.
-fn build_merge_batches(
-    plan: &MergePlan<'_>,
-    cells: &CellFilter,
+/// Packs one batch of merged records in parallel.
+fn pack_merged_batch(
+    batch: Vec<(String, DistantStatic)>,
+    vfs: &crate::Vfs,
+    door_size_multiplier: f32,
+) -> Vec<(String, PackedDistantStatic)> {
+    // Packing in parallel keeps the stage at wall-time parity; a sequential pack cost +7.6 s.
+    batch
+        .into_par_iter()
+        .map(|(id, merged_static)| (id, merged_static.into_distant_static(vfs, door_size_multiplier)))
+        .collect()
+}
+
+/// Builds `work_groups`' merged geometry `batch_groups` at a time, handing each batch's groups and
+/// its non-empty records to `emit` before the next batch is built.
+fn build_merge_batches<E>(
+    work_groups: &[&MergeGroup<'_>],
+    batch_groups: usize,
     distant_statics: &DistantStatics,
     config: StaticMeshSimplifierConfig,
     subterrain_cull: Option<SubterrainCull<'_>>,
-    mut emit: impl FnMut(Vec<(String, DistantStatic)>),
-) -> MergeSimplificationMetrics {
-    let work_groups: Vec<&MergeGroup> = plan.groups.iter().filter(|group| cells.includes(group.cell())).collect();
-
+    mut emit: impl FnMut(&[&MergeGroup<'_>], Vec<(String, DistantStatic)>) -> Result<(), E>,
+) -> Result<MergeSimplificationMetrics, E> {
     let mut metrics = MergeSimplificationMetrics {
         group_count: work_groups.len(),
         ..MergeSimplificationMetrics::default()
@@ -535,7 +659,7 @@ fn build_merge_batches(
     let mut needed = HashSet::new();
 
     // Collect distinct `(static, error-bucket)` requests while accumulating metrics.
-    for group in &work_groups {
+    for group in work_groups {
         let group_error = config.target_error * group.group_extent;
         group_extents.push(group.group_extent);
         for (_, reference) in &group.members {
@@ -610,7 +734,7 @@ fn build_merge_batches(
         .collect();
     drop(lod_guard);
 
-    for group in &work_groups {
+    for group in work_groups {
         let group_error = config.target_error * group.group_extent;
         for (_, reference) in &group.members {
             let key = member_lod_key(reference, group_error);
@@ -626,7 +750,7 @@ fn build_merge_batches(
     // span stays entered across `emit`, so production packing is reported as merge work - it used
     // to be timed under `stage.convert_statics`, which merged records no longer pass through.
     let geometry_guard = info_span!("statics.merge_geometry", report = true).entered();
-    for work_batch in work_groups.chunks(MERGE_GEOMETRY_BATCH_GROUPS) {
+    for work_batch in work_groups.chunks(batch_groups) {
         let results: Vec<_> = {
             let lod_cache = &lod_cache;
             work_batch
@@ -695,11 +819,11 @@ fn build_merge_batches(
             metrics.emitted_merged_static_count += 1;
             built.push((id, merged_static));
         }
-        emit(built);
+        emit(work_batch, built)?;
     }
     drop(geometry_guard);
 
-    metrics
+    Ok(metrics)
 }
 
 #[cfg(test)]

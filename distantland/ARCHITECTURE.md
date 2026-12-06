@@ -98,11 +98,11 @@ Stages, in order (enum `GenerationStage` in [src/generation/progress.rs](src/gen
 | *(inline decide)* | Prepare terrain inputs, build terrain state plus the terrain-domain and DDS-domain digests, and serialize/hash occlusion without writing; the package gate is decided after the unit diff | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
 | `ComputeUnitDiff` | Compare five immutable unit tables and two domain globals with the previous generation state, producing the bounded unit report plus the complete typed dirty-chunk set terrain planning consumes | [crates/foundation/src/state_db.rs](crates/foundation/src/state_db.rs), [src/generation/unit_fingerprint.rs](src/generation/unit_fingerprint.rs) |
 | `CreateTextureAtlas` | Validate v3 shared/family page-slot evidence, exact-carry or reconcile opaque and alpha independently with stable reservations and seeded free space, emit binding deltas, mark pages `Carry` or `Build`, bake final page ids and UV bounds into statics, and retain normalized pixels required by dirty pages; no atlas output is written | [crates/statics/src/atlas/manager.rs](crates/statics/src/atlas/manager.rs), [crates/statics/src/atlas/reconcile.rs](crates/statics/src/atlas/reconcile.rs), [crates/statics/src/atlas/plan.rs](crates/statics/src/atlas/plan.rs) |
-| *(inline decide)* | Feed the atlas-binding digest into the statics-domain gate; on an eligible miss, close typed owner dirt over binding deltas, meshopt only dirty meshes and dirty-cell partners while restoring cached post-optimize bounds for clean meshes, then globally filter/group; otherwise meshopt globally. Validate/decode affected prior shards, build dirty merge geometry, splice the authoritative typed-key assembly, and serialize usage without writing | [src/generation/statics_stage.rs](src/generation/statics_stage.rs), [src/generation/statics_stage/plan.rs](src/generation/statics_stage/plan.rs), [src/generation/unit_fingerprint.rs](src/generation/unit_fingerprint.rs) |
+| *(inline decide)* | Feed the atlas-binding digest into the statics-domain gate; on an eligible miss, close typed owner dirt over binding deltas, meshopt only dirty meshes and dirty-cell partners while restoring cached post-optimize bounds for clean meshes, then globally filter/group; otherwise meshopt globally. Validate/decode affected prior shards, build dirty merge geometry, splice the authoritative typed-key assembly, and serialize usage without writing. A full rebuild only packs its ordinary records here and leaves merge geometry, shard states, and usage to publication | [src/generation/statics_stage.rs](src/generation/statics_stage.rs), [src/generation/statics_stage/plan.rs](src/generation/statics_stage/plan.rs), [src/generation/unit_fingerprint.rs](src/generation/unit_fingerprint.rs) |
 | *(inline)* | Form one `CommitPlan` containing atlas/statics/terrain decisions, unit reporting, deferred small outputs, cumulative preflight, and an empty `PublicationWrites` ledger; a fully clean plan exits as a true no-op | [src/generation.rs](src/generation.rs) (`CommitPlan`), [crates/foundation/src/commit.rs](crates/foundation/src/commit.rs) (`PublicationWrites`) |
 | *(dirty)* | Invalidate existing valid state in place; carry clean atlas inventory entries and stream only `Build` pages; write version when required | [crates/foundation/src/storage/authority.rs](crates/foundation/src/storage/authority.rs), [crates/statics/src/atlas/plan.rs](crates/statics/src/atlas/plan.rs) |
 | `WriteVersionFile` | Consume the precomputed byte-equality decision and write the single-byte version marker only when changed | [src/generation.rs](src/generation.rs) |
-| Statics bundle | Publish deferred `usage.data`; carry all 128 static shards on a coarse hit, or serialize only dirty `statics\static_meshes_000..127` shards sequentially on one background thread | [src/generation/statics_stage.rs](src/generation/statics_stage.rs) |
+| Statics bundle | Carry `usage.data` and all 128 static shards on a coarse hit. Otherwise start the background writer for dirty `statics\static_meshes_000..127` shards, then publish `usage.data`. An incremental run hands the writer its prepared shards. A full rebuild builds merge geometry in shard order here and sends each shard as soon as it is complete | [src/generation/statics_stage.rs](src/generation/statics_stage.rs) |
 | `WriteTerrainPackage` | Publish occlusion only when its prepared bytes changed; carry the whole package on a hit, otherwise rebuild only mesh work items with a dirty chunk dependency, carry the five DDS products when their domain digest is unchanged, and stream canonical `terrain.bin` on a background thread | [src/generation/terrain_stage.rs](src/generation/terrain_stage.rs) |
 | *(publish)* | Join payload writers, run the sync barrier, check the write ledger against the inventory, publish complete `generation_state.bin`, prune superseded owned files, write the advisory generation report, and Routine-validate under the exclusive lock | [crates/foundation/src/storage/authority.rs](crates/foundation/src/storage/authority.rs) |
 | `WriteGenerationReport` | Assemble trace/metrics observability and write the advisory `generation_report.toml` after state publication; it is absent from the committed inventory | [src/generation/output/manifest.rs](src/generation/output/manifest.rs) |
@@ -111,17 +111,23 @@ Two scheduling details matter:
 
 - **Dirty static-shard serialization and disk writes run on one background thread.** The fixed
   128-shard set can be multi-GB; dirty shards are serialized and durably written sequentially after
-  the thread is spawned, while unchanged shards carry their inventory entries untouched. This work
-  starts before terrain materialization so it overlaps terrain CPU work. Terrain file I/O is then spawned on
-  its own background thread. The orchestrator joins both — including on error paths — so an error
-  never unwinds past an in-flight write. Each writer hashes while streaming; payload durability is
+  the thread is spawned, while unchanged shards carry their inventory entries untouched. A full
+  rebuild starts the writer before its merge build and feeds it each shard as soon as the shard is
+  complete. The queue between them holds every shard on machines with at least 12 GiB installed.
+  Below that it holds about one merge batch's shards, which keeps merged geometry from piling up in
+  memory but lets a slow disk hold the merge back. An incremental run hands the writer its
+  prepared shards, and the writes overlap the atlas render and terrain CPU work. Terrain file I/O
+  is then spawned on its own background thread. `publish_statics_bundle` joins the shard writer on
+  its own error paths. `run_generation` does not yet join either writer when the atlas or terrain
+  stage fails, so such an error can leave a write running. Each writer hashes while streaming; payload durability is
   established by the pre-state sync barrier, which syncs every buffered payload handle immediately
   before `generation_state.bin` is published.
 - **The 128 static shards and `usage.data` form one logical bundle.** `usage.data` stores indices
   into the global shard-major/key-byte order. A coarse domain hit carries the whole bundle; on a
   miss, usage is reserialized from one typed-key assembly while dirty owners are packed and only
   affected shards are validated, decoded, spliced, and conditionally rewritten. Clean shards stay
-  unopened. Fail-closed planner/splice trips complete the full build before publication.
+  unopened. Fail-closed planner/splice trips fall back to the full rebuild, whose merge build runs
+  during publication.
 - **Publication is evidence-checked.** Every authoritative output writer records its path, byte
   length, and BLAKE3 into the run's `PublicationWrites` ledger. Before the state write,
   `finish_publish` requires each recorded write to match the inventory entry it is about to
@@ -346,8 +352,9 @@ canonical artifact paths, lengths, hashes, and cache state.
 
 - **Parallelism** is `rayon` throughout: plugin parsing, NIF extraction, loose-file scanning,
   per-cell merge grouping, atlas page encoding, BCn compression bands, terrain mesh chunks, and
-  texture loading all fan out over the thread pool. The one *thread* (not pool) spawn is the
-  background static-shard writes described above.
+  texture loading all fan out over the thread pool. The only *thread* (not pool) spawns are the
+  background payload writers described above: the static-shard writer with its serializer, and
+  the terrain package writer.
 - **Allocators**: the binary uses mimalloc as the global allocator;
   `init_meshopt_allocator` routes meshopt's internal C++ scratch allocations through mimalloc
   too (the Rust `#[global_allocator]` doesn't cover `operator new`).
@@ -357,7 +364,8 @@ canonical artifact paths, lengths, hashes, and cache state.
   by position; global order is shard id first and normalized key bytes second,
   and fingerprint gates hash ordered content. Therefore parallel stages must not let traversal
   order leak into output: `UsageInfo::sort_for_deterministic_output` and
-  `finalize_distant_statics` applies shard-major/key-byte order before serialization, merge groups sort members by
+  `finalize_distant_statics` apply shard-major/key-byte order before serialization (a full rebuild
+  emits shards in id order and sorts each by key bytes instead), merge groups sort members by
   reference key, and the sizing plan/report use sorted entries. When touching parallel code,
   preserve this property. The request, committed-settings, and load-order identities use separate
   versioned `CanonicalWriter` domains rather than serialized TOML. Their coordinated conversion is

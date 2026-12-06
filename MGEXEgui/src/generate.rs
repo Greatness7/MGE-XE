@@ -120,8 +120,8 @@ pub fn stage_progress(stage: GenerationStage) -> (u32, &'static str) {
         OptimizeMeshes => (7, "generator.stages.optimize_meshes"),
         ConvertStatics => (8, "generator.stages.convert_statics"),
         WriteVersionFile => (9, "generator.stages.write_version"),
-        WriteUsageData => (10, "generator.stages.write_usage"),
-        WriteStaticMeshes => (11, "generator.stages.write_statics"),
+        WriteStaticMeshes => (10, "generator.stages.write_statics"),
+        WriteUsageData => (11, "generator.stages.write_usage"),
         WriteTerrainPackage => (12, "generator.stages.write_terrain"),
         WriteGenerationReport => (13, "generator.stages.write_generation_report"),
     }
@@ -145,8 +145,8 @@ mod tests {
         GenerationStage::OptimizeMeshes,
         GenerationStage::ConvertStatics,
         GenerationStage::WriteVersionFile,
-        GenerationStage::WriteUsageData,
         GenerationStage::WriteStaticMeshes,
+        GenerationStage::WriteUsageData,
         GenerationStage::WriteTerrainPackage,
         GenerationStage::WriteGenerationReport,
     ];

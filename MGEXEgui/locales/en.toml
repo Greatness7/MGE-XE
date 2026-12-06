@@ -563,7 +563,7 @@ optimize_meshes = "Optimizing meshes"
 convert_statics = "Converting static meshes"
 write_version = "Writing version file"
 write_usage = "Writing usage data"
-write_statics = "Writing static meshes"
+write_statics = "Merging and writing static meshes"
 write_terrain = "Writing terrain package"
 write_generation_report = "Writing generation report"
 

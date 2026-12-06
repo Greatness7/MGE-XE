@@ -50,7 +50,7 @@ sequence below). A no-op is not free even though it writes nothing.
 
 1. Free-space preflight for the planned dirty set.
 2. In-place state invalidation (zero first eight magic bytes + `sync_all`) when a valid state exists.
-3. Write dirty required artifacts through `PublicationWrites` (version, usage, static shards, atlas
+3. Write dirty required artifacts through `PublicationWrites` (version, static shards, usage, atlas
    pages, terrain package, occlusion as needed). Background threads may stream multi-gigabyte
    payloads while hashing. Small artifacts sync at write time. The writer buffers bulk payloads, and
    their flushed handles await the sync barrier. Every write records its path, length, and hash.

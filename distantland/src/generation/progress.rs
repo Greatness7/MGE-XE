@@ -18,7 +18,8 @@ pub enum GenerationStage {
     AnalyzeTextureDensity,
     /// Pack static textures into atlas pages.
     CreateTextureAtlas,
-    /// Simplify and merge mesh data before conversion.
+    /// Simplify mesh data before conversion. An incremental run also builds its dirty cells' merged
+    /// geometry before the next stage begins.
     OptimizeMeshes,
     /// Convert intermediate statics into the final binary format.
     ConvertStatics,
@@ -26,7 +27,8 @@ pub enum GenerationStage {
     WriteVersionFile,
     /// Serialize `distantland\statics\usage.data`.
     WriteUsageData,
-    /// Serialize dirty static-mesh shards for this build's fixed shard count.
+    /// Serialize dirty static-mesh shards for this build's fixed shard count. A full rebuild builds
+    /// its merged geometry here, shard by shard, handing each shard to the writer as it completes.
     WriteStaticMeshes,
     /// Generate and serialize the terrain runtime package.
     WriteTerrainPackage,
