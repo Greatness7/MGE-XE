@@ -120,8 +120,8 @@ Two scheduling details matter:
   memory but lets a slow disk hold the merge back. An incremental run hands the writer its
   prepared shards, and the writes overlap the atlas render and terrain CPU work. Terrain file I/O
   is then spawned on its own background thread. `publish_statics_bundle` joins the shard writer on
-  its own error paths. `run_generation` does not yet join either writer when the atlas or terrain
-  stage fails, so such an error can leave a write running. Each writer hashes while streaming; payload durability is
+  its own error paths, and `run_generation` joins both writers before any later error returns, so
+  no write outlives `.writer.lock`. Each writer hashes while streaming; payload durability is
   established by the pre-state sync barrier, which syncs every buffered payload handle immediately
   before `generation_state.bin` is published.
 - **The 128 static shards and `usage.data` form one logical bundle.** `usage.data` stores indices
