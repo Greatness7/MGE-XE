@@ -410,16 +410,9 @@ impl DistantLandState {
                     let static_ref = record.static_ref;
                     let vis_index = record.vis_index;
                     let pos = record.pos;
-                    let [yaw, pitch, roll] = record.rot;
                     let scale = record.scale;
                     let stat = distant_statics.get::<DistantStatic>(static_ref);
-                    // The serialized rotation order mirrors the legacy generator: scale, then roll,
-                    // pitch, yaw, then translation, all in row-vector D3DX form.
-                    let transform = D3dxMatrix::scaling(scale, scale, scale)
-                        .multiply(D3dxMatrix::rotation_z(-roll))
-                        .multiply(D3dxMatrix::rotation_y(-pitch))
-                        .multiply(D3dxMatrix::rotation_x(-yaw))
-                        .multiply(D3dxMatrix::translation(pos.x, pos.y, pos.z));
+                    let transform = D3dxMatrix::from_scale_euler_translation(scale, record.rot, pos);
                     let mut used = UsedDistantStatic {
                         static_ref,
                         vis_index,

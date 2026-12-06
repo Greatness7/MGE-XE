@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{EulerRot, Mat3, Vec3};
 
 /// ABI-compatible 2D vector used in the D3DX-style math layer.
 #[repr(C)]
@@ -78,78 +78,23 @@ impl D3dxMatrix {
         }
     }
 
-    /// Returns a matrix that translates row vectors by the given offset.
-    pub fn translation(x: f32, y: f32, z: f32) -> Self {
-        let mut value = Self::identity();
-        value._41 = x;
-        value._42 = y;
-        value._43 = z;
-        value
-    }
-
-    /// Returns a matrix that scales row vectors along each axis.
-    #[rustfmt::skip]
-    pub fn scaling(x: f32, y: f32, z: f32) -> Self {
-        Self {
-            _11: x,   _12: 0.0, _13: 0.0, _14: 0.0,
-            _21: 0.0, _22: y,   _23: 0.0, _24: 0.0,
-            _31: 0.0, _32: 0.0, _33: z,   _34: 0.0,
-            _41: 0.0, _42: 0.0, _43: 0.0, _44: 1.0,
-        }
-    }
-
-    /// Returns a row-vector rotation matrix around the X axis.
-    #[rustfmt::skip]
-    pub fn rotation_x(angle: f32) -> Self {
-        let (sin, cos) = angle.sin_cos();
-        Self {
-            _11: 1.0, _12: 0.0,  _13: 0.0, _14: 0.0,
-            _21: 0.0, _22: cos,  _23: sin, _24: 0.0,
-            _31: 0.0, _32: -sin, _33: cos, _34: 0.0,
-            _41: 0.0, _42: 0.0,  _43: 0.0, _44: 1.0,
-        }
-    }
-
-    /// Returns a row-vector rotation matrix around the Y axis.
-    #[rustfmt::skip]
-    pub fn rotation_y(angle: f32) -> Self {
-        let (sin, cos) = angle.sin_cos();
-        Self {
-            _11: cos, _12: 0.0, _13: -sin, _14: 0.0,
-            _21: 0.0, _22: 1.0, _23: 0.0,  _24: 0.0,
-            _31: sin, _32: 0.0, _33: cos,  _34: 0.0,
-            _41: 0.0, _42: 0.0, _43: 0.0,  _44: 1.0,
-        }
-    }
-
-    /// Returns a row-vector rotation matrix around the Z axis.
-    #[rustfmt::skip]
-    pub fn rotation_z(angle: f32) -> Self {
-        let (sin, cos) = angle.sin_cos();
-        Self {
-            _11: cos,  _12: sin, _13: 0.0, _14: 0.0,
-            _21: -sin, _22: cos, _23: 0.0, _24: 0.0,
-            _31: 0.0,  _32: 0.0, _33: 1.0, _34: 0.0,
-            _41: 0.0,  _42: 0.0, _43: 0.0, _44: 1.0,
-        }
-    }
-
-    /// Multiplies two matrices using D3DX row-vector semantics.
+    /// Builds a D3DX row-vector transform for a placed distant static.
     ///
-    /// The resulting matrix applies `self` first and `rhs` second, matching the
-    /// way the original MGE code composes transforms.
-    pub fn multiply(self, rhs: Self) -> Self {
-        let left: [[f32; 4]; 4] = bytemuck::cast(self);
-        let right: [[f32; 4]; 4] = bytemuck::cast(rhs);
-        let product: [[f32; 4]; 4] = std::array::from_fn(|row| {
-            std::array::from_fn(|col| {
-                left[row][0] * right[0][col]
-                    + left[row][1] * right[1][col]
-                    + left[row][2] * right[2][col]
-                    + left[row][3] * right[3][col]
-            })
-        });
-        bytemuck::cast(product)
+    /// Applies uniform `scale`, then rotations around Z (`-roll`), Y (`-pitch`),
+    /// and X (`-yaw`) from `rotation = [yaw, pitch, roll]`, then `translation`.
+    #[rustfmt::skip]
+    pub fn from_scale_euler_translation(scale: f32, rotation: [f32; 3], translation: D3dxVector3) -> Self {
+        let [yaw, pitch, roll] = rotation;
+        // glam builds column-vector matrices, so Rx(-yaw) * Ry(-pitch) * Rz(-roll) is
+        // the transpose of the row-vector product Rz(-roll) * Ry(-pitch) * Rx(-yaw),
+        // making its columns the rows of the D3DX matrix.
+        let rot = Mat3::from_euler(EulerRot::XYZ, -yaw, -pitch, -roll) * scale;
+        Self {
+            _11: rot.x_axis.x,  _12: rot.x_axis.y,  _13: rot.x_axis.z,  _14: 0.0,
+            _21: rot.y_axis.x,  _22: rot.y_axis.y,  _23: rot.y_axis.z,  _24: 0.0,
+            _31: rot.z_axis.x,  _32: rot.z_axis.y,  _33: rot.z_axis.z,  _34: 0.0,
+            _41: translation.x, _42: translation.y, _43: translation.z, _44: 1.0,
+        }
     }
 
     /// Transforms a position by the matrix, dividing by `w` when needed.
@@ -414,7 +359,15 @@ mod tests {
 
     #[test]
     fn matrix_transform_matches_d3dx_row_vector_convention() {
-        let transform = D3dxMatrix::scaling(2.0, 2.0, 2.0).multiply(D3dxMatrix::translation(10.0, 20.0, 30.0));
+        let transform = D3dxMatrix::from_scale_euler_translation(
+            2.0,
+            [0.0, 0.0, 0.0],
+            D3dxVector3 {
+                x: 10.0,
+                y: 20.0,
+                z: 30.0,
+            },
+        );
         let point = transform.transform_coord(D3dxVector3 { x: 1.0, y: 2.0, z: 3.0 });
         assert_eq!(point.x, 12.0);
         assert_eq!(point.y, 24.0);
@@ -422,29 +375,52 @@ mod tests {
     }
 
     #[test]
-    fn rotation_matrices_match_d3dx_axis_conventions() {
-        let rotated_x = D3dxMatrix::rotation_x(FRAC_PI_2).transform_normal(D3dxVector3 { x: 0.0, y: 1.0, z: 0.0 });
+    fn euler_rotations_match_d3dx_axis_conventions() {
+        let zero = D3dxVector3::default();
+
+        let rotated_x = D3dxMatrix::from_scale_euler_translation(1.0, [-FRAC_PI_2, 0.0, 0.0], zero)
+            .transform_normal(D3dxVector3 { x: 0.0, y: 1.0, z: 0.0 });
         assert_near(rotated_x.x, 0.0);
         assert_near(rotated_x.y, 0.0);
         assert_near(rotated_x.z, 1.0);
 
-        let rotated_y = D3dxMatrix::rotation_y(FRAC_PI_2).transform_normal(D3dxVector3 { x: 1.0, y: 0.0, z: 0.0 });
+        let rotated_y = D3dxMatrix::from_scale_euler_translation(1.0, [0.0, -FRAC_PI_2, 0.0], zero)
+            .transform_normal(D3dxVector3 { x: 1.0, y: 0.0, z: 0.0 });
         assert_near(rotated_y.x, 0.0);
         assert_near(rotated_y.y, 0.0);
         assert_near(rotated_y.z, -1.0);
 
-        let rotated_z = D3dxMatrix::rotation_z(FRAC_PI_2).transform_normal(D3dxVector3 { x: 1.0, y: 0.0, z: 0.0 });
+        let rotated_z = D3dxMatrix::from_scale_euler_translation(1.0, [0.0, 0.0, -FRAC_PI_2], zero)
+            .transform_normal(D3dxVector3 { x: 1.0, y: 0.0, z: 0.0 });
         assert_near(rotated_z.x, 0.0);
         assert_near(rotated_z.y, 1.0);
         assert_near(rotated_z.z, 0.0);
     }
 
     #[test]
-    fn matrix_multiply_applies_left_transform_before_right_transform() {
-        let transform = D3dxMatrix::translation(10.0, 20.0, 30.0).multiply(D3dxMatrix::scaling(2.0, 2.0, 2.0));
-        let point = transform.transform_coord(D3dxVector3 { x: 1.0, y: 2.0, z: 3.0 });
-        assert_eq!(point.x, 22.0);
-        assert_eq!(point.y, 44.0);
-        assert_eq!(point.z, 66.0);
+    fn combined_euler_transform_applies_scale_roll_pitch_yaw_translation_in_order() {
+        let scale = 1.75;
+        let [yaw, pitch, roll] = [0.35_f32, -0.6, 1.1];
+        let translation = D3dxVector3 {
+            x: 10.0,
+            y: -25.0,
+            z: 42.5,
+        };
+        let input = D3dxVector3 { x: 2.0, y: -3.0, z: 5.0 };
+
+        let actual = D3dxMatrix::from_scale_euler_translation(scale, [yaw, pitch, roll], translation).transform_coord(input);
+
+        // Apply each D3DX row-vector stage explicitly: S, Rz(-roll), Ry(-pitch), Rx(-yaw), T.
+        let (x, y, z) = (input.x * scale, input.y * scale, input.z * scale);
+        let (sz, cz) = (-roll).sin_cos();
+        let (x, y) = (x * cz - y * sz, x * sz + y * cz);
+        let (sy, cy) = (-pitch).sin_cos();
+        let (x, z) = (x * cy + z * sy, -x * sy + z * cy);
+        let (sx, cx) = (-yaw).sin_cos();
+        let (y, z) = (y * cx - z * sx, y * sx + z * cx);
+
+        assert_near(actual.x, x + translation.x);
+        assert_near(actual.y, y + translation.y);
+        assert_near(actual.z, z + translation.z);
     }
 }
