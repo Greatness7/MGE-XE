@@ -18,7 +18,6 @@ pub(crate) fn ensure_free_space(dir: &Path, required_bytes: u64) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
 fn available_space(path: &Path) -> io::Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -31,21 +30,6 @@ fn available_space(path: &Path) -> io::Result<u64> {
     } else {
         Ok(available)
     }
-}
-
-#[cfg(unix)]
-fn available_space(path: &Path) -> io::Result<u64> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-
-    let path = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
-    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let stats = unsafe { stats.assume_init() };
-    Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
 }
 
 #[cfg(test)]

@@ -124,7 +124,6 @@ fn active_stage_snapshots_report_no_memory() {
     });
 }
 
-#[cfg(windows)]
 #[test]
 fn closed_stage_spans_capture_process_memory() {
     let (layer, handle) = collector();

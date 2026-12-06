@@ -750,7 +750,6 @@ fn failed_reload_leaves_live_values_and_write_policy_untouched() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(windows)]
 #[test]
 fn a_save_retried_after_a_failed_replace_writes_the_current_values() {
     use std::os::windows::fs::OpenOptionsExt;

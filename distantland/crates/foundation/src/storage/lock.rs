@@ -121,7 +121,6 @@ impl Drop for OsLockGuard {
     }
 }
 
-#[cfg(windows)]
 mod os {
     use std::fs::File;
     use std::io;
@@ -173,50 +172,6 @@ mod os {
         }
     }
 }
-
-#[cfg(unix)]
-mod os {
-    use std::fs::File;
-    use std::io;
-    use std::os::fd::AsRawFd;
-
-    use super::LockMode;
-
-    pub(super) fn try_lock(file: &File, mode: LockMode) -> io::Result<bool> {
-        let operation = match mode {
-            LockMode::Shared => libc::LOCK_SH,
-            LockMode::Exclusive => libc::LOCK_EX,
-        } | libc::LOCK_NB;
-        let result = unsafe {
-            // The descriptor remains open in the returned guard and `operation` is one of the
-            // platform flock constants.
-            libc::flock(file.as_raw_fd(), operation)
-        };
-        if result == 0 {
-            return Ok(true);
-        }
-        let error = io::Error::last_os_error();
-        if error
-            .raw_os_error()
-            .is_some_and(|code| code == libc::EAGAIN || code == libc::EWOULDBLOCK)
-        {
-            Ok(false)
-        } else {
-            Err(error)
-        }
-    }
-
-    pub(super) fn unlock(file: &File) {
-        unsafe {
-            // The descriptor is valid until this guard's Drop completes. Closing it immediately
-            // after this call also releases the flock if explicit unlock fails.
-            libc::flock(file.as_raw_fd(), libc::LOCK_UN);
-        }
-    }
-}
-
-#[cfg(not(any(windows, unix)))]
-compile_error!("the storage lock requires LockFileEx on Windows or flock on Unix");
 
 #[cfg(test)]
 mod tests {

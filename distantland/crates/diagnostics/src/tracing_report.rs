@@ -115,8 +115,7 @@ impl StageMemory {
     }
 }
 
-/// Samples process memory counters, returning `None` when unsupported or unavailable.
-#[cfg(windows)]
+/// Samples process memory counters, returning `None` when the query fails.
 fn sample_process_memory() -> Option<ProcessMemorySample> {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
@@ -138,12 +137,6 @@ fn sample_process_memory() -> Option<ProcessMemorySample> {
         private_bytes: counters.PrivateUsage as u64,
         peak_working_set_bytes: counters.PeakWorkingSetSize as u64,
     })
-}
-
-/// Samples process memory counters, returning `None` when unsupported or unavailable.
-#[cfg(not(windows))]
-fn sample_process_memory() -> Option<ProcessMemorySample> {
-    None
 }
 
 impl ActiveTiming {

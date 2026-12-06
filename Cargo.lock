@@ -1082,7 +1082,6 @@ dependencies = [
  "hashbrown 0.16.1",
  "indexmap",
  "itertools 0.14.0",
- "libc",
  "rkyv",
  "serde",
  "tempfile",

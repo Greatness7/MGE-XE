@@ -613,7 +613,6 @@ fn atomic_replace(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Config
     Ok(())
 }
 
-#[cfg(windows)]
 fn move_file(source: &Path, destination: &Path, replace: bool) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
 
@@ -627,12 +626,4 @@ fn move_file(source: &Path, destination: &Path, replace: bool) -> io::Result<()>
     } else {
         Ok(())
     }
-}
-
-#[cfg(not(windows))]
-fn move_file(source: &Path, destination: &Path, replace: bool) -> io::Result<()> {
-    if !replace && destination.exists() {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "destination already exists"));
-    }
-    fs::rename(source, destination)
 }

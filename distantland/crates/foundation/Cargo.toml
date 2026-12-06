@@ -14,12 +14,8 @@ rkyv.workspace = true
 serde.workspace = true
 distantland_formats = { path = "../formats" }
 tracing.workspace = true
-
-[target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
 
-[target."cfg(unix)".dependencies]
-libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true

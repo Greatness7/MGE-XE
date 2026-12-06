@@ -317,7 +317,7 @@ Three complementary observability mechanisms:
   parentage are intentionally not persisted. On Windows, a completed stage entry also carries
   optional process-wide `private_bytes_at_end` (`PrivateUsage`) and
   `peak_working_set_bytes_at_end` (`PeakWorkingSetSize`) samples taken when the span closes. Active
-  snapshot entries and non-Windows reports omit memory. Nested `stage.*` spans are inclusive, so
+  snapshot entries omit memory. Nested `stage.*` spans are inclusive, so
   compare private-byte deltas between siblings; the working-set field is the process-lifetime high
   water mark as of close, not a per-stage or private-byte peak.
 - **`GenerationMetrics`** ([src/generation/metrics.rs](src/generation/metrics.rs)) — structured
