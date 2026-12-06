@@ -289,24 +289,24 @@ pub fn serialize_generation_job_document(job: &GenerationJob) -> Result<String> 
 
 /// One-line explanations emitted above each key of the `[generation]` table.
 const GENERATION_KEY_COMMENTS: &[(&str, &str)] = &[
-    (
-        "version",
-        "Job schema version. A mismatch warns and is normalized on the next save.",
-    ),
+    ("version", "Generation format version. Updated automatically on save."),
     (
         "morrowind_ini",
-        "Path to Morrowind.ini. Omit to discover the default install.",
+        "Path to Morrowind.ini. Omit to use the default installation.",
     ),
     (
         "data_dirs",
-        "Explicit data directory layers; later entries override earlier ones.",
+        "Extra data folders searched after Data Files. Later entries win.",
     ),
-    ("plugins", "Explicit plugin load order, preserved exactly as listed."),
+    ("plugins", "Plugin load order used for generation, kept in this exact order."),
     ("grass_plugins", "Generator-only grass plugins, outside the game load order."),
-    ("output_root", "Data root. Outputs are written to distantland\\ beneath it."),
+    (
+        "output_root",
+        "Base data folder. The generator writes output under distantland\\ inside it.",
+    ),
     (
         "auto_sync_plugins",
-        "Re-read plugins from the live Morrowind.ini load order on every run.",
+        "Re-read the active plugin list from Morrowind.ini on every run.",
     ),
 ];
 
@@ -314,72 +314,75 @@ const GENERATION_KEY_COMMENTS: &[(&str, &str)] = &[
 const SETTINGS_KEY_COMMENTS: &[(&str, &str)] = &[
     (
         "min_static_size",
-        "Smallest bounding-sphere radius a static may have and still be kept.",
+        "Minimum bounding-sphere radius in game units for a static to be included.",
     ),
     (
         "max_static_texture_long_axis",
-        "Maximum longer edge in texels for one source texture entering the atlas. Its ratio to the short axis is the stacking a pre-made atlas may keep; 8:1 by default. Raising it widens atlas pages without adding detail.",
+        "Maximum longer edge in texels for statics. Raise only for stacked atlases.",
     ),
     (
         "max_static_texture_short_axis",
-        "Maximum shorter edge in texels for one source texture entering the atlas. Governs ordinary art and, equally, the sub-texture resolution of a stacked pre-made atlas.",
+        "Maximum shorter edge in texels for static textures and stacked atlas tiles.",
     ),
     (
         "max_static_atlas_size",
-        "Maximum static atlas page edge in texels; capped to a GPU-safe power of two.",
+        "Maximum static atlas page size in texels, power of two.",
     ),
     (
         "grass_density",
-        "Scalar applied to terrain grass density, clamped to 0.0..=1.0.",
+        "Fraction of generated grass instances to keep, from 0.0 to 1.0.",
     ),
     (
         "force_rebuild",
-        "Regenerate even when caches and fingerprints would allow reuse.",
+        "Rebuild all distant-land files even when existing output is current.",
     ),
-    ("use_override_list", "Apply configured global override sources."),
+    (
+        "use_override_list",
+        "Apply the static override files listed in override_files.",
+    ),
     ("override_files", "Override .ovr, .txt, or TOML files applied in order."),
     (
         "use_plugin_metadata",
-        "Discover mod-shipped -metadata.toml directives for active plugins.",
+        "Load mod-provided -metadata.toml files for active plugins.",
     ),
-    ("include_activators", "Include activator records in distant statics."),
+    ("include_activators", "Include activator objects in distant statics."),
     (
         "include_misc",
-        "Include containers, lights, and similar. Doors are always included.",
+        "Include containers, lights, and misc objects. Doors are always included.",
     ),
     (
         "include_behaves_like_exterior",
-        "Include interiors MGE-XE treats as exteriors.",
+        "Include interior cells flagged to behave like exteriors.",
     ),
     ("include_interiors_with_water", "Include interior cells that contain water."),
-    (
-        "include_large_interiors",
-        "Include interior cells large enough to be worth drawing far.",
-    ),
+    ("include_large_interiors", "Include large interior cells in distant statics."),
     (
         "exclude_script_disable_targets",
-        "Drop persistent references that a script disables via \"SomeId->Disable\".",
+        "Exclude persistent references that a script disables with SomeId->Disable.",
     ),
     (
         "generate_terrain",
-        "Generate the world-space terrain package alongside statics.",
+        "Generate distant terrain meshes and textures alongside statics.",
     ),
     (
         "max_terrain_texture_size",
-        "Maximum edge of a single terrain land texture, in texels.",
+        "Maximum width and height of a single terrain tile texture, in texels.",
     ),
-    ("max_terrain_atlas_size", "Maximum terrain atlas edge in texels."),
+    (
+        "max_terrain_atlas_size",
+        "Maximum width and height of the terrain texture atlas, in texels.",
+    ),
     (
         "max_terrain_control_texture_size",
-        "Maximum terrain control texture edge in texels.",
+        "Maximum width and height of terrain control maps, in texels.",
     ),
     (
         "max_terrain_control_texture_bytes",
-        "Byte ceiling for the terrain control texture.",
+        "Maximum estimated memory size in bytes for terrain control maps.",
     ),
     (
         "terrain_detail",
-        "Terrain mesh preset: ultra_high, very_high, high, medium, or low.",
+        "Terrain detail. Accepts ultra_high, very_high, high, medium, or low.",
     ),
     (
         "terrain_mesh_smoothed_normal_weight",
@@ -387,42 +390,57 @@ const SETTINGS_KEY_COMMENTS: &[(&str, &str)] = &[
     ),
     (
         "terrain_mesh_color_weight",
-        "Weight of vertex color when simplifying terrain.",
+        "Weight of vertex colors when simplifying terrain.",
     ),
-    ("static_mesh_target_error", "Relative meshopt target error for static meshes."),
+    (
+        "static_mesh_target_error",
+        "Relative geometric error limit for static mesh simplification.",
+    ),
     (
         "static_mesh_normal_weight",
         "Weight of vertex normals when simplifying statics.",
     ),
-    ("static_mesh_color_weight", "Weight of vertex color when simplifying statics."),
+    (
+        "static_mesh_color_weight",
+        "Weight of vertex colors when simplifying statics.",
+    ),
     (
         "static_mesh_merge_error_multiplier",
-        "Error budget multiplier applied to merged static groups.",
+        "Extra error multiplier for merged static groups. Set 1.0 to disable.",
     ),
-    ("door_size_multiplier", "Scales the effective size of doors during filtering."),
+    (
+        "door_size_multiplier",
+        "Multiplies door size so distant doors stay visible with their buildings.",
+    ),
     (
         "merge_group_radius",
-        "World-unit radius within which nearby statics merge into one group.",
+        "Maximum radius in game units for merging nearby statics into one batch.",
     ),
-    ("texture_dedupe_mode", "Texture deduplication: off or exact."),
+    ("texture_dedupe_mode", "Texture deduplication mode. Accepts off or exact."),
     (
         "deep_water_static_cull_depth",
-        "Distance in game units below water level at which non-grass statics are culled.",
+        "Depth below water in game units past which to skip non-grass statics.",
     ),
-    ("static_texture_sizing", "Static texture downscaling policy."),
+    ("static_texture_sizing", "Downscaling settings for static textures."),
 ];
 
 /// One-line explanations emitted above each key of the `static_texture_sizing` table.
 const STATIC_TEXTURE_SIZING_KEY_COMMENTS: &[(&str, &str)] = &[
-    ("mode", "Sizing policy: off, report, downscale_opaque, or downscale."),
+    (
+        "mode",
+        "Texture downscaling mode. Accepts off, report, downscale_opaque, or downscale.",
+    ),
     (
         "protected_density",
-        "Texel-density floor below which a texture is left alone.",
+        "Minimum texel density in texels per game unit to preserve when downscaling.",
     ),
-    ("min_texture_size", "Smallest edge a texture may be reduced to, in texels."),
+    (
+        "min_texture_size",
+        "Smallest longest edge in texels after downscaling. Never enlarges sources.",
+    ),
     (
         "max_mip_reduction",
-        "Maximum number of mip levels a texture may be reduced by.",
+        "Maximum number of mip halvings during downscaling, from 0 to 6.",
     ),
 ];
 
@@ -438,13 +456,15 @@ fn annotate_generation_job_document(document: &mut toml_edit::DocumentMut) {
     };
     settings
         .decor_mut()
-        .set_prefix("\n# Generation settings applied to the resolved load order.\n");
+        .set_prefix("\n# Settings for distant-land generation.\n");
     annotate_table(settings, SETTINGS_KEY_COMMENTS);
 
     // Trails the other settings as its own sub-table because it is the last field of
     // `GenerationSettings`; an inline table here would carry no line comments.
     if let Some(sizing) = settings["static_texture_sizing"].as_table_mut() {
-        sizing.decor_mut().set_prefix("\n# Static texture downscaling policy.\n");
+        sizing
+            .decor_mut()
+            .set_prefix("\n# Downscaling settings for static textures.\n");
         annotate_table(sizing, STATIC_TEXTURE_SIZING_KEY_COMMENTS);
     }
 }

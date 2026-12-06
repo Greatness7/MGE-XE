@@ -172,7 +172,6 @@ fn import_export_card(ui: &mut Ui) -> Option<ConfigRequest> {
         if ui.button(t!("config.import_export.export")).clicked() {
             request = Some(ConfigRequest::Export);
         }
-        style::hint(ui, t!("config.import_export.hint").as_ref());
     });
     request
 }

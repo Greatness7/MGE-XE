@@ -113,10 +113,10 @@ fn save_completes_missing_entries_with_template_comments() {
     assert!(written.contains("[generation]"));
     assert!(written.contains("plugins = [\"Morrowind.esm\"]"));
     // Missing owned settings arrive with their template comments and defaults.
-    assert!(written.contains("# Multisample level: none, x2, x4, or x8."));
+    assert!(written.contains("# Multisample antialiasing level. Accepts none, x2, x4, or x8."));
     assert!(written.contains("anti_aliasing = \"none\""));
-    assert!(written.contains("# Renderer-wide settings. Time values are milliseconds unless stated."));
-    assert!(written.contains("# Water reflection, simulation, and effect strengths."));
+    assert!(written.contains("# Renderer, HUD, screenshot, and window settings."));
+    assert!(written.contains("# Water reflections, ripples, and underwater effects."));
     assert!(written.contains("[distant_land.water]"));
     assert!(written.contains("[lighting.weather.blizzard]"));
     assert!(written.contains("chain = []"));
@@ -143,7 +143,7 @@ fn save_restores_a_missing_nested_table_with_comments() {
     let root = test_root("completion-nested");
     let path = root.join(FILE_NAME);
     fs::create_dir_all(&root).unwrap();
-    let start = DEFAULT_DOCUMENT.find("# Water reflection").unwrap();
+    let start = DEFAULT_DOCUMENT.find("# Water reflections").unwrap();
     let end = DEFAULT_DOCUMENT.find("# Fog modes").unwrap();
     let source = format!(
         "{}{}\n\n# user extension, not owned by the schema\n[user_extension]\nvalue = \"keep\"\n",
@@ -159,18 +159,18 @@ fn save_restores_a_missing_nested_table_with_comments() {
     document.save().unwrap();
 
     let written = fs::read_to_string(&path).unwrap();
-    assert!(written.contains("# Water reflection, simulation, and effect strengths."));
+    assert!(written.contains("# Water reflections, ripples, and underwater effects."));
     assert!(written.contains("[distant_land.water]"));
     assert!(written.contains("caustics_intensity = 50"));
     // Surrounding content, including fog's group comment, is untouched.
     assert!(written.contains("per_pixel_mode = \"always\""));
-    assert!(written.contains("# Fog modes and start/end distances in exterior cells."));
+    assert!(written.contains("# Fog modes and start and end distances, in cells."));
     assert!(written.contains("[distant_land.fog]"));
     // A whole untouched section survives byte-for-byte, comments included. The writer
     // normalizes line endings, so compare independently of how the working tree checked
     // the template out.
     let grass_start = source.find("[distant_land.grass]").unwrap();
-    let grass_end = source.find("# Sun-shadow controls.").unwrap();
+    let grass_end = source.find("# Dynamic sun shadows.").unwrap();
     assert!(
         written.contains(&source[grass_start..grass_end].replace("\r\n", "\n")),
         "{written}"
@@ -229,7 +229,7 @@ fn save_gives_a_changed_missing_key_its_template_comment() {
 
     let written = fs::read_to_string(&path).unwrap();
     assert!(
-        written.contains("# Horizontal field of view in degrees, clamped to 5..150.\nfov = 90.0"),
+        written.contains("# Horizontal field of view in degrees, from 5 to 150.\nfov = 90.0"),
         "{written}"
     );
     assert_eq!(ConfigDocument::open(&path).get_number("render.fov"), Some(90.0));
@@ -257,10 +257,10 @@ fn save_expands_partial_inline_tables_and_keeps_dotted_keys() {
     assert!(written.contains("[render]"), "{written}");
     assert!(written.contains("[render] # keep my rendering note"), "{written}");
     assert!(written.contains("fov = 80.0"));
-    assert!(written.contains("# Presentation interval: immediate, one, two, three, or four."));
+    assert!(written.contains("# Vertical sync interval. Accepts immediate, one, two, three, or four."));
     // The quoted member key keeps its original spelling after expansion.
     assert!(written.contains("\"anti_aliasing\" = \"x4\""), "{written}");
-    assert!(written.contains("# Depth/stencil format requested from Direct3D."));
+    assert!(written.contains("# Depth and stencil buffer format requested from Direct3D."));
     // The dotted representation survives, and inserted keys render as dotted lines too.
     assert!(written.contains("# keep aa"));
     assert!(written.contains("runtime.skip_intro = true"));

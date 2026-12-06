@@ -1,6 +1,6 @@
 //! The generator's Grass tab: generator-only groundcover plugins.
 //!
-//! A framed list with a fixed command column, one grey hint above and one below.
+//! A framed list with a fixed command column and a grey hint below.
 //! Picking a plugin here removes it from the load order (`enforce_grass_wins`).
 //! Rows are always live; the Plugins tab shows the losing side as an inert row.
 //!
@@ -47,13 +47,6 @@ pub(super) fn page(ui: &mut Ui, generator: &mut GeneratorState) {
             );
         });
     });
-    ui.add_space(4.0);
-
-    // Above the list rather than beside the footer: this hint is the page's
-    // explanation and runs to several lines in the wordier locales, and drawing
-    // it first lets the list take whatever height is left instead of the layout
-    // having to predict how tall it will be.
-    style::hint(ui, t!("generator.grass.hint"));
     ui.add_space(4.0);
 
     // Two lines of footer: the closing hint names a button and already wraps
