@@ -459,9 +459,8 @@ fn copy_readme(root: &Path, dest: &Path) {
 /// Copy files from src into dest, creating subdirectories as needed.
 /// Skips files that already exist with the same or newer modification time.
 fn mirror_dir(src: &Path, dest: &Path) {
-    let entries = match fs::read_dir(src) {
-        Ok(e) => e,
-        Err(_) => return,
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
     };
     for entry in entries.flatten() {
         let src_path = entry.path();
@@ -478,9 +477,6 @@ fn mirror_dir(src: &Path, dest: &Path) {
             fs::create_dir_all(&dest_path).unwrap();
             mirror_dir(&src_path, &dest_path);
         } else if should_copy(&src_path, &dest_path) {
-            if let Some(parent) = dest_path.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
             fs::copy(&src_path, &dest_path).unwrap();
         }
     }
@@ -512,13 +508,11 @@ fn link_pointing_outside(src: &Path, dest: &Path) -> Option<PathBuf> {
 }
 
 fn should_copy(src: &Path, dest: &Path) -> bool {
-    let src_meta = match fs::metadata(src) {
-        Ok(m) => m,
-        Err(_) => return false,
+    let Ok(src_meta) = fs::metadata(src) else {
+        return false;
     };
-    let dest_meta = match fs::metadata(dest) {
-        Ok(m) => m,
-        Err(_) => return true,
+    let Ok(dest_meta) = fs::metadata(dest) else {
+        return true;
     };
     let src_time = src_meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
     let dest_time = dest_meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
