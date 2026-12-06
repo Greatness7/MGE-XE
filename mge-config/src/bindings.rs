@@ -82,6 +82,14 @@ where
     }
 }
 
+/// Decodes a runtime enum value, rejecting numbers the enum has no variant for.
+fn runtime_enum<N, T>(value: f64, path: &str, from_runtime: fn(N) -> Option<T>) -> Result<T, String>
+where
+    N: TryFrom<i64>,
+{
+    from_runtime(integer(value, path)?).ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))
+}
+
 /// The five per-weather scalars reachable from the runtime binding table. Weather paths are
 /// the only binding paths with a variable segment, so they are parsed rather than matched.
 enum WeatherField {
@@ -228,30 +236,17 @@ impl Settings {
 
     pub fn set_number(&mut self, path: &str, value: f64) -> Result<(), String> {
         match path {
-            "graphics.anti_aliasing" => {
-                self.graphics.anti_aliasing = AntiAliasing::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
+            "graphics.anti_aliasing" => self.graphics.anti_aliasing = runtime_enum(value, path, AntiAliasing::from_runtime)?,
             "graphics.z_buffer_format" => {
-                self.graphics.z_buffer_format = ZBufferFormat::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
+                self.graphics.z_buffer_format = runtime_enum(value, path, ZBufferFormat::from_runtime)?
             }
-            "graphics.vsync" => {
-                self.graphics.vsync = VSync::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
+            "graphics.vsync" => self.graphics.vsync = runtime_enum(value, path, VSync::from_runtime)?,
             "graphics.refresh_rate" => self.graphics.refresh_rate = integer::<u8>(value, path)?,
             "graphics.borderless" => self.graphics.borderless = number_bool(value, path)?,
-            "graphics.anisotropy" => {
-                self.graphics.anisotropy = Anisotropy::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
+            "graphics.anisotropy" => self.graphics.anisotropy = runtime_enum(value, path, Anisotropy::from_runtime)?,
             "graphics.transparency_antialiasing" => self.graphics.transparency_antialiasing = number_bool(value, path)?,
             "render.fov" => self.render.fov = finite_f32(value, path)?,
-            "render.fog_mode" => {
-                self.render.fog_mode = FogMode::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
+            "render.fog_mode" => self.render.fog_mode = runtime_enum(value, path, FogMode::from_runtime)?,
             "render.enable_shaders" => self.render.enable_shaders = number_bool(value, path)?,
             "render.indexed_skinning" => self.render.indexed_skinning = number_bool(value, path)?,
             "render.camera_relative" => self.render.camera_relative = number_bool(value, path)?,
@@ -260,22 +255,14 @@ impl Settings {
             "render.messages" => self.render.messages = number_bool(value, path)?,
             "render.message_timeout_ms" => self.render.message_timeout_ms = integer::<i32>(value, path)?,
             "render.screenshot_format" => {
-                self.render.screenshot_format = ScreenshotFormat::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
+                self.render.screenshot_format = runtime_enum(value, path, ScreenshotFormat::from_runtime)?
             }
             "render.screenshot_suffix" => {
-                self.render.screenshot_suffix = ScreenshotSuffix::from_runtime(integer::<u8>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
+                self.render.screenshot_suffix = runtime_enum(value, path, ScreenshotSuffix::from_runtime)?
             }
             "render.ui_scale" => self.render.ui_scale = finite_f32(value, path)?,
-            "render.window_align_x" => {
-                self.render.window_align_x = Alignment::from_runtime(integer::<i32>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
-            "render.window_align_y" => {
-                self.render.window_align_y = Alignment::from_runtime(integer::<i32>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
-            }
+            "render.window_align_x" => self.render.window_align_x = runtime_enum(value, path, Alignment::from_runtime)?,
+            "render.window_align_y" => self.render.window_align_y = runtime_enum(value, path, Alignment::from_runtime)?,
             "runtime.disabled" => self.runtime.disabled = number_bool(value, path)?,
             "runtime.mwse_disabled" => self.runtime.mwse_disabled = number_bool(value, path)?,
             "runtime.proxy_only" => self.runtime.proxy_only = number_bool(value, path)?,
@@ -326,8 +313,7 @@ impl Settings {
             "distant_land.shadows.map_resolution" => self.distant_land.shadows.map_resolution = integer::<u32>(value, path)?,
             "distant_land.per_pixel_lighting" => self.distant_land.per_pixel_lighting = number_bool(value, path)?,
             "distant_land.per_pixel_mode" => {
-                self.distant_land.per_pixel_mode = PerPixelMode::from_runtime(integer::<u32>(value, path)?)
-                    .ok_or_else(|| format!("{path} has unknown runtime enum value {value}"))?
+                self.distant_land.per_pixel_mode = runtime_enum(value, path, PerPixelMode::from_runtime)?
             }
             "distant_land.horizon.culling" => self.distant_land.horizon.culling = number_bool(value, path)?,
             "distant_land.horizon.height_bias" => self.distant_land.horizon.height_bias = finite_f32(value, path)?,

@@ -27,6 +27,19 @@ pub const DEFAULT_DOCUMENT: &str = include_str!("default.toml");
 /// here and must stay equal to `distantland::GENERATION_JOB_NAMESPACE`.
 const GENERATOR_TABLE: &str = "generation";
 
+/// Root keys the settings schema owns, dropped when none of their contents can be decoded.
+const OWNED_ROOT_KEYS: [&str; 9] = [
+    "schema_version",
+    "graphics",
+    "render",
+    "runtime",
+    "distant_land",
+    "lighting",
+    "shaders",
+    "input",
+    "gui",
+];
+
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Returns the highest `doc_position` used anywhere in `table`'s subtree.
@@ -178,38 +191,32 @@ impl ConfigDocument {
                 Err(error) => Self::invalid_fallback(path, error.to_string()),
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let (document, settings, warnings) =
-                    parse_bytes(&path, DEFAULT_DOCUMENT.as_bytes()).expect("embedded defaults are valid");
-                Self {
-                    path,
-                    document,
-                    baseline: settings.clone(),
-                    settings,
-                    revision: Revision::Missing,
-                    state: OpenState::MissingDefaults,
-                    writes_disabled: false,
-                    warnings,
-                    diagnostic: None,
-                }
+                Self::embedded_defaults(path, Revision::Missing, OpenState::MissingDefaults, None)
             }
             Err(error) => Self::invalid_fallback(path.clone(), format!("read {}: {error}", path.display())),
         }
     }
 
     fn invalid_fallback(path: PathBuf, diagnostic: String) -> Self {
+        let revision = current_revision(&path).unwrap_or(Revision::Missing);
+        Self::embedded_defaults(path, revision, OpenState::InvalidDefaults, Some(diagnostic))
+    }
+
+    /// A document holding the embedded template, for a file that is missing or unusable.
+    /// Saving stays disabled when the file is unusable, so it is never overwritten.
+    fn embedded_defaults(path: PathBuf, revision: Revision, state: OpenState, diagnostic: Option<String>) -> Self {
         let (document, settings, warnings) =
             parse_bytes(&path, DEFAULT_DOCUMENT.as_bytes()).expect("embedded defaults are valid");
-        let revision = current_revision(&path).unwrap_or(Revision::Missing);
         Self {
             path,
             document,
             baseline: settings.clone(),
             settings,
             revision,
-            state: OpenState::InvalidDefaults,
-            writes_disabled: true,
+            state,
+            writes_disabled: state == OpenState::InvalidDefaults,
             warnings,
-            diagnostic: Some(diagnostic),
+            diagnostic,
         }
     }
 
@@ -514,7 +521,7 @@ fn parse_bytes(path: &Path, bytes: &[u8]) -> Result<(DocumentMut, Settings, Vec<
             path: "settings".into(),
             message: "owned settings could not be decoded; using defaults".into(),
         });
-        for key in owned_root_keys() {
+        for key in OWNED_ROOT_KEYS {
             document.remove(key);
         }
     };
@@ -548,31 +555,18 @@ fn parse_bytes(path: &Path, bytes: &[u8]) -> Result<(DocumentMut, Settings, Vec<
         }
     }
 
-    if declared_version.is_some_and(|version| version != SCHEMA_VERSION) {
+    if let Some(version) = declared_version
+        && version != SCHEMA_VERSION
+    {
         warnings.push(Warning {
             path: "schema_version".into(),
             message: format!(
-                "version {} differs from this build's version {SCHEMA_VERSION}; saving will write {SCHEMA_VERSION}",
-                declared_version.expect("checked above")
+                "version {version} differs from this build's version {SCHEMA_VERSION}; saving will write {SCHEMA_VERSION}"
             ),
         });
     }
     document["schema_version"] = value(i64::from(SCHEMA_VERSION));
     Ok((document, settings, warnings))
-}
-
-fn owned_root_keys() -> &'static [&'static str] {
-    &[
-        "schema_version",
-        "graphics",
-        "render",
-        "runtime",
-        "distant_land",
-        "lighting",
-        "shaders",
-        "input",
-        "gui",
-    ]
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {

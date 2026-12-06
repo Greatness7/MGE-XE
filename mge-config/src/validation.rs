@@ -82,29 +82,7 @@ fn clamp_f32(value: &mut f32, min: f32, max: f32, path: &str, warnings: &mut Vec
     Ok(())
 }
 
-fn clamp_u32(value: &mut u32, min: u32, max: u32, path: &str, warnings: &mut Vec<Warning>) {
-    let original = *value;
-    *value = (*value).clamp(min, max);
-    if *value != original {
-        warnings.push(Warning {
-            path: path.into(),
-            message: format!("{original} was clamped to {}", *value),
-        });
-    }
-}
-
-fn clamp_u8(value: &mut u8, min: u8, max: u8, path: &str, warnings: &mut Vec<Warning>) {
-    let original = *value;
-    *value = (*value).clamp(min, max);
-    if *value != original {
-        warnings.push(Warning {
-            path: path.into(),
-            message: format!("{original} was clamped to {}", *value),
-        });
-    }
-}
-
-fn clamp_i32(value: &mut i32, min: i32, max: i32, path: &str, warnings: &mut Vec<Warning>) {
+fn clamp_int<T: Ord + Copy + fmt::Display>(value: &mut T, min: T, max: T, path: &str, warnings: &mut Vec<Warning>) {
     let original = *value;
     *value = (*value).clamp(min, max);
     if *value != original {
@@ -235,7 +213,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
     }
 
     let mut warnings = Vec::new();
-    clamp_u8(
+    clamp_int(
         &mut settings.graphics.refresh_rate,
         0,
         240,
@@ -256,7 +234,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         "render.hdr_reaction_time",
         &mut warnings,
     )?;
-    clamp_i32(
+    clamp_int(
         &mut settings.render.message_timeout_ms,
         1_000,
         10_000,
@@ -342,14 +320,14 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         "distant_land.very_far_static_min_size",
         &mut warnings,
     )?;
-    clamp_u8(
+    clamp_int(
         &mut distant.water.wave_height,
         0,
         250,
         "distant_land.water.wave_height",
         &mut warnings,
     );
-    clamp_u8(
+    clamp_int(
         &mut distant.water.caustics_intensity,
         0,
         100,
@@ -405,7 +383,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         "distant_land.grass.interior_wind",
         &mut warnings,
     )?;
-    clamp_u32(
+    clamp_int(
         &mut distant.shadows.map_resolution,
         1024,
         2048,
@@ -449,7 +427,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         "distant_land.horizon.max_range",
         &mut warnings,
     )?;
-    clamp_u32(
+    clamp_int(
         &mut horizon.azimuth_bins,
         HORIZON_BINS_RANGE.0,
         HORIZON_BINS_RANGE.1,
@@ -483,7 +461,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
         clamp_f32(&mut lighting.ambient, 0.0, 10.0, labels[4], &mut warnings)?;
     }
 
-    clamp_u8(
+    clamp_int(
         &mut settings.gui.auto_distance_mode,
         0,
         2,
@@ -561,7 +539,7 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
                 "contains an out-of-range key",
             ));
         }
-        clamp_u32(
+        clamp_int(
             &mut item.interval_ms,
             1,
             60_000,
@@ -584,9 +562,14 @@ pub(crate) fn validate_bounds(settings: &mut Settings) -> Result<Vec<Warning>, V
     Ok(warnings)
 }
 
-fn check_multisz(path: &str, line_lengths: impl Iterator<Item = usize>, capacity: usize) -> Result<(), ValidationError> {
+/// Bytes a double-NUL-terminated line buffer needs for lines of the given lengths.
+pub(crate) fn multisz_size(line_lengths: impl Iterator<Item = usize>) -> usize {
     let content_bytes = line_lengths.map(|len| len + 1).sum::<usize>();
-    let bytes = content_bytes + if content_bytes == 0 { 2 } else { 1 };
+    content_bytes + if content_bytes == 0 { 2 } else { 1 }
+}
+
+fn check_multisz(path: &str, line_lengths: impl Iterator<Item = usize>, capacity: usize) -> Result<(), ValidationError> {
+    let bytes = multisz_size(line_lengths);
     if bytes > capacity {
         Err(ValidationError::new(
             path,

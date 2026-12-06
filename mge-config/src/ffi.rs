@@ -1,8 +1,8 @@
 use std::ffi::CStr;
 use std::os::raw::c_char;
-use std::path::PathBuf;
 use std::ptr;
 
+use crate::validation::multisz_size;
 use crate::{ConfigDocument, OpenState};
 
 #[repr(u32)]
@@ -37,17 +37,6 @@ impl FfiDocument {
             .collect::<Vec<_>>()
             .join("; ");
     }
-}
-
-unsafe fn path_from_ptr(path: *const c_char) -> Result<PathBuf, FfiStatus> {
-    if path.is_null() {
-        return Err(FfiStatus::InvalidArgument);
-    }
-    // SAFETY: The caller owns the NUL-terminated string for the duration of the call.
-    let path = unsafe { CStr::from_ptr(path) }
-        .to_str()
-        .map_err(|_| FfiStatus::InvalidArgument)?;
-    Ok(PathBuf::from(path))
 }
 
 unsafe fn string_from_ptr(value: *const c_char) -> Result<String, FfiStatus> {
@@ -87,7 +76,7 @@ pub unsafe fn open(path: *const c_char, out_document: *mut *mut FfiDocument) -> 
     // Leave output predictably null on every failure.
     unsafe { *out_document = ptr::null_mut() };
     // SAFETY: Forwarding the documented ABI contract.
-    let path = match unsafe { path_from_ptr(path) } {
+    let path = match unsafe { string_from_ptr(path) } {
         Ok(path) => path,
         Err(status) => return status,
     };
@@ -97,15 +86,14 @@ pub unsafe fn open(path: *const c_char, out_document: *mut *mut FfiDocument) -> 
         OpenState::MissingDefaults => FfiStatus::MissingDefaults,
         OpenState::InvalidDefaults => FfiStatus::InvalidDefaults,
     };
-    let last_error = config.diagnostic().map(str::to_owned).unwrap_or_else(|| {
-        config
-            .warnings()
-            .iter()
-            .map(|warning| format!("{}: {}", warning.path, warning.message))
-            .collect::<Vec<_>>()
-            .join("; ")
+    let mut document = Box::new(FfiDocument {
+        config,
+        last_error: String::new(),
     });
-    let document = Box::new(FfiDocument { config, last_error });
+    match document.config.diagnostic().map(str::to_owned) {
+        Some(diagnostic) => document.set_error(diagnostic),
+        None => document.set_warnings(),
+    }
     // SAFETY: out_document was checked above; ownership transfers to the caller.
     unsafe { *out_document = Box::into_raw(document) };
     status
@@ -256,8 +244,7 @@ pub unsafe fn get_lines(
     let Some(lines) = document.config.get_lines(&path) else {
         return FfiStatus::UnknownPath;
     };
-    let content_bytes = lines.iter().map(|line| line.len() + 1).sum::<usize>();
-    let required = content_bytes + if content_bytes == 0 { 2 } else { 1 };
+    let required = multisz_size(lines.iter().map(String::len));
     if required > capacity {
         return FfiStatus::BufferTooSmall;
     }
