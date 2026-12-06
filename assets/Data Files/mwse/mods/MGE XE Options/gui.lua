@@ -22,7 +22,7 @@ do
 	end
 end
 
--- Canonical horizon parameter ids, shared with apiffi.cpp and mgeHost64. See docs/architecture/horizon-culling.md §10.2.
+-- Horizon parameter ids, shared with apiffi.cpp and mgeHost64. See docs/architecture/horizon-culling.md §10.2.
 local horizonId = {
 	culling = 0,
 	heightBias = 1,
@@ -124,7 +124,7 @@ local function createGroup(parent, id)
 
 	-- Propagate update event to children
 	group:registerBefore("update", function(e)
-		for i, child in ipairs(e.source.children) do
+		for _, child in ipairs(e.source.children) do
 			child:triggerEvent(e)
 		end
 	end)
@@ -160,8 +160,8 @@ local function createThinButton(parent, text)
 	return b
 end
 
-local function createNumberEdit(parent, id, text, getter, setter, delta)
-	local block = parent:createBlock{id = id}
+local function createNumberEdit(parent, text, getter, setter, delta)
+	local block = parent:createBlock()
 	block.widthProportional = 1.0
 	block.autoHeight = true
 	block.childAlignY = 0.5
@@ -188,8 +188,8 @@ local function createNumberEdit(parent, id, text, getter, setter, delta)
 	return block
 end
 
-local function createNumberEditx2(parent, id, text, getter1, setter1, delta1, getter2, setter2, delta2)
-	local block = createNumberEdit(parent, id, text, getter1, setter1, delta1)
+local function createNumberEditx2(parent, text, getter1, setter1, delta1, getter2, setter2, delta2)
+	local block = createNumberEdit(parent, text, getter1, setter1, delta1)
 	block.children[1].minWidth = 160
 
 	local valueLabel = createRightAlignedLabel(block, getter2(), 60)
@@ -228,7 +228,7 @@ local function createCellDistanceEdit(parent, varname, setter, allowNegative)
 	local valueLabel = createRightAlignedLabel(block, getter(), 40)
 	valueLabel.borderRight = 10
 
-	local function modify(varname, delta)
+	local function modify(delta)
 		local value = mge.distantLandRenderConfig[varname] + delta
 		if not allowNegative then
 			value = math.max(0, value)
@@ -246,96 +246,65 @@ local function createCellDistanceEdit(parent, varname, setter, allowNegative)
 	local decrTenth = createThinButton(block, '-')
 	local incrTenth = createThinButton(block, '+')
 	local incrOne = createThinButton(block, '+1')
-	decrOne:register("mouseClick", function(e) modify(varname, -1.0) end)
-	decrTenth:register("mouseClick", function(e) modify(varname, -0.1) end)
-	incrTenth:register("mouseClick", function(e) modify(varname, 0.1) end)
-	incrOne:register("mouseClick", function(e) modify(varname, 1.0) end)
+	decrOne:register("mouseClick", function(e) modify(-1.0) end)
+	decrTenth:register("mouseClick", function(e) modify(-0.1) end)
+	incrTenth:register("mouseClick", function(e) modify(0.1) end)
+	incrOne:register("mouseClick", function(e) modify(1.0) end)
 
 	block:registerBefore("update", function(e) valueLabel.text = getter() end)
 	return block
 end
 
-local function createFeatureToggle(parent, varname, onChange)
-	local block = parent:createBlock{id = varname}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = this.i18n(varname)}
-	label.minWidth = 240
-	label.borderRight = 10
-
-	local function getter()
-		return mge.render[varname] and this.i18n("On") or this.i18n("Off")
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		local newValue = not mge.render[varname]
-		mge.render[varname] = newValue
-		b.text = getter()
-		if onChange then
-			onChange()
-		end
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return b
-end
-
-local function createAutoSetToggle(parent, text, onChange)
-	local block = parent:createBlock{}
+-- On/Off button row. isOn reads the current state and flip changes it, so the display always
+-- reflects what the setter accepted. onChange runs after the button text is refreshed.
+local function createToggle(parent, id, text, labelMinWidth, isOn, flip, onChange)
+	local block = parent:createBlock{id = id}
 	block.widthProportional = 1.0
 	block.autoHeight = true
 	block.childAlignY = 0.5
 
 	local label = block:createLabel{text = text}
-	label.minWidth = 270
+	label.minWidth = labelMinWidth
 	label.borderRight = 10
 
 	local function getter()
-		return autoSetDistances and this.i18n("On") or this.i18n("Off")
+		return isOn() and this.i18n("On") or this.i18n("Off")
 	end
 
 	local b = createThinButton(block, getter())
 	b:register("mouseClick", function(e)
-		autoSetDistances = not autoSetDistances
+		flip()
 		b.text = getter()
-
 		if onChange then
 			onChange()
 		end
 	end)
 
 	block:registerBefore("update", function(e) b.text = getter() end)
-	return b
+end
+
+local function createFeatureToggle(parent, varname, onChange)
+	createToggle(parent, varname, this.i18n(varname), 240,
+		function() return mge.render[varname] end,
+		function() mge.render[varname] = not mge.render[varname] end,
+		onChange)
+end
+
+local function createAutoSetToggle(parent, text, onChange)
+	createToggle(parent, nil, text, 270,
+		function() return autoSetDistances end,
+		function() autoSetDistances = not autoSetDistances end,
+		onChange)
 end
 
 -- On/Off toggle backed by an FFI horizon parameter (the C++ setter clamps; we re-read to display).
-local function createFfiToggle(parent, id, labelKey, onChange)
-	local block = parent:createBlock{}
-	block.widthProportional = 1.0
-	block.autoHeight = true
-	block.childAlignY = 0.5
-
-	local label = block:createLabel{text = this.i18n(labelKey)}
-	label.minWidth = 240
-	label.borderRight = 10
-
-	local function getter()
-		return (horizonFfi.MGE_HorizonGetParam(id) ~= 0) and this.i18n("On") or this.i18n("Off")
-	end
-
-	local b = createThinButton(block, getter())
-	b:register("mouseClick", function(e)
-		local on = horizonFfi.MGE_HorizonGetParam(id) ~= 0
-		horizonFfi.MGE_HorizonSetParam(id, on and 0 or 1)
-		b.text = getter()
-		if onChange then onChange() end
-	end)
-
-	block:registerBefore("update", function(e) b.text = getter() end)
-	return block
+local function createFfiToggle(parent, id, labelKey)
+	createToggle(parent, nil, this.i18n(labelKey), 240,
+		function() return horizonFfi.MGE_HorizonGetParam(id) ~= 0 end,
+		function()
+			local on = horizonFfi.MGE_HorizonGetParam(id) ~= 0
+			horizonFfi.MGE_HorizonSetParam(id, on and 0 or 1)
+		end)
 end
 
 -- Four-button world-unit editor backed by an FFI horizon parameter. Clamping happens in the C++
@@ -475,7 +444,7 @@ function this.run()
 	element:register("mouseClick", function(e) showPane(menu, 5) end)
 
 	-- Turn off widthProportional, because the layout does not stabilize when using it
-	for i, child in ipairs(section.children) do
+	for _, child in ipairs(section.children) do
 		child.widthProportional = nil
 	end
 
@@ -493,7 +462,7 @@ function this.run()
 	createFeatureToggle(section, "pauseRenderingInMenus")
 
 	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("UIScale"),
+	createNumberEdit(section, i18n("UIScale"),
 		function() return string.format("%0.2f", mge.getUIScale()) end,
 		function(s)
 			s = mge.getUIScale() + s
@@ -509,7 +478,7 @@ function this.run()
 		0.05)
 
 	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("FOV"),
+	createNumberEdit(section, i18n("FOV"),
 		function() return string.format("%0.1f", mge.camera.fov) end,
 		function(x)
 			mge.camera.fov = math.max(45.0, mge.camera.fov + x)
@@ -517,22 +486,22 @@ function this.run()
 			fixWorldRenderUpdate()
 		end,
 		1.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraX"),
+	createNumberEdit(section, i18n("ThirdPersonCameraX"),
 		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.x) end,
 		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(x, 0, 0) end,
 		5.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraY"),
+	createNumberEdit(section, i18n("ThirdPersonCameraY"),
 		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.y) end,
 		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(0, x, 0) end,
 		5.0)
-	createNumberEdit(section, nil, i18n("ThirdPersonCameraZ"),
+	createNumberEdit(section, i18n("ThirdPersonCameraZ"),
 		function() return string.format("%0.1f", mge.camera.thirdPersonOffset.z) end,
 		function(x) mge.camera.thirdPersonOffset = mge.camera.thirdPersonOffset + tes3vector3.new(0, 0, x) end,
 		5.0)
 
 	section = createGroup(pane)
 	createFeatureToggle(section, "shaders")
-	createNumberEdit(section, nil, i18n("HDRReactionSpeed"),
+	createNumberEdit(section, i18n("HDRReactionSpeed"),
 		function() return string.format("%0.2f sec", mge.shaders.hdrReactionSpeed) end,
 		function(x) mge.shaders.hdrReactionSpeed = mge.shaders.hdrReactionSpeed + x end,
 		0.1)
@@ -674,7 +643,7 @@ function this.run()
 		end)
 
 	section = createGroup(pane)
-	createNumberEdit(section, nil, i18n("WaveHeight"),
+	createNumberEdit(section, i18n("WaveHeight"),
 		function() return string.format("%0.0f", mge.distantLandRenderConfig.waterWaveHeight) end,
 		function(x)
 			x = mge.distantLandRenderConfig.waterWaveHeight + x
@@ -682,7 +651,7 @@ function this.run()
 			mge.distantLandRenderConfig.waterWaveHeight = x
 		end,
 		1.0)
-	createNumberEdit(section, nil, i18n("CausticsStrength"),
+	createNumberEdit(section, i18n("CausticsStrength"),
 		function() return string.format("%0.0f%%", mge.distantLandRenderConfig.waterCaustics) end,
 		function(x)
 			x = mge.distantLandRenderConfig.waterCaustics + x
@@ -704,7 +673,7 @@ function this.run()
 	element:createLabel{text = i18n("WeatherDistanceMult")}.minWidth = 135
 	element:createLabel{text = i18n("WeatherOffset")}.borderLeft = 10
 	for weatherID = 0, 9 do
-		createNumberEditx2(section, nil, weatherLabel(weatherID),
+		createNumberEditx2(section, weatherLabel(weatherID),
 			function() return string.format("%0.2f", mge.weather.getDistantFog(weatherID).distance) end,
 			function(delta)
 				local dlfog = mge.weather.getDistantFog(weatherID)
@@ -727,7 +696,7 @@ function this.run()
 	section:createLabel{text = i18n("WindSectionTitle")}
 	createSpacer(section)
 	for weatherID = 0, 9 do
-		element = createNumberEdit(section, nil, weatherLabel(weatherID),
+		element = createNumberEdit(section, weatherLabel(weatherID),
 			function() return string.format("%0.2f", mge.weather.getWind(weatherID).speed) end,
 			function(x)
 				local wind = mge.weather.getWind(weatherID)
@@ -760,7 +729,7 @@ function this.run()
 	element:createLabel{text = i18n("LightingSun")}.minWidth = 90
 	element:createLabel{text = i18n("LightingAmbient")}
 	for weatherID = 0, 9 do
-		createNumberEditx2(section, nil, weatherLabel(weatherID),
+		createNumberEditx2(section, weatherLabel(weatherID),
 			function() return string.format("%0.2f", mge.weather.getPerPixelLighting(weatherID).sun) end,
 			function(delta)
 				local ppl = mge.weather.getPerPixelLighting(weatherID)

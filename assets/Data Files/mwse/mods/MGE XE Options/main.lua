@@ -6,6 +6,7 @@
 
 local gui = require("MGE XE Options.gui")
 local i18n = mwse.loadTranslations("MGE XE Options")
+gui.i18n = i18n
 
 -- MCM
 
@@ -78,10 +79,3 @@ local function addGammaResetButton(e)
 	end
 end
 event.register(tes3.event.uiActivated, addGammaResetButton, { filter = "MenuVideo" })
-
--- Init
-
-local function onInitialized(mod)
-	gui.i18n = i18n
-end
-event.register("initialized", onInitialized)
