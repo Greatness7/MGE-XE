@@ -1,12 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.21.1 beta
 
 ### Fixed
 
 - Fixed a regression that caused billboard shapes to be ignored when generating distant statics.
-- Fixed distant land preserving references to base objects that were deleted by an active plugin.
+- Fixed distant land including references to base objects that were deleted by an active plugin.
 - Fixed a crash when mods changed shader settings after distant land failed to load. ([#25](https://github.com/Greatness7/MGE-XE/issues/25))
+- Fixed a permanent black screen in borderless windowed mode on older AMD drivers.
+- Various subtle rendering fixes.
+
+### Changed
+
+- Reduced peak memory usage of the distant land generator. May help avoid crashes on low memory systems.
+- Improved the in-game MCM layout. It now uses scrollbars where appropriate rather then clipping.
+- Various minor performance and stability improvements.
 
 ## v0.21.0 beta
 
