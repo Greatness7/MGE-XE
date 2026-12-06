@@ -1,6 +1,5 @@
 
 // XE Main.fx
-// MGE XE 0.16.0
 // Main render sequence
 
 #include "XE Common.fx"

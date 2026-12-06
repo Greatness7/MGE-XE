@@ -11,16 +11,12 @@
 // Switches
 #define BLOOM_QUALITY 3
 // This controls the quality of the bloom. 1 is basic, cheap bloom (twice-blurred), 2 is standard g6 quality, and 3 is SM3.0 high-quality bloom.
-#define BLOOM_FX_WATER 0
-// This turns underwatever effects on (1) and off (0)
 #define BLOOM_FX_SKY 0
 // Enables/disables blooming the sky (0 excludes sky)
 #define BLOOM_FX_DARK 1
 // Darkens/lightens scene. On is default (same as previous versions), off will brighten the scene but uses a more accurate divisor
 #define BLOOM_FX_HANDS 0
 // Enables/disables blooming the player's hands (and usually weapon) (0 excludes these)
-#define BLOOM_FX_IWATER 0
-// Enables/disables using the underwater and interior multipliers together. As interior water is usually darker, you may want to leave this off
 
 
 
@@ -373,8 +369,7 @@ float4 tB0(in float2 Tex : TEXCOORD) : COLOR0
     // grab scene and blurred highlights
     float4 scene = sample0(s0, Tex);
     float4 blur = sample0(s1, Tex);
-    float4 highlights = 0;
-    
+
     // apply all needed mults
     blur *= bloom_mult_global;
     

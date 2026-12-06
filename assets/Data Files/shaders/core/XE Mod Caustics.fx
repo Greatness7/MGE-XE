@@ -1,13 +1,12 @@
 
 // XE Mod Caustics.fx
-// MGE XE 0.16.0
 // Outdoor water caustics. Can be used as a core mod.
 
 
 //------------------------------------------------------------
 // Caustics post-process
 
-// Note: causticsStrength may be defined in another fx file, so cannot be used here to avoid multiple declarations
+// The caustics intensity setting arrives in alphaRef for this pass
 static const float causticsSunlightFactor = 1 - pow(1 - sunVis, 2);
 static const float causticsStrengthScalar = 0.05 * alphaRef * saturate(0.75 * causticsSunlightFactor + 0.35 * length(fogColFar));
 

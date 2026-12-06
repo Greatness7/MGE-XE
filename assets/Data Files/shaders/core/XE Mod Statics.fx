@@ -1,6 +1,5 @@
 
 // XE Mod Statics.fx
-// MGE XE 0.16.0
 // Distant statics rendering. Can be used as a core mod.
 
 

@@ -1,6 +1,5 @@
 
 // XE Mod Shadow Data.fx
-// MGE XE 0.16.0
 // Shared constants
 
 

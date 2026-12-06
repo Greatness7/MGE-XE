@@ -1,6 +1,5 @@
 
 // XE Mod Sky.fx
-// MGE XE 0.16.0
 // Sky and cloud rendering. Can be used as a core mod.
 
 // Ordered dithering matrix

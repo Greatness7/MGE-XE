@@ -1,6 +1,5 @@
 
 // XE FixedFuncEmu.fx
-// MGE XE 0.16.0
 // Replacement shaders for Morrowind's object rendering
 
 #include "XE Common.fx"
@@ -27,6 +26,8 @@ sampler sampFFE5 = sampler_state { texture = <tex5>; };
 
 //------------------------------------------------------------
 
+// The game never defines VERIFY. It lets fxc compile this file on its own, with one example
+// of each template macro that the shader generator fills in.
 #ifdef VERIFY
 #define FFE_VB_COUPLING float2 texcoord0 : TEXCOORD0; float4 col : COLOR;
 #define FFE_SHADER_COUPLING float4 texcoord01 : TEXCOORD0; float4 col : COLOR;

@@ -1,6 +1,5 @@
 
 // XE Mod Shadow.fx
-// MGE XE 0.16.0
 // Shadow receiver functions. Can be used as a core mod.
 
 #include "XE Mod Shadow Data.fx"
@@ -72,7 +71,7 @@ float shadowESM(float dz) {
 }
 
 //------------------------------------------------------------
-// Shadow reciever rendering
+// Shadow receiver rendering
 
 struct RenderShadowVertOut {
     float4 pos: POSITION;

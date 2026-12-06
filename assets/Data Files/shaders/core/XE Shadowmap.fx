@@ -1,6 +1,5 @@
 
 // XE Shadowmap.fx
-// MGE XE 0.16.0
 // Shadow map rendering
 
 #include "XE Common.fx"

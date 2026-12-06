@@ -1,6 +1,5 @@
 
 // XE Common.fx
-// MGE XE 0.16.0
 // Shared structures and functions
 
 
@@ -48,8 +47,6 @@ shared float4 uvBoundPalette[128];
 shared texture tex0, tex1, tex2, tex3, texDepthSrc;
 
 sampler sampBaseTex = sampler_state { texture = <tex0>; minfilter = anisotropic; magfilter = linear; mipfilter = linear; maxmiplevel = 0; addressu = wrap; addressv = wrap; };
-sampler sampNormals = sampler_state { texture = <tex1>; minfilter = anisotropic; magfilter = linear; mipfilter = linear; addressu = wrap; addressv = wrap; };
-sampler sampDetail = sampler_state { texture = <tex2>; minfilter = anisotropic; magfilter = linear; mipfilter = linear; addressu = wrap; addressv = wrap; };
 sampler sampWater3d = sampler_state { texture = <tex1>; minfilter = linear; magfilter = linear; mipfilter = none; addressu = wrap; addressv = wrap; addressw = wrap; };
 sampler sampDepth = sampler_state { texture = <tex3>; minfilter = linear; magfilter = linear; mipfilter = none; addressu = clamp; addressv = clamp; };
 sampler sampDepthPoint = sampler_state { texture = <tex3>; minfilter = point; magfilter = point; mipfilter = none; addressu = clamp; addressv = clamp; };
@@ -135,9 +132,8 @@ struct TransformedVert {
 
 //------------------------------------------------------------
 // Suppress warning X3205: conversion from larger type to smaller, possible loss of data
-#pragma warning( disable : 3205 3571 )
 // Suppress warning X3571: pow(f, e) will not work for negative f
-#pragma warning( disable : 3571 )
+#pragma warning( disable : 3205 3571 )
 
 
 //------------------------------------------------------------

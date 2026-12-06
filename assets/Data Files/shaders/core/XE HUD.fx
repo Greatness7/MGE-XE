@@ -1,6 +1,5 @@
 
 // XE HUD.fx
-// MGE XE 0.16.0
 // Standard HUD shader
 
 texture tex;

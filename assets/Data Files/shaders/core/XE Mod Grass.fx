@@ -1,6 +1,5 @@
 
 // XE Mod Grass.fx
-// MGE XE 0.16.0
 // Grass rendering. Can be used as a core mod.
 
 //------------------------------------------------------------

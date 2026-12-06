@@ -1,6 +1,5 @@
 
 // XE Mod Landscape.fx
-// MGE XE 0.16.0
 // Distant landscape rendering. Can be used as a core mod.
 
 
