@@ -15,10 +15,7 @@ use crate::{
 };
 
 use super::cache::static_mesh_shard_id;
-use super::metrics::{
-    CacheMetadata, GenerationMetrics, StaticReuseMode, static_geometry_bytes, summarize_distant_statics,
-    summarize_merged_distant_statics,
-};
+use super::metrics::{CacheMetadata, GenerationMetrics, StaticReuseMode, summarize_distant_statics};
 use super::output::{STATIC_MESH_SHARD_COUNT, static_mesh_shard_relative_path};
 use super::record_key::{StaticRecordKey, parse_merged};
 use super::state_db::{GenerationDiff, GenerationState, OptimizedMeshBounds, StaticShardState};
@@ -152,17 +149,6 @@ fn remaining_unoptimized_meshes(distant_statics: &DistantStatics, optimized_mesh
         .filter(|key| parse_merged(key).is_none() && !optimized_meshes.contains(*key))
         .cloned()
         .collect()
-}
-
-fn record_optimize_metrics(
-    cache: &mut CacheMetadata,
-    initial_static_count: usize,
-    optimized_meshes: &HashSet<String>,
-    selective_optimize: bool,
-) {
-    cache.static_shards.optimized_static_count = optimized_meshes.len();
-    cache.static_shards.skipped_optimize_static_count = initial_static_count.saturating_sub(optimized_meshes.len());
-    cache.static_shards.selective_optimize = selective_optimize;
 }
 
 /// Records which shards this run carries and which it writes fresh.
@@ -380,7 +366,6 @@ pub(super) fn prepare_statics_bundle(
         });
         record_usize(&span, "generated_static_count", distant_statics.len());
     }
-    metrics.statics.after_size_filter_static_count = distant_statics.len();
     let mut optimized_mesh_bounds = capture_optimized_bounds(&distant_statics);
     // Merged geometry below the rendered ground is never visible, so it is trimmed during the
     // merge. The terrain mesh is simplified against an absolute error budget, so that budget is
@@ -417,7 +402,6 @@ pub(super) fn prepare_statics_bundle(
         OwnerPlanOutcome::Plan(owners) => 'partial: {
             // Reaching a plan at all establishes that a previous state exists.
             let previous = previous_state.expect("owner plan requires previous state");
-            cache.static_shards.dirty_mesh_count = owners.dirty_meshes.len();
             cache.static_shards.dirty_cell_count = owners.dirty_cells.len();
             let decode_span = info_span!(
                 "statics.shard_decode_splice",
@@ -436,7 +420,6 @@ pub(super) fn prepare_statics_bundle(
                 Err(reason) => break 'partial Some(reason),
             };
             decode_span.record("prior_bytes_read", decoded.bytes_read);
-            cache.static_shards.validated_shard_count = owners.dirty_shards.len();
             cache.static_shards.decoded_shard_count = owners.dirty_shards.len();
             drop(decode_guard);
 
@@ -457,7 +440,6 @@ pub(super) fn prepare_statics_bundle(
                 built
             };
             cache.static_shards.merge_groups_geometry_built = partial_merge_metrics.group_count;
-            cache.static_shards.lod_cache_entries_built = partial_merge_metrics.lod_cache_entry_count;
             merged_away_statics = retain_referenced_statics(&mut distant_statics, usage_info);
 
             // The merged records this pass built are already packed, so the assembly is told which
@@ -513,30 +495,8 @@ pub(super) fn prepare_statics_bundle(
             )?;
             cache.static_shards.reuse_mode = StaticReuseMode::OwnerPartial;
             record_shard_publication(cache, &spliced.shards);
-            cache.static_shards.ordinary_records_carried = spliced.stats.ordinary_carried;
-            cache.static_shards.ordinary_records_rebuilt = spliced.stats.ordinary_rebuilt;
-            cache.static_shards.ordinary_records_added = spliced.stats.ordinary_added;
-            cache.static_shards.ordinary_records_removed = spliced.stats.ordinary_removed;
-            cache.static_shards.merged_records_carried = spliced.stats.merged_carried;
-            cache.static_shards.merged_records_rebuilt = spliced.stats.merged_rebuilt;
-            cache.static_shards.merged_records_added = spliced.stats.merged_added;
-            cache.static_shards.merged_records_removed = spliced.stats.merged_removed;
             metrics.statics.merge_simplification = partial_merge_metrics;
             metrics.statics.after_merge_static_count = spliced.ordinals.len();
-            metrics.statics.final_static_count = spliced.ordinals.len();
-            metrics.statics.final_subset_count = spliced.final_counts.0;
-            metrics.statics.final_vertex_count = spliced.final_counts.1;
-            metrics.statics.final_triangle_count = spliced.final_counts.2;
-            metrics.statics.merged_static_count = spliced.merged_counts.0;
-            metrics.statics.merged_vertex_count = spliced.merged_counts.1;
-            metrics.statics.merged_triangle_count = spliced.merged_counts.2;
-            metrics.statics.merged_static_geometry_bytes =
-                static_geometry_bytes(spliced.merged_counts.1, spliced.merged_counts.2);
-            metrics.statics.ordinary_static_geometry_bytes = static_geometry_bytes(
-                spliced.final_counts.1.saturating_sub(spliced.merged_counts.1),
-                spliced.final_counts.2.saturating_sub(spliced.merged_counts.2),
-            );
-            record_optimize_metrics(cache, initial_static_count, &optimized_meshes, selective_optimize);
             current_state.static_mesh_shards = spliced.static_mesh_shards;
             current_state.optimized_mesh_bounds = optimized_mesh_bounds;
             return Ok(StaticsStagePlan {
@@ -586,7 +546,6 @@ pub(super) fn prepare_statics_bundle(
         }
         optimized_mesh_bounds = capture_optimized_bounds(&distant_statics);
     }
-    record_optimize_metrics(cache, initial_static_count, &optimized_meshes, selective_optimize);
     // Merge geometry runs outside every `run_stage` call, so without its own `stage.*`
     // span the merge LOD builds, subterrain culling, and packing never reach the reported timeline.
     let merge_span = merge_geometry_span();
@@ -613,7 +572,6 @@ pub(super) fn prepare_statics_bundle(
     };
     metrics.statics.merge_simplification = merge_metrics;
     cache.static_shards.merge_groups_geometry_built = metrics.statics.merge_simplification.group_count;
-    cache.static_shards.lod_cache_entries_built = metrics.statics.merge_simplification.lod_cache_entry_count;
     distant_statics.retain(|_, distant_static| !distant_static.subsets.is_empty());
     retain_referenced_statics(&mut distant_statics, usage_info);
     // Merged records left the unpacked map when they were packed, so the count spans both halves.
@@ -623,50 +581,6 @@ pub(super) fn prepare_statics_bundle(
     distant_statics.extend(merged_statics);
     sort_packed_statics(&mut distant_statics);
     let final_counts = summarize_distant_statics(&distant_statics);
-    let merged_counts = summarize_merged_distant_statics(&distant_statics);
-    metrics.statics.final_static_count = distant_statics.len();
-    metrics.statics.final_subset_count = final_counts.0;
-    metrics.statics.final_vertex_count = final_counts.1;
-    metrics.statics.final_triangle_count = final_counts.2;
-    metrics.statics.merged_static_count = merged_counts.0;
-    metrics.statics.merged_vertex_count = merged_counts.1;
-    metrics.statics.merged_triangle_count = merged_counts.2;
-    metrics.statics.merged_static_geometry_bytes = static_geometry_bytes(merged_counts.1, merged_counts.2);
-    metrics.statics.ordinary_static_geometry_bytes = static_geometry_bytes(
-        final_counts.1.saturating_sub(merged_counts.1),
-        final_counts.2.saturating_sub(merged_counts.2),
-    );
-
-    let current_record_keys: HashSet<_> = distant_statics.keys().map(|key| StaticRecordKey::parse(key)).collect();
-    let previous_record_keys: HashSet<_> = previous_state
-        .into_iter()
-        .flat_map(|state| state.static_mesh_shards.iter())
-        .flat_map(|shard| shard.records.iter().cloned())
-        .collect();
-    cache.static_shards.ordinary_records_rebuilt = current_record_keys
-        .iter()
-        .filter(|key| matches!(key, StaticRecordKey::Mesh { .. }))
-        .count();
-    cache.static_shards.merged_records_rebuilt = current_record_keys
-        .iter()
-        .filter(|key| matches!(key, StaticRecordKey::Merged { .. }))
-        .count();
-    cache.static_shards.ordinary_records_added = current_record_keys
-        .difference(&previous_record_keys)
-        .filter(|key| matches!(key, StaticRecordKey::Mesh { .. }))
-        .count();
-    cache.static_shards.merged_records_added = current_record_keys
-        .difference(&previous_record_keys)
-        .filter(|key| matches!(key, StaticRecordKey::Merged { .. }))
-        .count();
-    cache.static_shards.ordinary_records_removed = previous_record_keys
-        .difference(&current_record_keys)
-        .filter(|key| matches!(key, StaticRecordKey::Mesh { .. }))
-        .count();
-    cache.static_shards.merged_records_removed = previous_record_keys
-        .difference(&current_record_keys)
-        .filter(|key| matches!(key, StaticRecordKey::Merged { .. }))
-        .count();
 
     let ordinals = crate::usage::StaticOrdinalView::from_packed(&distant_statics);
     reconcile_usage_with_ordinals(usage_info, &ordinals, metrics);

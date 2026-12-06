@@ -20,7 +20,7 @@ use crate::{
 };
 
 use super::identity::ContentIdentityCollector;
-use super::metrics::{CacheMetadata, GenerationMetrics, TerrainReuseMode, summarize_terrain_file};
+use super::metrics::{CacheMetadata, GenerationMetrics, TerrainReuseMode};
 use super::projection::Projections;
 use super::state_db::{GenerationDiff, GenerationState};
 use super::storage::durable::SyncClass;
@@ -253,13 +253,7 @@ pub(super) fn prepare_terrain_stage<'a>(
         &gate_inputs,
     );
 
-    metrics.terrain.terrain_texture_count = inputs.texture_count();
     metrics.terrain.atlas_size = inputs.atlas_size();
-    metrics.terrain.logical_tile_size = inputs.logical_tile_size();
-    metrics.terrain.physical_tile_size = inputs.physical_tile_size();
-    metrics.terrain.tiles_per_row = inputs.tiles_per_row();
-    metrics.terrain.atlas_max_lod = inputs.atlas_max_lod();
-    metrics.terrain.material_size_xy = inputs.material_size_xy();
     metrics.terrain.estimated_control_texture_bytes = inputs.estimated_control_texture_bytes();
     metrics.terrain.estimated_source_atlas_bytes = inputs.estimated_source_atlas_bytes();
 
@@ -542,10 +536,6 @@ pub(super) fn publish_terrain_stage<'a>(
             let _stage_guard = info_span!("stage.write_terrain_package", report = true).entered();
             let (terrain_file, emitted_keys) =
                 assemble_reused_terrain_file(&plan, usage_info, &work, reused, &dirty_chunks, metrics)?;
-            let (mesh_count, vertex_count, triangle_count) = summarize_terrain_file(&terrain_file);
-            metrics.terrain.terrain_mesh_count = mesh_count;
-            metrics.terrain.terrain_mesh_vertex_count = vertex_count;
-            metrics.terrain.terrain_mesh_triangle_count = triangle_count;
 
             let images = match &dds {
                 TerrainDdsPlan::Carry(_) => None,
@@ -680,18 +670,14 @@ fn assemble_reused_terrain_file<'a>(
         results.extend(builder.build_all(&rebuild));
     }
     let set = assemble_terrain_mesh_set(results)?;
-    metrics.terrain.rebuilt_keys = bounded_keys(
-        rebuild.iter().map(|item| item.key),
-        &mut metrics.terrain.rebuilt_keys_truncated,
-    );
+    metrics.terrain.rebuilt_keys = bounded_keys(rebuild.iter().map(|item| item.key));
     Ok((plan.assemble_terrain_file(set.meshes), set.emitted_keys))
 }
 
 /// Bounded logical key list for observability, mirroring the unit report's truncation rule.
-fn bounded_keys(keys: impl Iterator<Item = TerrainMeshWorkKey>, truncated: &mut bool) -> Vec<TerrainMeshWorkKey> {
+fn bounded_keys(keys: impl Iterator<Item = TerrainMeshWorkKey>) -> Vec<TerrainMeshWorkKey> {
     let mut keys: Vec<_> = keys.collect();
     keys.sort_unstable();
-    *truncated = keys.len() > TERRAIN_KEY_REPORT_LIMIT;
     keys.truncate(TERRAIN_KEY_REPORT_LIMIT);
     keys
 }

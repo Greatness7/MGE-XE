@@ -97,42 +97,14 @@ pub struct StaticShardMetrics {
     pub written_shard_count: usize,
     /// Shard ids selected for fresh publication.
     pub written_shard_ids: Vec<u8>,
-    /// Ordinary owners selected by the complete dirty-owner closure.
-    pub dirty_mesh_count: usize,
     /// Merge cells selected by the complete dirty-owner closure.
     pub dirty_cell_count: usize,
-    /// Ordinary statics that ran the meshopt pipeline during this statics miss.
-    pub optimized_static_count: usize,
-    /// Ordinary statics whose prior post-optimize bounds allowed meshopt to be skipped.
-    pub skipped_optimize_static_count: usize,
-    /// Whether this miss began with a selective rather than full meshopt pass.
-    pub selective_optimize: bool,
     /// Geometry-independent merge groups planned globally.
     pub merge_groups_planned: usize,
     /// Merge groups whose geometry was built on the selected path.
     pub merge_groups_geometry_built: usize,
-    /// Ordinary records carried without repacking.
-    pub ordinary_records_carried: usize,
-    /// Ordinary records freshly packed.
-    pub ordinary_records_rebuilt: usize,
-    /// Ordinary records newly added to the assembly.
-    pub ordinary_records_added: usize,
-    /// Ordinary records removed from the assembly.
-    pub ordinary_records_removed: usize,
-    /// Merged records carried without rebuilding geometry.
-    pub merged_records_carried: usize,
-    /// Merged records freshly built and packed.
-    pub merged_records_rebuilt: usize,
-    /// Merged records newly added to the assembly.
-    pub merged_records_added: usize,
-    /// Merged records removed from the assembly.
-    pub merged_records_removed: usize,
-    /// Dirty shards whose committed bytes passed length, hash, and decode validation.
-    pub validated_shard_count: usize,
     /// Dirty shards decoded for positional key recovery and splicing.
     pub decoded_shard_count: usize,
-    /// Distinct merge LOD cache entries built by this run.
-    pub lod_cache_entries_built: usize,
 }
 
 /// Metrics captured while scanning plugins and usage data.
@@ -169,35 +141,10 @@ pub struct UsageMetrics {
 pub struct StaticMetrics {
     /// Number of intermediate statics produced before filtering.
     pub generated_static_count: usize,
-    /// Number of statics that survived the minimum-size filter (`0` on a static bundle cache hit).
-    pub after_size_filter_static_count: usize,
     /// Number of placed statics that survived merge processing (`0` on a static bundle cache hit).
     pub after_merge_static_count: usize,
     /// Exterior-reference merge simplification diagnostics (empty on a static bundle cache hit).
     pub merge_simplification: crate::MergeSimplificationMetrics,
-    /// Number of final serialized statics (`0` on a static bundle cache hit).
-    pub final_static_count: usize,
-    /// Total subset count across final serialized statics (`0` on a static bundle cache hit).
-    pub final_subset_count: usize,
-    /// Total vertex count across final serialized statics (`0` on a static bundle cache hit).
-    pub final_vertex_count: usize,
-    /// Total triangle count across final serialized statics (`0` on a static bundle cache hit).
-    pub final_triangle_count: usize,
-    /// Number of final synthetic merged-static records (`0` on a static bundle cache hit).
-    #[serde(default)]
-    pub merged_static_count: usize,
-    /// Total packed-vertex count in final merged-static records (`0` on a static bundle cache hit).
-    #[serde(default)]
-    pub merged_vertex_count: usize,
-    /// Total triangle count in final merged-static records (`0` on a static bundle cache hit).
-    #[serde(default)]
-    pub merged_triangle_count: usize,
-    /// Unique VB/IB payload bytes belonging to final ordinary static records.
-    #[serde(default)]
-    pub ordinary_static_geometry_bytes: u64,
-    /// Unique VB/IB payload bytes belonging to final merged-static records.
-    #[serde(default)]
-    pub merged_static_geometry_bytes: u64,
     /// Combined serialized byte size of all fixed static-mesh shards.
     pub static_meshes_serialized_size_bytes: u64,
 }
@@ -252,30 +199,12 @@ pub struct TerrainMetrics {
     pub atlas_span_y: i32,
     /// Number of terrain cells covered by the atlas layout.
     pub atlas_covered_cell_count: usize,
-    /// Number of terrain textures loaded into the texture cache.
-    pub terrain_texture_count: usize,
     /// Side length in pixels of `terrain_atlas.dds`.
     pub atlas_size: u32,
-    /// Logical source tile size in pixels inside `terrain_atlas.dds`.
-    pub logical_tile_size: u32,
-    /// Physical tile size in pixels, including gutters.
-    pub physical_tile_size: u32,
-    /// Number of atlas tiles per row.
-    pub tiles_per_row: u32,
-    /// Maximum source-atlas mip index physically present in `terrain_atlas.dds`.
-    pub atlas_max_lod: u32,
-    /// Material/control texture size in texels on X and Y.
-    pub material_size_xy: [u32; 2],
     /// Estimated control-texture memory footprint used by the rectangular guard.
     pub estimated_control_texture_bytes: u64,
     /// Estimated source-atlas memory footprint used by the rectangular guard report.
     pub estimated_source_atlas_bytes: u64,
-    /// Number of serialized terrain meshes in `terrain.bin`.
-    pub terrain_mesh_count: usize,
-    /// Total vertex count across serialized terrain meshes.
-    pub terrain_mesh_vertex_count: usize,
-    /// Total triangle count across serialized terrain meshes.
-    pub terrain_mesh_triangle_count: usize,
     /// Serialized byte size of `terrain.bin`.
     pub terrain_bin_size_bytes: u64,
     /// How the terrain mesh records for this run were produced.
@@ -291,10 +220,8 @@ pub struct TerrainMetrics {
     pub reused_records: usize,
     /// Clean work items that emitted no record before and still emit none.
     pub reused_absent_work_items: usize,
-    /// Rebuilt work keys, bounded for readability.
+    /// Rebuilt work keys, sorted and capped at the first 64; `rebuilt_work_items` has the full count.
     pub rebuilt_keys: Vec<TerrainMeshWorkKey>,
-    /// Whether `rebuilt_keys` omitted entries.
-    pub rebuilt_keys_truncated: bool,
     /// Whether the five height-independent DDS products were carried rather than rebuilt.
     pub dds_carried: bool,
     /// Whether the coarse whole-domain occlusion builder ran.
@@ -413,25 +340,6 @@ pub(super) fn summarize_merged_distant_statics(distant_statics: &crate::PackedDi
             (statics + 1, vertices + record_vertices, triangles + record_triangles)
         },
     )
-}
-
-/// Returns the exact packed VB/IB bytes represented by static vertex and triangle totals.
-pub(super) fn static_geometry_bytes(vertex_count: usize, triangle_count: usize) -> u64 {
-    (vertex_count as u64)
-        .saturating_mul(crate::mge_xe::distant_statics::STATIC_VERTEX_STRIDE as u64)
-        .saturating_add(
-            (triangle_count as u64).saturating_mul(3 * crate::mge_xe::distant_statics::INDEX_ELEMENT_SIZE as u64),
-        )
-}
-
-/// Returns `(mesh_count, vertex_count, triangle_count)` for a serialized terrain file.
-pub(super) fn summarize_terrain_file(terrain_file: &crate::mge_xe::distant_terrain::TerrainFile) -> (usize, usize, usize) {
-    terrain_file
-        .meshes
-        .iter()
-        .fold((0, 0, 0), |(meshes, vertices, triangles), mesh| {
-            (meshes + 1, vertices + mesh.vertices.len(), triangles + mesh.triangles.len())
-        })
 }
 
 #[cfg(test)]

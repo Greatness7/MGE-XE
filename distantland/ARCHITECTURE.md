@@ -321,16 +321,15 @@ Three complementary observability mechanisms:
   compare private-byte deltas between siblings; the working-set field is the process-lifetime high
   water mark as of close, not a per-stage or private-byte peak.
 - **`GenerationMetrics`** ([src/generation/metrics.rs](src/generation/metrics.rs)) — structured
-  per-stage counters (reference counts before/after each prune, static/subset/vertex/triangle
-  totals, merge-simplification target/cap/cache distributions, atlas family layout hits plus
-  carried/built page and byte counts, terrain sizes, and storage I/O accounting) plus
-  `CacheMetadata` recording each output's `OutputWriteDecision`
-  (`Written` / `SkippedUnchanged` / copy variants) and gate hit flags. The report is advisory and
-  developer-facing, so a counter earns its place either by having a reader — MGEXEgui reads
-  `gpu_memory`, and the incrementality and interruption suites assert on much of the
-  reuse accounting — or by answering a
-  question someone debugging a run actually asks, like the per-record carried/rebuilt/added/removed
-  breakdown. Byte tallies, wall-clock microseconds, and peak-memory estimates are not that: stage
+  per-stage counters (reference counts before/after each prune, merge-simplification
+  target/cap/cache distributions, atlas family layout hits plus carried/built page and byte counts,
+  terrain sizes, and storage I/O accounting) plus `CacheMetadata` recording each output's
+  `OutputWriteDecision` (`Written` / `SkippedUnchanged` / copy variants) and gate hit flags. The
+  report is advisory and developer-facing, so a counter earns its place either by having a reader —
+  MGEXEgui reads `gpu_memory`, and the incrementality and interruption suites assert on much of the
+  reuse accounting — or by answering a question someone debugging a run actually asks, like how
+  many references each prune removed. Output totals that nothing reads, such as vertex and triangle
+  counts, byte tallies, wall-clock microseconds, and peak-memory estimates, are not that: stage
   timings live in `TraceSummary.stage_timings`, and VFS sizes, dedupe stats, sizing aggregates, and
   unit-model counts are reported through `stage.*` span fields instead.
 - **`GenerationWarning`s** — stable-coded, human-readable warnings (e.g.
