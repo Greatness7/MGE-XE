@@ -454,9 +454,7 @@ fn annotate_generation_job_document(document: &mut toml_edit::DocumentMut) {
     let Some(settings) = generation["settings"].as_table_mut() else {
         return;
     };
-    settings
-        .decor_mut()
-        .set_prefix("\n# Settings for distant-land generation.\n");
+    settings.decor_mut().set_prefix("\n# Settings for distant-land generation.\n");
     annotate_table(settings, SETTINGS_KEY_COMMENTS);
 
     // Trails the other settings as its own sub-table because it is the last field of
