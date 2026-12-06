@@ -566,8 +566,6 @@ settings_save_blocked = "Les paramètres n'ont pas pu être enregistrés, la gé
 invalid_settings = "Ces paramètres ne permettent pas de générer les paysages distants : %{error}"
 job_read_failed = "Impossible de lire la table [generation] dans mgeXE.toml. Corrigez le fichier TOML avant d’enregistrer : %{error}"
 job_save_blocked_invalid = "Corrigez le TOML invalide dans mgeXE.toml avant d’enregistrer [generation]."
-legacy_job_notice = "Un ancien fichier distantland-job.json a été trouvé. Resélectionnez et enregistrez les paramètres de génération pour les déplacer dans mgeXE.toml."
-legacy_cleanup_failed = "Les nouveaux paramètres ont été enregistrés, mais l’ancien fichier de tâche n’a pas pu être supprimé : %{error}"
 plugin_sync_failed = "La liste des plugins n'a pas pu être lue depuis Morrowind.ini ; rien n'a été enregistré : %{error}"
 
 [generator.stages]

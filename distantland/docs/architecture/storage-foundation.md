@@ -145,7 +145,7 @@ One `WriterSession` owns the exclusive lock for `generate` and `ensure_generated
    inventory. Write and `sync_all` the whole `generation_state.bin` as the publication commit
    point.
 10. While still holding the lock, prune stale generator-owned outputs not in the new inventory,
-    including superseded version-13 journal/index/epoch evidence. Preserve unknown/user files and
+    including classic MGE XE's single-file `statics\static_meshes`. Preserve unknown/user files and
     log a bounded sample of unrecognized regular files encountered by the cleanup scans.
 11. Write the non-authoritative TOML generation report. It is generator-owned advisory output and
     is not added to the committed inventory.
@@ -205,14 +205,11 @@ Representative interruption points (exit code 42 when armed):
 | `after_state_invalidation` | after zeroing state magic |
 | `mid_terrain_dds` | before the first terrain DDS write, with earlier payloads already on disk |
 
-## Pruned superseded evidence
+## Pruned stale outputs
 
-After successful publication, owned cleanup removes:
-
-- superseded version-15 `static_meshes_00..31` shards
-- `commit_journal.bin`, `generation_index_a.bin`, `generation_index_b.bin`
-- `statics\static_meshes.e*`, `terrain.e*.bin`
-- `atlas_cache.bin` and other recognized legacy sidecars
+After successful publication, owned cleanup removes unlisted terrain payloads and companions,
+an unlisted `statics\usage.data`, classic MGE XE's single-file `statics\static_meshes`, and
+unlisted atlas pages. Files left by development builds before v0.20.0 are not recognized.
 
 Never delete `.writer.lock`. Preserve files outside exact generator-owned grammars.
 Post-publish cleanup scans only the `distantland` root, `statics`, and `statics\textures`. It is not

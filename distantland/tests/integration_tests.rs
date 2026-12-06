@@ -241,9 +241,6 @@ include_objects = ["special_ref"]
     assert_eq!(report["units"]["state"]["status"].as_str(), Some("absent"));
     let generation_state_path = output_root.join("distantland").join("generation_state.bin");
     assert!(generation_state_path.is_file());
-    assert!(!output_root.join("distantland").join("generation_index_a.bin").exists());
-    assert!(!output_root.join("distantland").join("generation_index_b.bin").exists());
-    assert!(!output_root.join("distantland").join("commit_journal.bin").exists());
 
     let outcome2 = distantland::ensure_generated(&job, &mut reporter).unwrap();
     assert!(matches!(outcome2, distantland::GenerationOutcome::AlreadyValid { .. }));

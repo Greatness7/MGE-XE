@@ -1,6 +1,5 @@
 //! Distant-land generation job integration for the owned `mgeXE.toml` namespace.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -48,8 +47,6 @@ pub struct JobLoad {
     pub error: Option<String>,
     /// Recoverable schema problems reported while loading.
     pub warnings: Vec<String>,
-    /// Whether the obsolete standalone JSON job still exists.
-    pub legacy_present: bool,
 }
 
 /// Location of the shared MGE-XE configuration document.
@@ -57,21 +54,14 @@ pub fn path(root: &Path) -> PathBuf {
     root.join(mge_config::FILE_NAME)
 }
 
-/// Location of the obsolete standalone generation job.
-pub fn legacy_path(root: &Path) -> PathBuf {
-    root.join("MGE3").join("distantland-job.json")
-}
-
 /// Reads the embedded job namespace without validating unrelated MGE-XE tables.
 pub fn load(root: &Path) -> JobLoad {
     let config_path = path(root);
-    let legacy_present = legacy_path(root).is_file();
     if !config_path.is_file() {
         return JobLoad {
             job: default_job(),
             error: None,
             warnings: Vec::new(),
-            legacy_present,
         };
     }
 
@@ -84,13 +74,11 @@ pub fn load(root: &Path) -> JobLoad {
                 .into_iter()
                 .map(|warning| format!("{}: {}", warning.path, warning.message))
                 .collect(),
-            legacy_present,
         },
         Err(error) => JobLoad {
             job: default_job(),
             error: Some(t!("generator.messages.job_read_failed", error = format!("{error:#}")).into_owned()),
             warnings: Vec::new(),
-            legacy_present,
         },
     }
 }
@@ -110,22 +98,9 @@ pub fn serialize_for_persist(job: &GenerationJob) -> Result<String> {
     serialize_generation_job_document(&persisted).context("serialize distant-land generation settings")
 }
 
-/// Removes the obsolete standalone JSON job after a successful embedded save.
-///
-/// # Errors
-///
-/// Returns an error when the legacy file exists but cannot be removed.
-pub fn remove_legacy(root: &Path) -> Result<bool> {
-    let path = legacy_path(root);
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).with_context(|| format!("remove obsolete {}", path.display())),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::SystemTime;
 
     use super::*;
@@ -136,7 +111,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let unique = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos();
             let root = std::env::temp_dir().join(format!("mge-gui-job-{name}-{unique}"));
-            fs::create_dir_all(root.join("MGE3")).unwrap();
+            fs::create_dir_all(&root).unwrap();
             Self(root)
         }
     }
@@ -148,14 +123,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_namespace_uses_defaults_without_reading_legacy_job() {
+    fn missing_namespace_uses_defaults() {
         let root = Root::new("missing");
         fs::write(path(&root.0), "schema_version = 1\n").unwrap();
-        fs::write(legacy_path(&root.0), "{not json").unwrap();
 
         let loaded = load(&root.0);
         assert!(loaded.error.is_none());
-        assert!(loaded.legacy_present);
         assert!(loaded.job.plugins.is_none());
         assert_eq!(loaded.job.settings.override_files, [PathBuf::from(DEFAULT_OVERRIDE_FILE)]);
     }
@@ -285,16 +258,5 @@ mod tests {
 
         // And it still round-trips back through the generator's own loader.
         assert_eq!(load(&root.0).job.plugins, job.plugins);
-    }
-
-    #[test]
-    fn successful_cleanup_removes_legacy_job_without_reading_it() {
-        let root = Root::new("legacy-cleanup");
-        let legacy = legacy_path(&root.0);
-        fs::write(&legacy, "{not json").unwrap();
-
-        assert!(remove_legacy(&root.0).unwrap());
-        assert!(!legacy.exists());
-        assert!(!remove_legacy(&root.0).unwrap());
     }
 }

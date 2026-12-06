@@ -17,7 +17,7 @@ use crate::output::{GENERATION_REPORT_NAME, MGE_DL_VERSION, OutputPaths};
 
 use super::capacity;
 use super::lock::{ExclusiveLockGuard, LockFile};
-use super::path::{self, is_superseded_output_path};
+use super::path;
 use super::state::{self, ArtifactValidation, CommittedState, RequiredArtifact};
 
 const WRITER_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
@@ -257,15 +257,10 @@ impl WriterSession {
         let keep: HashSet<&str> = committed.artifacts.iter().map(|entry| entry.relative_path.as_str()).collect();
         let mut report = PruneReport::default();
 
-        // Superseded evidence named by `is_superseded_output_path`, epoch-named terrain payloads,
-        // and any unlisted generator-owned terrain companions at the distantland root.
+        // Unlisted generator-owned terrain payloads and companions at the distantland root.
         for entry in files_in(&self.paths.distantland_dir) {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if is_superseded_output_path(&name) {
-                remove_file_if_exists(&entry.path())?;
-                continue;
-            }
             if path::TERRAIN_DDS_PATHS.contains(&name.as_ref()) || name == "terrain.bin" || name == "terrain_occlusion.bin" {
                 if !keep.contains(name.as_ref()) {
                     remove_file_if_exists(&entry.path())?;
@@ -281,15 +276,12 @@ impl WriterSession {
             report.record_unknown(name.into_owned());
         }
 
-        // Canonical static payload and epoch statics under statics\.
+        // Under statics\, an unlisted `usage.data` and the single-file `static_meshes` that classic
+        // MGE XE wrote.
         for entry in files_in(&self.paths.statics_dir) {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let relative = format!("statics\\{name}");
-            if is_superseded_output_path(&name) {
-                remove_file_if_exists(&entry.path())?;
-                continue;
-            }
             if matches!(name.as_ref(), "static_meshes" | "usage.data") {
                 if !keep.contains(relative.as_str()) {
                     remove_file_if_exists(&entry.path())?;

@@ -566,8 +566,6 @@ settings_save_blocked = "Настройки не удалось сохранит
 invalid_settings = "С этими настройками невозможно сгенерировать удалённый ландшафт: %{error}"
 job_read_failed = "Не удалось прочитать таблицу [generation] в mgeXE.toml. Исправьте файл TOML перед сохранением: %{error}"
 job_save_blocked_invalid = "Перед сохранением [generation] исправьте неверный TOML в mgeXE.toml."
-legacy_job_notice = "Найден старый файл distantland-job.json. Повторно выберите и сохраните настройки генерации, чтобы перенести их в mgeXE.toml."
-legacy_cleanup_failed = "Новые настройки сохранены, но старый файл задания удалить не удалось: %{error}"
 plugin_sync_failed = "Не удалось прочитать список плагинов из Morrowind.ini, поэтому ничего не сохранено: %{error}"
 
 [generator.stages]

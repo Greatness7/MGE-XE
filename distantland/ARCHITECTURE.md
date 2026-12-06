@@ -278,9 +278,8 @@ same canonical paths.
 No legacy `world`, `world.dds`, or `world_n.dds` files are emitted. Geometry-informed texture
 sizing publishes no report of its own: the decisions reach output only through atlas dimensions,
 and the run's proposed-reduction count is visible on the `stage.analyze_texture_density` span. An older tree is never adopted as cache: after a successful
-publication, superseded journal/index/epoch evidence and cleanup targets are pruned. This includes
-the former JSON observability files, but cleanup happens only on a real publication, not an
-already-valid no-op.
+publication, stale generator-owned outputs are pruned. Cleanup happens only on a real publication,
+not an already-valid no-op.
 
 ## Caching and incremental rebuilds (summary)
 

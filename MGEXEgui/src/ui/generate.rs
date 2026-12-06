@@ -421,16 +421,14 @@ impl GuiApp {
         }
     }
 
-    fn persist_generator_job(&mut self, generation_job: &GenerationJob) -> Result<Option<String>> {
+    fn persist_generator_job(&mut self, generation_job: &GenerationJob) -> Result<()> {
         if self.job_writes_disabled {
             bail!("{}", t!("generator.messages.job_save_blocked_invalid"));
         }
         let document = job::serialize_for_persist(generation_job)?;
         self.store.save_generation_job(&document)?;
         self.job = generation_job.clone();
-        Ok(job::remove_legacy(self.store.root())
-            .err()
-            .map(|error| t!("generator.messages.legacy_cleanup_failed", error = format!("{error:#}")).into_owned()))
+        Ok(())
     }
 
     /// Save the settings, derive the run job, and spawn the worker. The
@@ -442,13 +440,9 @@ impl GuiApp {
         let root = self.store.root().to_owned();
 
         // Persist first; a save failure aborts the run.
-        match self.persist_generator_job(&generator.job) {
-            Ok(Some(warning)) => self.set_warning(warning),
-            Ok(None) => {}
-            Err(error) => {
-                generator.error = t!("generator.messages.settings_save_blocked", error = format!("{error:#}")).into_owned();
-                return;
-            }
+        if let Err(error) = self.persist_generator_job(&generator.job) {
+            generator.error = t!("generator.messages.settings_save_blocked", error = format!("{error:#}")).into_owned();
+            return;
         }
 
         // Pin generation to the install the GUI is editing so the VFS resolves the

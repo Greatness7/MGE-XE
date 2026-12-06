@@ -16,17 +16,12 @@ fn superseded_version_tree_is_rebuilt_and_its_owned_artifacts_pruned() {
     let job = hermetic_generation_job(&inputs, &output_root);
     let paths = OutputPaths::new(&output_root);
 
-    // Plant superseded version-13 evidence before the first v16 publication.
+    // Plant a version-13 tree, with classic MGE XE's single-file statics, before the first publication.
     fs::create_dir_all(&paths.distantland_dir).unwrap();
     fs::create_dir_all(&paths.statics_dir).unwrap();
     fs::write(&paths.version_path, [13]).unwrap();
-    fs::write(paths.distantland_dir.join("commit_journal.bin"), b"journal").unwrap();
-    fs::write(paths.distantland_dir.join("generation_index_a.bin"), b"index-a").unwrap();
-    fs::write(paths.distantland_dir.join("generation_index_b.bin"), b"index-b").unwrap();
-    fs::write(paths.statics_dir.join("static_meshes.e000001"), b"epoch-static").unwrap();
-    fs::write(paths.statics_dir.join("static_meshes_00"), b"version-15-static").unwrap();
+    fs::write(paths.statics_dir.join("static_meshes"), b"classic-static").unwrap();
     fs::write(paths.statics_dir.join("static_meshes_999"), b"stray-static").unwrap();
-    fs::write(paths.distantland_dir.join("terrain.e000001.bin"), b"epoch-terrain").unwrap();
     fs::write(paths.distantland_dir.join("leftover_noise.bin"), b"keep").unwrap();
     fs::write(paths.atlas_texture_dir.join("user_keep_me.txt"), b"keep").unwrap_or_else(|_| {
         fs::create_dir_all(&paths.atlas_texture_dir).unwrap();
@@ -39,12 +34,7 @@ fn superseded_version_tree_is_rebuilt_and_its_owned_artifacts_pruned() {
     // The older tree is rebuilt outright, never adopted: no shard is carried forward.
     assert_eq!(report.report.cache.static_shards.carried_shard_count, 0);
     assert_eq!(report.report.cache.static_shards.written_shard_count, STATIC_MESH_SHARD_COUNT);
-    assert!(!paths.distantland_dir.join("commit_journal.bin").exists());
-    assert!(!paths.distantland_dir.join("generation_index_a.bin").exists());
-    assert!(!paths.distantland_dir.join("generation_index_b.bin").exists());
-    assert!(!paths.statics_dir.join("static_meshes.e000001").exists());
-    assert!(!paths.statics_dir.join("static_meshes_00").exists());
-    assert!(!paths.distantland_dir.join("terrain.e000001.bin").exists());
+    assert!(!paths.statics_dir.join("static_meshes").exists());
     assert!(paths.distantland_dir.join("leftover_noise.bin").is_file());
     assert!(paths.statics_dir.join("static_meshes_999").is_file());
     assert!(paths.atlas_texture_dir.join("user_keep_me.txt").is_file());

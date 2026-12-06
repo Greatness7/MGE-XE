@@ -23,7 +23,7 @@ use crate::{
 const STATUS_LIFETIME: Duration = Duration::from_secs(5);
 
 /// What a load of the settings and the generation job leaves for the toast: the
-/// settings warnings, then the job's, then the legacy-job notice.
+/// settings warnings, then the job's.
 pub(crate) fn load_warnings(store: &SettingsStore, job_load: &job::JobLoad) -> Vec<String> {
     let mut warnings = store
         .warnings()
@@ -31,9 +31,6 @@ pub(crate) fn load_warnings(store: &SettingsStore, job_load: &job::JobLoad) -> V
         .map(|warning| format!("{}: {}", warning.path, warning.message))
         .collect::<Vec<_>>();
     warnings.extend(job_load.warnings.iter().cloned());
-    if job_load.legacy_present {
-        warnings.push(t!("generator.messages.legacy_job_notice").into_owned());
-    }
     warnings
 }
 

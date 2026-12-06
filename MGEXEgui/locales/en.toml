@@ -548,8 +548,6 @@ settings_save_blocked = "Settings could not be saved, so generation did not star
 invalid_settings = "These settings cannot generate distant land: %{error}"
 job_read_failed = "The [generation] table in mgeXE.toml could not be read. Fix the TOML file before saving: %{error}"
 job_save_blocked_invalid = "Fix the invalid TOML in mgeXE.toml before saving [generation]."
-legacy_job_notice = "A legacy distantland-job.json was found. Reselect and save the generation settings to move them into mgeXE.toml."
-legacy_cleanup_failed = "The new settings were saved, but the legacy job file could not be removed: %{error}"
 plugin_sync_failed = "The plugin list could not be read from Morrowind.ini, so nothing was saved: %{error}"
 
 [generator.stages]

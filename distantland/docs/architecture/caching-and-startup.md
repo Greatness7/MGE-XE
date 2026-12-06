@@ -58,7 +58,7 @@ sequence below). A no-op is not free even though it writes nothing.
    recorded write against the inventory about to be published. Then encode and durably write the
    complete `generation_state.bin` at the publication boundary.
 5. Write the non-authoritative generation report. It is absent from the committed inventory.
-6. Prune superseded owned files (including version-13 evidence). Prune failures produce warnings.
+6. Prune stale owned files. Prune failures produce warnings.
    Preserve unrecognized regular files and report them with a bounded path sample.
 7. Routine-validate under the exclusive lock.
 8. Release the lock.

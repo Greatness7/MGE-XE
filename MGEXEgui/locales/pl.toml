@@ -566,8 +566,6 @@ settings_save_blocked = "Nie udało się zapisać ustawień, więc generowanie n
 invalid_settings = "Te ustawienia nie pozwalają wygenerować odległego terenu: %{error}"
 job_read_failed = "Nie można odczytać tabeli [generation] w mgeXE.toml. Popraw plik TOML przed zapisaniem: %{error}"
 job_save_blocked_invalid = "Przed zapisaniem tabeli [generation] popraw nieprawidłowy TOML w mgeXE.toml."
-legacy_job_notice = "Znaleziono stary plik distantland-job.json. Wybierz ponownie i zapisz ustawienia generowania, aby przenieść je do mgeXE.toml."
-legacy_cleanup_failed = "Nowe ustawienia zapisano, ale nie udało się usunąć starego pliku zadania: %{error}"
 plugin_sync_failed = "Nie udało się odczytać listy wtyczek z Morrowind.ini, więc nic nie zapisano: %{error}"
 
 [generator.stages]
