@@ -692,6 +692,10 @@ fn run_generation(
         &mut warnings,
         &mut identities,
     )?;
+    // `projections` holds an entry for every dedicated grass placement, about a gigabyte on
+    // grass-heavy load orders. Nothing reads it after terrain preparation, so free it before the
+    // atlas and statics stages reach their peak.
+    drop(projections);
 
     let diff = run_stage(GenerationStage::ComputeUnitDiff, reporter, || {
         let _stage_guard = info_span!(
