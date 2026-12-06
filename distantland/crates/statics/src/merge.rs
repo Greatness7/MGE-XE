@@ -17,6 +17,7 @@ use crate::model::{
     update_bounds_with_context,
 };
 use crate::usage::{DistantReference, SourceId, StableRefKey, UsageInfo};
+use distantland_foundation::record_key::StaticRecordKey;
 
 /// Log2 spacing between adjacent LOD-ladder error levels (0.5 = a ratio of sqrt(2)).
 const LOD_LADDER_LOG2_STEP: f32 = 0.5;
@@ -38,14 +39,17 @@ struct MergeGroup<'a> {
 }
 
 impl MergeGroup<'_> {
-    /// Renders the synthetic static id for this group.
-    fn synthetic_id(&self) -> String {
-        distantland_foundation::record_key::StaticRecordKey::Merged {
+    fn record_key(&self) -> StaticRecordKey {
+        StaticRecordKey::Merged {
             cell_x: self.cell_x,
             cell_y: self.cell_y,
             group_idx: u32::try_from(self.group_idx).expect("merge group index exceeds u32"),
         }
-        .render()
+    }
+
+    /// Renders the synthetic static id for this group.
+    fn synthetic_id(&self) -> String {
+        self.record_key().render()
     }
 
     fn cell(&self) -> (i32, i32) {
@@ -275,14 +279,8 @@ pub struct MergePlan<'a> {
 
 impl MergePlan<'_> {
     /// Returns every planned synthetic record key in deterministic group order.
-    pub fn merged_record_keys(&self) -> impl Iterator<Item = distantland_foundation::record_key::StaticRecordKey> + '_ {
-        self.groups
-            .iter()
-            .map(|group| distantland_foundation::record_key::StaticRecordKey::Merged {
-                cell_x: group.cell_x,
-                cell_y: group.cell_y,
-                group_idx: u32::try_from(group.group_idx).expect("merge group index exceeds u32"),
-            })
+    pub fn merged_record_keys(&self) -> impl Iterator<Item = StaticRecordKey> + '_ {
+        self.groups.iter().map(MergeGroup::record_key)
     }
 
     pub fn group_count(&self) -> usize {
@@ -467,11 +465,12 @@ const MERGE_GEOMETRY_BATCH_GROUPS: usize = 256;
 /// per-record function, and the final map is re-sorted into shard-major key order afterwards.
 /// Groups whose geometry came out empty are dropped rather than packed.
 ///
+/// `subterrain_cull`, when present, removes merged triangles that sit entirely below the terrain
+/// surface. It applies to merged geometry only; ordinary instanced records are untouched.
+///
 /// # Panics
 ///
 /// Panics if a member's static ID is missing from `distant_statics`.
-/// `subterrain_cull`, when present, removes merged triangles that sit entirely below the terrain
-/// surface. It applies to merged geometry only; ordinary instanced records are untouched.
 pub fn build_merge_geometry(
     plan: &MergePlan<'_>,
     cells: &CellFilter,

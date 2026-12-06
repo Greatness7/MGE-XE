@@ -15,7 +15,7 @@ pub struct BindingDelta {
     pub unchanged: usize,
 }
 
-pub(crate) fn cached_uv_map(uv_bounds: &[CachedUvBound]) -> HashMap<String, (usize, UvBound)> {
+pub(crate) fn cached_uv_map(uv_bounds: &[CachedUvBound]) -> FrameMap {
     uv_bounds
         .iter()
         .map(|uv| {
@@ -35,11 +35,8 @@ pub(crate) fn cached_uv_map(uv_bounds: &[CachedUvBound]) -> HashMap<String, (usi
         .collect()
 }
 
-/// Canonically fingerprints the source-texture-to-atlas bindings consumed by UV lowering.
-pub(crate) fn atlas_binding_digest(
-    opaque_map: &HashMap<String, (usize, UvBound)>,
-    alpha_map: &HashMap<String, (usize, UvBound)>,
-) -> [u8; 32] {
+/// Fingerprints the source-texture-to-atlas bindings consumed by UV lowering, independent of map order.
+pub(crate) fn atlas_binding_digest(opaque_map: &FrameMap, alpha_map: &FrameMap) -> [u8; 32] {
     let mut entries = Vec::with_capacity(opaque_map.len() + alpha_map.len());
     entries.extend(opaque_map.iter().map(|(key, value)| (0u8, key, value)));
     entries.extend(alpha_map.iter().map(|(key, value)| (1u8, key, value)));
@@ -73,8 +70,8 @@ pub(crate) fn atlas_binding_digest(
 /// which indicates stale or malformed atlas cache data.
 pub(crate) fn update_uv_bounds_from_maps(
     distant_statics: &mut DistantStatics,
-    opaque_map: &HashMap<String, (usize, UvBound)>,
-    alpha_map: &HashMap<String, (usize, UvBound)>,
+    opaque_map: &FrameMap,
+    alpha_map: &FrameMap,
     vfs: &Vfs,
 ) -> anyhow::Result<()> {
     for ds in distant_statics.values_mut() {
@@ -87,7 +84,7 @@ pub(crate) fn update_uv_bounds_from_maps(
             if subset.has_uv_controller {
                 continue;
             }
-            let (atlas_kind, map) = if subset.has_alpha() {
+            let (atlas_kind, map) = if subset.has_alpha {
                 ("alpha", alpha_map)
             } else {
                 ("opaque", opaque_map)
@@ -114,7 +111,7 @@ pub(crate) fn update_uv_bounds_from_maps(
     Ok(())
 }
 
-pub(crate) fn map_to_cached_bounds(map: &HashMap<String, (usize, UvBound)>) -> Vec<CachedUvBound> {
+pub(crate) fn map_to_cached_bounds(map: &FrameMap) -> Vec<CachedUvBound> {
     let mut entries: Vec<_> = map
         .iter()
         .map(|(key, &(page, bound))| CachedUvBound {
@@ -132,42 +129,42 @@ pub(crate) fn map_to_cached_bounds(map: &HashMap<String, (usize, UvBound)>) -> V
 
 /// Compares binding relations by page and raw `f32` bits.
 pub(crate) fn binding_delta(previous: &[CachedUvBound], current: &[CachedUvBound]) -> BindingDelta {
-    let mut result = BindingDelta::default();
+    let mut delta = BindingDelta::default();
     let mut previous_index = 0;
     let mut current_index = 0;
     while previous_index < previous.len() || current_index < current.len() {
         match (previous.get(previous_index), current.get(current_index)) {
             (Some(old), Some(new)) => match old.path.cmp(&new.path) {
                 std::cmp::Ordering::Less => {
-                    result.removed.push(old.path.clone());
+                    delta.removed.push(old.path.clone());
                     previous_index += 1;
                 }
                 std::cmp::Ordering::Greater => {
-                    result.added.push(new.path.clone());
+                    delta.added.push(new.path.clone());
                     current_index += 1;
                 }
                 std::cmp::Ordering::Equal => {
                     if binding_bits_equal(old, new) {
-                        result.unchanged += 1;
+                        delta.unchanged += 1;
                     } else {
-                        result.changed.push(new.path.clone());
+                        delta.changed.push(new.path.clone());
                     }
                     previous_index += 1;
                     current_index += 1;
                 }
             },
             (Some(old), None) => {
-                result.removed.push(old.path.clone());
+                delta.removed.push(old.path.clone());
                 previous_index += 1;
             }
             (None, Some(new)) => {
-                result.added.push(new.path.clone());
+                delta.added.push(new.path.clone());
                 current_index += 1;
             }
             (None, None) => break,
         }
     }
-    result
+    delta
 }
 
 fn binding_bits_equal(left: &CachedUvBound, right: &CachedUvBound) -> bool {

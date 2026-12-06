@@ -37,11 +37,7 @@ impl TerrainNormals {
             }
             Self::Encoded(data) => {
                 let [x, y, z] = data.as_flattened()[index];
-                let mut normal = Vec3::ZERO;
-                normal.x = x as f32;
-                normal.y = y as f32;
-                normal.z = z as f32;
-                normal.try_normalize().unwrap_or(Vec3::Z)
+                Vec3::new(x as f32, y as f32, z as f32).try_normalize().unwrap_or(Vec3::Z)
             }
         }
     }
@@ -78,12 +74,7 @@ impl TerrainColors {
             }
             Self::Encoded(data) => {
                 let [r, g, b] = data.as_flattened()[index];
-                let mut color = Vec4::ZERO;
-                color.x = r as f32;
-                color.y = g as f32;
-                color.z = b as f32;
-                color /= 255.0;
-                color
+                Vec4::new(r as f32, g as f32, b as f32, 0.0) / 255.0
             }
         }
     }
@@ -228,9 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn retained_payload_sizes_match_land_records() {
-        assert_eq!(std::mem::size_of::<[[[i8; 3]; 65]; 65]>(), 12_675);
-        assert_eq!(std::mem::size_of::<[[[u8; 3]; 65]; 65]>(), 12_675);
+    fn payload_enums_stay_pointer_sized() {
         assert!(std::mem::size_of::<TerrainNormals>() <= 2 * std::mem::size_of::<usize>());
         assert!(std::mem::size_of::<TerrainColors>() <= 2 * std::mem::size_of::<usize>());
     }

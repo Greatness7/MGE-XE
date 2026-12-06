@@ -1,3 +1,4 @@
+use super::reconcile::{contains, intersects, reservation_dimensions, reservation_offset, usable_rect};
 use super::*;
 
 pub(crate) fn build_fingerprint_entries(
@@ -47,7 +48,6 @@ pub(crate) type ValidatedAtlasPrior = AtlasTextureSet<Option<CachedAtlasFamily>>
 ///
 /// Source hashes may differ: they select page dirt after structural validation.
 pub(crate) fn validate_cache(
-    _textures: &AtlasTextureSet<IndexSet<String>>,
     plan: &SizingPlan,
     dedupe_mode: TextureDedupeMode,
     gpu_max: u32,
@@ -207,20 +207,11 @@ fn validate_family(domain: &str, family: &CachedAtlasFamily, shared: &AtlasShare
         return None;
     }
     for page in &family.pages {
-        if page.width == 0
-            || page.height == 0
-            || page.width > shared.gpu_max
+        if page.width > shared.gpu_max
             || page.height > shared.gpu_max
             || !page.width.is_power_of_two()
             || !page.height.is_power_of_two()
-            || page
-                .width
-                .checked_sub(shared.border_padding.checked_mul(2)?)
-                .is_none_or(|value| value == 0)
-            || page
-                .height
-                .checked_sub(shared.border_padding.checked_mul(2)?)
-                .is_none_or(|value| value == 0)
+            || usable_rect(page.width, page.height, shared.border_padding).is_err()
         {
             trace!(domain, "Atlas cache page dimensions are invalid, invalidating");
             return None;
@@ -235,24 +226,10 @@ fn validate_family(domain: &str, family: &CachedAtlasFamily, shared: &AtlasShare
         }
         previous_slot_id = Some(slot.slot_id);
         let page = family.pages.get(slot.page_id as usize)?;
-        let usable = CachedAtlasRect {
-            x: shared.border_padding,
-            y: shared.border_padding,
-            width: page.width - shared.border_padding * 2,
-            height: page.height - shared.border_padding * 2,
-        };
-        let offset = shared.texture_extrusion.checked_add(shared.texture_padding / 2)?;
-        let twice_extrusion = shared.texture_extrusion.checked_mul(2)?;
-        let required_width = slot
-            .destination
-            .width
-            .checked_add(shared.texture_padding)?
-            .checked_add(twice_extrusion)?;
-        let required_height = slot
-            .destination
-            .height
-            .checked_add(shared.texture_padding)?
-            .checked_add(twice_extrusion)?;
+        let usable = usable_rect(page.width, page.height, shared.border_padding).ok()?;
+        let offset = reservation_offset(shared).ok()?;
+        let (required_width, required_height) =
+            reservation_dimensions(slot.destination.width, slot.destination.height, shared).ok()?;
         if slot.rotated
             || !rect_within_rect(&slot.reserved_rect, &usable)
             || !rect_within_rect(&slot.destination, &slot.reserved_rect)
@@ -297,7 +274,7 @@ fn validate_family(domain: &str, family: &CachedAtlasFamily, shared: &AtlasShare
 
     for (index, left) in family.slots.iter().enumerate() {
         for right in &family.slots[index + 1..] {
-            if left.page_id == right.page_id && rects_overlap(&left.reserved_rect, &right.reserved_rect) {
+            if left.page_id == right.page_id && intersects(&left.reserved_rect, &right.reserved_rect) {
                 trace!(domain, "Atlas cache reservations overlap, invalidating");
                 return None;
             }
@@ -334,34 +311,5 @@ fn rect_within(rect: &CachedAtlasRect, width: u32, height: u32) -> bool {
 }
 
 fn rect_within_rect(inner: &CachedAtlasRect, outer: &CachedAtlasRect) -> bool {
-    inner.width > 0
-        && inner.height > 0
-        && inner.x >= outer.x
-        && inner.y >= outer.y
-        && inner
-            .x
-            .checked_add(inner.width)
-            .zip(outer.x.checked_add(outer.width))
-            .is_some_and(|(inner_right, outer_right)| inner_right <= outer_right)
-        && inner
-            .y
-            .checked_add(inner.height)
-            .zip(outer.y.checked_add(outer.height))
-            .is_some_and(|(inner_bottom, outer_bottom)| inner_bottom <= outer_bottom)
-}
-
-fn rects_overlap(left: &CachedAtlasRect, right: &CachedAtlasRect) -> bool {
-    let Some(left_right) = left.x.checked_add(left.width) else {
-        return true;
-    };
-    let Some(left_bottom) = left.y.checked_add(left.height) else {
-        return true;
-    };
-    let Some(right_edge) = right.x.checked_add(right.width) else {
-        return true;
-    };
-    let Some(right_bottom) = right.y.checked_add(right.height) else {
-        return true;
-    };
-    !(left.x >= right_edge || right.x >= left_right || left.y >= right_bottom || right.y >= left_bottom)
+    inner.width > 0 && inner.height > 0 && contains(outer, inner)
 }

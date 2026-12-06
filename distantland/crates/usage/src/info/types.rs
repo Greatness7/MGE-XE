@@ -122,6 +122,8 @@ fn normalized_filename(path: &Path) -> Option<String> {
 
 /// A mapping of stable source identity and source-local index to a distant reference.
 pub type References<'a> = IndexMap<StableRefKey, DistantReference<'a>>;
+/// The key of the exterior world space in [`UsageInfo::cells`]. Interior cells use their names.
+pub const EXTERIOR_CELL: &str = "\0";
 pub use distantland_formats::world::LAND_CELL_SIZE;
 /// The maximum height a triangle can protrude above the terrain to be considered buried.
 pub const MAX_EXPOSED_HEIGHT_THRESHOLD: f32 = 96.0;
@@ -252,7 +254,7 @@ pub struct UsageInfo<'a> {
     pub door_meshes: HashSet<&'a str>,
     /// The maximum scale at which each mesh is found in the world.
     pub mesh_scale_maximums: HashMap<&'a str, f32>,
-    /// Placed references mapped by their cell identifier. Exterior references are under `"\\0"`.
+    /// Placed references mapped by their cell identifier. Exterior references are under [`EXTERIOR_CELL`].
     pub cells: IndexMap<String, References<'a>>,
     /// Decoded exterior LAND cells (heights, normals, colors, texture assignments).
     ///
@@ -390,18 +392,18 @@ impl<'a> UsageInfo<'a> {
     }
 
     pub fn exterior_references(&self) -> Option<&References<'a>> {
-        self.cells.get("\0")
+        self.cells.get(EXTERIOR_CELL)
     }
 
     pub fn exterior_references_mut(&mut self) -> &mut References<'a> {
-        if !self.cells.contains_key("\0") {
-            self.cells.insert("\0".to_string(), References::default());
+        if !self.cells.contains_key(EXTERIOR_CELL) {
+            self.cells.insert(EXTERIOR_CELL.to_string(), References::default());
         }
-        self.cells.get_mut("\0").expect("exterior references")
+        self.cells.get_mut(EXTERIOR_CELL).expect("exterior references")
     }
 
     pub fn interior_cells(&self) -> impl Iterator<Item = (&String, &References<'a>)> {
-        self.cells.iter().filter(|(name, _)| *name != "\0")
+        self.cells.iter().filter(|(name, _)| *name != EXTERIOR_CELL)
     }
 
     pub fn total_references_count(&self) -> usize {
@@ -409,7 +411,7 @@ impl<'a> UsageInfo<'a> {
     }
 
     pub fn exterior_references_count(&self) -> usize {
-        self.cells.get("\0").map_or(0, |references| references.len())
+        self.exterior_references().map_or(0, |references| references.len())
     }
 
     /// Returns the terrain control clip result, if any clip was applied.

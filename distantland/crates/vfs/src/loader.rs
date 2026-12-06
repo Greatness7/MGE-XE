@@ -48,21 +48,14 @@ impl Vfs {
             None => find_morrowind_ini()?,
         };
 
-        let explicit_data_dirs = options.data_dirs.as_deref();
-        let data_dirs = resolve_data_dirs(&ini_path, explicit_data_dirs)?;
+        let data_dirs = resolve_data_dirs(&ini_path, options.data_dirs.as_deref())?;
 
         let active_plugins = match options.plugins.as_deref() {
             Some(plugins) => resolve_selected_plugins(plugins, &data_dirs)?,
-            None => match explicit_data_dirs {
-                Some(_) => parse_morrowind_game_files_with_data_dirs(&ini_path, &data_dirs)?,
-                None => parse_morrowind_game_files(&ini_path)?,
-            },
+            None => parse_morrowind_game_files_with_data_dirs(&ini_path, &data_dirs)?,
         };
 
-        let archive_paths = match explicit_data_dirs {
-            Some(_) => parse_morrowind_archive_files_with_data_dirs(&ini_path, &data_dirs)?,
-            None => parse_morrowind_archive_files(&ini_path)?,
-        };
+        let archive_paths = parse_morrowind_archive_files(&ini_path, &data_dirs)?;
 
         let archives = load_bsa_archives(&archive_paths);
 
@@ -142,6 +135,14 @@ fn resolve_data_dirs(ini_path: &Path, configured: Option<&[PathBuf]>) -> Result<
     }
 }
 
+/// Returns whether `plugin` has the `.esm` or `.esp` extension that Morrowind plugins use.
+pub fn has_plugin_extension(plugin: &Path) -> bool {
+    plugin
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("esm") || ext.eq_ignore_ascii_case("esp"))
+}
+
 /// Resolves an explicit plugin list to absolute paths, deduplicating by filename.
 ///
 /// Bare filenames are resolved against `data_dirs` (highest-priority directory wins).
@@ -157,10 +158,7 @@ pub fn resolve_selected_plugins(plugins: &[PathBuf], data_dirs: &[PathBuf]) -> R
 
     for plugin in plugins {
         ensure!(
-            plugin
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("esm") || ext.eq_ignore_ascii_case("esp")),
+            has_plugin_extension(plugin),
             "Selected plugin must have .esm or .esp extension: {}",
             plugin.display()
         );
@@ -239,10 +237,10 @@ fn index_bsa_archives(maps: &mut DirectoryMaps, archives: &[LoadedBsa]) {
             let normalized = normalize(&entry_name_lossy);
             let normalized = trim_normalized_prefix(&normalized, "data files\\");
 
-            let (asset_dir, asset_key) = if let Some(asset_key) = normalized.strip_prefix("meshes\\") {
-                ("meshes", asset_key)
+            let (map, asset_key) = if let Some(asset_key) = normalized.strip_prefix("meshes\\") {
+                (&mut maps.meshes, asset_key)
             } else if let Some(asset_key) = normalized.strip_prefix("textures\\") {
-                ("textures", asset_key)
+                (&mut maps.textures, asset_key)
             } else {
                 continue;
             };
@@ -251,16 +249,7 @@ fn index_bsa_archives(maps: &mut DirectoryMaps, archives: &[LoadedBsa]) {
                 archive_index,
                 entry_name: entry_name.to_vec(),
             };
-
-            match asset_dir {
-                "meshes" => {
-                    maps.meshes.insert_normalized(asset_key.to_owned(), source);
-                }
-                "textures" => {
-                    maps.textures.insert_normalized(asset_key.to_owned(), source);
-                }
-                _ => unreachable!(),
-            }
+            map.insert_normalized(asset_key.to_owned(), source);
         }
     }
 }

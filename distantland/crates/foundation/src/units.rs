@@ -111,7 +111,7 @@ pub struct TerrainMeshWorkKey {
     pub cells_per_side: u32,
 }
 
-/// Renders a unit coordinate as legacy display text: `{x},{y}` with no whitespace.
+/// Renders a unit coordinate as `{x},{y}` with no whitespace.
 ///
 /// Domain digests and human-facing dirty-key reports use this exact form.
 pub fn write_coordinate_display(f: &mut std::fmt::Formatter<'_>, x: i32, y: i32) -> std::fmt::Result {
@@ -148,13 +148,9 @@ pub fn overlapping_absolute_chunks(start_cell_x: i32, start_cell_y: i32, cells_p
         TerrainChunkUnitKey::from_cell(TerrainCellUnitKey::new(start_cell_x, start_cell_y)),
         TerrainChunkUnitKey::from_cell(TerrainCellUnitKey::new(start_cell_x + span - 1, start_cell_y + span - 1)),
     );
-    let mut chunks = Vec::new();
-    for x in first.x..=last.x {
-        for y in first.y..=last.y {
-            chunks.push(TerrainChunkUnitKey::new(x, y));
-        }
-    }
-    chunks
+    (first.x..=last.x)
+        .flat_map(|x| (first.y..=last.y).map(move |y| TerrainChunkUnitKey::new(x, y)))
+        .collect()
 }
 
 /// A value with a stable, platform-independent canonical byte representation.

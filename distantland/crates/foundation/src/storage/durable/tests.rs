@@ -29,7 +29,7 @@ fn durable_bytes_return_exact_length_and_hash() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("artifact.bin");
     let bytes = b"durable phase two bytes";
-    let mut sink = DurableSink::create(&path, 64 * 1024, SyncClass::SmallArtifact).unwrap();
+    let mut sink = DurableSink::create(&path, SyncClass::SmallArtifact).unwrap();
     sink.write_all(bytes).unwrap();
     let SinkFinish::Synced(result) = sink.finish().unwrap() else {
         panic!("small artifacts must sync at finish");
@@ -61,7 +61,7 @@ fn only_the_payload_class_defers_its_sync() {
 fn expect_synced_rejects_a_deferring_class() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("payload.bin");
-    let mut sink = DurableSink::create(&path, 64, SyncClass::Payload).unwrap();
+    let mut sink = DurableSink::create(&path, SyncClass::Payload).unwrap();
     sink.write_all(b"bytes").unwrap();
     let error = expect_synced(sink.finish().unwrap()).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::Other);
@@ -84,7 +84,7 @@ fn deferred_finish_flushes_without_syncing() {
 fn pending_durable_barrier_sync_makes_the_payload_durable() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("payload.bin");
-    let mut sink = DurableSink::create(&path, 64, SyncClass::Payload).unwrap();
+    let mut sink = DurableSink::create(&path, SyncClass::Payload).unwrap();
     sink.write_all(b"barrier bytes").unwrap();
     let SinkFinish::Deferred { result, target } = sink.finish().unwrap() else {
         panic!("payload class must defer its sync");

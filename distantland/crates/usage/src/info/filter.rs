@@ -147,7 +147,7 @@ impl<'a> UsageInfo<'a> {
 
     /// Removes exterior references whose cell coordinates fall outside the given bounds.
     fn clip_exterior_references_to_region(&mut self, min_x: i32, min_y: i32, max_x: i32, max_y: i32) {
-        if let Some(references) = self.cells.get_mut("\0") {
+        if let Some(references) = self.cells.get_mut(EXTERIOR_CELL) {
             references.retain(|_, reference| {
                 let (cx, cy) = reference.cell_coords();
                 cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y
@@ -164,7 +164,7 @@ impl<'a> UsageInfo<'a> {
     /// reaches the same decision for a cell whose only remaining content would be grass.
     pub(crate) fn filter_interiors(&mut self, args: &UsageFilterOptions, overrides: &StaticOverrides) {
         self.cells.retain(|name, references| {
-            if name == "\0" {
+            if name == EXTERIOR_CELL {
                 return true;
             }
 
@@ -212,7 +212,7 @@ impl<'a> UsageInfo<'a> {
     pub(crate) fn included_interiors(&self) -> HashMap<UString, String> {
         self.cells
             .keys()
-            .filter(|name| name.as_str() != "\0")
+            .filter(|name| name.as_str() != EXTERIOR_CELL)
             .map(|name| (Uncased::new(name.clone()), name.clone()))
             .collect()
     }
@@ -286,7 +286,6 @@ impl<'a> UsageInfo<'a> {
     /// Discard references to objects that do not exist in the given distant statics list.
     ///
     /// Generally this means those objects that were too small, or had no geometry, etc.
-    ///
     #[tracing::instrument(skip_all)]
     pub fn discard_unused_references(&mut self, contains_static: impl Fn(&str) -> bool) {
         let span = info_span!(
@@ -313,7 +312,6 @@ impl<'a> UsageInfo<'a> {
     ///
     /// Exterior uses Morrowind's sea level (0.0). Interior water cells use the
     /// per-cell water height stored during plugin parsing.
-    ///
     #[tracing::instrument(skip_all)]
     pub fn discard_deep_water_references<'b>(
         &mut self,
@@ -392,7 +390,7 @@ impl<'a> UsageInfo<'a> {
 
         let terrain_cells = &self.terrain_cells;
 
-        let Some(exterior) = self.cells.get("\0") else {
+        let Some(exterior) = self.exterior_references() else {
             return BurialStats::default();
         };
 
@@ -498,9 +496,7 @@ pub(super) fn grass_density_for_object(
 ) -> Option<f32> {
     let mesh_override = overrides.mesh_overrides.get(object.mesh);
     let is_grass = object.mesh.starts_with("grass\\")
-        || mesh_override
-            .map(|mesh_override| matches!(mesh_override.static_type, StaticType::StaticGrass))
-            .unwrap_or(false);
+        || mesh_override.is_some_and(|mesh_override| mesh_override.static_type == StaticType::StaticGrass);
 
     if !is_grass {
         return None;

@@ -8,12 +8,6 @@ use hashbrown::DefaultHashBuilder;
 /// MGE-XE-specific binary-format structures used for generated output files.
 pub use distantland_formats as mge_xe;
 
-#[doc(hidden)]
-pub mod prelude {
-    pub use bytes_io::*;
-    pub use std::io;
-}
-
 /// Logging setup and tracing helpers used by the CLI and generation pipeline.
 pub use distantland_diagnostics::logging;
 

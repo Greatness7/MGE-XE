@@ -36,6 +36,31 @@ pub(super) struct SpliceResult {
     pub(super) stats: AssemblyStats,
 }
 
+/// Summarizes one shard's packed records into the state committed for it.
+///
+/// # Errors
+///
+/// Returns the conversion error when the record count does not fit the persisted `u32`.
+pub(super) fn shard_state_of(
+    shard_id: usize,
+    packed: &crate::PackedDistantStatics,
+    records: Vec<StaticRecordKey>,
+) -> std::result::Result<StaticShardState, std::num::TryFromIntError> {
+    let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(packed);
+    let (merged_record_count, merged_vertex_count, merged_triangle_count) = summarize_merged_distant_statics(packed);
+    Ok(StaticShardState {
+        input_digest: fingerprint_static_mesh_shard_inputs(shard_id, packed),
+        record_count: u32::try_from(packed.len())?,
+        subset_count: subset_count as u64,
+        vertex_count: vertex_count as u64,
+        triangle_count: triangle_count as u64,
+        merged_record_count: merged_record_count as u64,
+        merged_vertex_count: merged_vertex_count as u64,
+        merged_triangle_count: merged_triangle_count as u64,
+        records,
+    })
+}
+
 fn owner_is_dirty(key: &StaticRecordKey, owners: &OwnerPlan) -> bool {
     match key {
         StaticRecordKey::Mesh { id: mesh } => mesh_owner_is_dirty(mesh, owners),
@@ -211,19 +236,8 @@ pub(super) fn splice_static_shards(
         if !matches_assembly {
             return Err(StaticsFallbackReason::AssemblyMismatch);
         }
-        let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&packed);
-        let (merged_record_count, merged_vertex_count, merged_triangle_count) = summarize_merged_distant_statics(&packed);
-        let state = StaticShardState {
-            input_digest: fingerprint_static_mesh_shard_inputs(shard_id, &packed),
-            record_count: u32::try_from(packed.len()).map_err(|_| StaticsFallbackReason::AssemblyMismatch)?,
-            subset_count: subset_count as u64,
-            vertex_count: vertex_count as u64,
-            triangle_count: triangle_count as u64,
-            merged_record_count: merged_record_count as u64,
-            merged_vertex_count: merged_vertex_count as u64,
-            merged_triangle_count: merged_triangle_count as u64,
-            records: assembly[shard_id].clone(),
-        };
+        let state = shard_state_of(shard_id, &packed, assembly[shard_id].clone())
+            .map_err(|_| StaticsFallbackReason::AssemblyMismatch)?;
         let carry = state == previous_shards[shard_id] && base_shards[shard_id].is_some();
         states[shard_id] = state;
         shard_plans.push(if carry {

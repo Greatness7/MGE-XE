@@ -88,7 +88,7 @@ impl PublicationWrites {
     /// Immediate classes are synced before returning. Deferring classes are flushed only and their
     /// handle is registered for the pre-state sync barrier.
     pub fn write_durable(&self, path: &Path, bytes: impl AsRef<[u8]>, sync_class: SyncClass) -> io::Result<WrittenFile> {
-        let mut sink = DurableSink::create(path, 64 * 1024, sync_class)?;
+        let mut sink = DurableSink::create(path, sync_class)?;
         sink.write_all(bytes.as_ref())?;
         self.finish_sink(path.to_path_buf(), sink)
     }
@@ -97,7 +97,7 @@ impl PublicationWrites {
     pub fn create_durable(&self, path: &Path, sync_class: SyncClass) -> io::Result<DurableFile> {
         Ok(DurableFile {
             path: path.to_path_buf(),
-            sink: DurableSink::create(path, 64 * 1024, sync_class)?,
+            sink: DurableSink::create(path, sync_class)?,
             writes: self.clone(),
         })
     }

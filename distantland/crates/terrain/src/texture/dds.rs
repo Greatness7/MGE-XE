@@ -2,8 +2,6 @@ use super::*;
 
 use anyhow::{Context as _, bail};
 
-#[cfg(test)]
-use crate::dds::mip_capacity_hint;
 use crate::dds::{
     bcn_level_bytes, downsample_2x2_rgba8_parallel, encode_bc1_into, legacy_d3d_header, mipmap_count, next_mip_dimensions,
     write_legacy_dds_header,
@@ -13,7 +11,7 @@ use crate::package::Bc1MipChain;
 // D3DX9 / MGE-XE require legacy DDS headers (no DX10 extended header):
 // build the header directly with Header::new_d3d.
 
-/// Writes a pre-encoded BC1 mip chain using a legacy D3D9 DDS header.
+/// Streams a pre-encoded BC1 mip chain into an already-authorized writer.
 ///
 /// The chain is supplied in image orientation and written without any vertical flip,
 /// matching the top-left orientation the terrain shader expects.
@@ -21,171 +19,7 @@ use crate::package::Bc1MipChain;
 /// # Errors
 ///
 /// Returns an error if the mip chain is incomplete, has undersized mip payloads,
-/// or if file output fails.
-#[tracing::instrument(skip_all)]
-#[cfg(test)]
-pub fn save_bc1_dds_from_chain_unflipped(chain: &Bc1MipChain, path: &Path) -> anyhow::Result<()> {
-    use image_dds::ddsfile::D3DFormat;
-
-    if chain.mips.len() != chain.max_lod as usize + 1 {
-        bail!("BC1 mip chain length does not match max_lod");
-    }
-
-    let span = info_span!(
-        "terrain.save_bc1_dds_from_chain",
-        report = true,
-        path = tracing::field::display(path.display()),
-        bytes = tracing::field::Empty
-    );
-    let _guard = span.enter();
-    let mip_count = chain.mips.len() as u32;
-    let header =
-        legacy_d3d_header(chain.width, chain.height, D3DFormat::DXT1, mip_count).context("failed to create DDS header")?;
-
-    let mut bytes_written = 0_u64;
-    {
-        let _write_guard = info_span!(
-            "terrain.write_bc1_dds_from_chain",
-            report = true,
-            path = tracing::field::display(path.display()),
-            bytes = tracing::field::Empty
-        )
-        .entered();
-        let file = File::create(path)?;
-        let mut writer = BufWriter::new(file);
-        bytes_written += write_legacy_dds_header(&mut writer, &header)?;
-        for (mip, blocks) in chain.mips.iter().enumerate() {
-            let mip = mip as u32;
-            let width = (chain.width >> mip).max(1);
-            let height = (chain.height >> mip).max(1);
-            let expected = bcn_level_bytes(width, height, 8);
-            if blocks.len() < expected {
-                bail!("BC1 mip payload is smaller than its dimensions require");
-            }
-            writer.write_all(&blocks[..expected])?;
-            bytes_written += expected as u64;
-        }
-        writer.flush()?;
-        tracing::Span::current().record("bytes", bytes_written);
-    }
-    span.record("bytes", bytes_written);
-    Ok(())
-}
-
-/// Encodes and writes a DXT1 DDS file in top-left image orientation.
-///
-/// `include_mips = false` writes only the base level; `true` writes the full mip chain down
-/// to 1×1.
-///
-/// # Errors
-///
-/// Returns an error if DDS encoding or file output fails.
-#[tracing::instrument(skip_all)]
-#[cfg(test)]
-pub fn save_bc1_dds_unflipped(img: RgbaImage, path: &Path, include_mips: bool) -> anyhow::Result<()> {
-    use image_dds::ddsfile::D3DFormat;
-
-    let max_lod = include_mips.then_some(u32::MAX);
-    let span = info_span!(
-        "terrain.save_bc1_dds",
-        report = true,
-        path = tracing::field::display(path.display()),
-        bytes = tracing::field::Empty
-    );
-    let _guard = span.enter();
-    let (header, img) = {
-        let encode_span = info_span!("terrain.encode_bc1_dds", report = true, bytes = tracing::field::Empty);
-        let _guard = encode_span.enter();
-        let mip_count = bc1_mip_count(img.width(), img.height(), max_lod);
-        let header = legacy_d3d_header(img.width(), img.height(), D3DFormat::DXT1, mip_count)
-            .context("failed to create DDS header")?;
-
-        encode_span.record(
-            "bytes",
-            bc1_dds_capacity_hint_with_max_lod(img.width(), img.height(), max_lod) as u64,
-        );
-        (header, img)
-    };
-    let mut bytes_written = 0_u64;
-    {
-        let _guard = info_span!(
-            "terrain.write_bc1_dds",
-            report = true,
-            path = tracing::field::display(path.display()),
-            bytes = tracing::field::Empty
-        )
-        .entered();
-        let file = File::create(path)?;
-        let mut writer = BufWriter::new(file);
-        bytes_written += write_legacy_dds_header(&mut writer, &header)?;
-        bytes_written += write_bc1_mip_chain(&mut writer, img, max_lod)?;
-        writer.flush()?;
-        tracing::Span::current().record("bytes", bytes_written);
-    }
-    span.record("bytes", bytes_written);
-    Ok(())
-}
-
-/// Encodes and writes an uncompressed `A8B8G8R8` DDS file in top-left image orientation.
-///
-/// `include_mips = false` writes only the base level; `true` writes the full mip chain down
-/// to 1×1.
-///
-/// # Errors
-///
-/// Returns an error if DDS encoding or file output fails.
-#[tracing::instrument(skip_all)]
-#[cfg(test)]
-pub fn save_rgba8_dds_unflipped(img: RgbaImage, path: &Path, include_mips: bool) -> anyhow::Result<()> {
-    use image_dds::ddsfile::D3DFormat;
-
-    let span = info_span!(
-        "terrain.save_rgba8_dds",
-        report = true,
-        path = tracing::field::display(path.display()),
-        bytes = tracing::field::Empty
-    );
-    let _guard = span.enter();
-    let (header, img) = {
-        let encode_span = info_span!("terrain.encode_rgba8_dds", report = true, bytes = tracing::field::Empty);
-        let _guard = encode_span.enter();
-        // Rgba8Unorm stores bytes as [R, G, B, A]; D3DFormat::A8B8G8R8 has R in bits 7:0.
-        // The layouts are the same, so no swizzle is needed.
-        let mip_count = if include_mips {
-            mipmap_count(img.width(), img.height())
-        } else {
-            1
-        };
-        let header = legacy_d3d_header(img.width(), img.height(), D3DFormat::A8B8G8R8, mip_count)
-            .context("failed to create DDS header")?;
-
-        encode_span.record(
-            "bytes",
-            rgba8_dds_capacity_hint(img.width(), img.height(), include_mips) as u64,
-        );
-        (header, img)
-    };
-    let mut bytes_written = 0_u64;
-    {
-        let _guard = info_span!(
-            "terrain.write_rgba8_dds",
-            report = true,
-            path = tracing::field::display(path.display()),
-            bytes = tracing::field::Empty
-        )
-        .entered();
-        let file = File::create(path)?;
-        let mut writer = BufWriter::new(file);
-        bytes_written += write_legacy_dds_header(&mut writer, &header)?;
-        bytes_written += write_rgba8_mip_chain(&mut writer, img, include_mips)?;
-        writer.flush()?;
-        tracing::Span::current().record("bytes", bytes_written);
-    }
-    span.record("bytes", bytes_written);
-    Ok(())
-}
-
-/// Streams a pre-encoded BC1 mip chain into an already-authorized writer.
+/// or if the write fails.
 pub fn write_bc1_dds_from_chain_unflipped(chain: &Bc1MipChain, writer: &mut impl Write) -> anyhow::Result<u64> {
     use image_dds::ddsfile::D3DFormat;
 
@@ -210,6 +44,13 @@ pub fn write_bc1_dds_from_chain_unflipped(chain: &Bc1MipChain, writer: &mut impl
 }
 
 /// Streams a top-left DXT1 DDS image into an already-authorized writer.
+///
+/// `include_mips = false` writes only the base level; `true` writes the full mip chain down
+/// to 1×1.
+///
+/// # Errors
+///
+/// Returns an error if DDS encoding or the write fails.
 pub fn write_bc1_dds_unflipped(img: RgbaImage, writer: &mut impl Write, include_mips: bool) -> anyhow::Result<u64> {
     use image_dds::ddsfile::D3DFormat;
 
@@ -225,9 +66,18 @@ pub fn write_bc1_dds_unflipped(img: RgbaImage, writer: &mut impl Write, include_
 }
 
 /// Streams a top-left `A8B8G8R8` DDS image into an already-authorized writer.
+///
+/// `include_mips = false` writes only the base level; `true` writes the full mip chain down
+/// to 1×1.
+///
+/// # Errors
+///
+/// Returns an error if the write fails.
 pub fn write_rgba8_dds_unflipped(img: RgbaImage, writer: &mut impl Write, include_mips: bool) -> anyhow::Result<u64> {
     use image_dds::ddsfile::D3DFormat;
 
+    // Rgba8Unorm stores bytes as [R, G, B, A]; D3DFormat::A8B8G8R8 has R in bits 7:0.
+    // The layouts are the same, so no swizzle is needed.
     let mip_count = if include_mips {
         mipmap_count(img.width(), img.height())
     } else {
@@ -332,11 +182,6 @@ fn write_rgba8_mip_chain(writer: &mut impl Write, mut img: RgbaImage, include_mi
     Ok(bytes_written)
 }
 
-#[cfg(test)]
-fn bc1_dds_capacity_hint_with_max_lod(width: u32, height: u32, max_lod: Option<u32>) -> usize {
-    128 + bc1_payload_size(width, height, max_lod) as usize
-}
-
 /// Yields `(width, height)` for every level a BC1 chain from `width`×`height` will contain.
 ///
 /// The chain runs down to 1×1 unless `max_lod` caps it; `None` means base level only.
@@ -365,19 +210,9 @@ pub(crate) fn bc1_mip_count(width: u32, height: u32, max_lod: Option<u32>) -> u3
 
 /// Returns the total BC1 payload bytes (excluding the 128-byte header) for a chain.
 ///
-/// Used both to size capacity hints and to budget the terrain source atlas against the
-/// control-texture limits.
+/// Used to budget the terrain source atlas against the control-texture limits.
 pub(crate) fn bc1_payload_size(width: u32, height: u32, max_lod: Option<u32>) -> u64 {
     bc1_mip_levels(width, height, max_lod)
         .map(|(width, height)| bcn_level_bytes(width, height, 8) as u64)
         .sum()
-}
-
-/// Estimates the total byte capacity for an uncompressed RGBA8 DDS file (header + full mip chain).
-#[cfg(test)]
-pub(crate) fn rgba8_dds_capacity_hint(width: u32, height: u32, include_mips: bool) -> usize {
-    if !include_mips {
-        return 128 + width as usize * height as usize * 4;
-    }
-    mip_capacity_hint(width, height, |width, height| width as usize * height as usize * 4)
 }

@@ -37,7 +37,7 @@ impl AtlasAliasRelation {
 /// - Power-of-two page dimensions required for DXT mipmap compatibility.
 /// - Border and texture-extrusion values come from the atlas constants.
 /// - `gpu_max` is the configured GPU-safe cap on each page's longest dimension.
-pub(crate) fn make_packer_config(gpu_max: u32) -> PackerConfig {
+fn make_packer_config(gpu_max: u32) -> PackerConfig {
     PackerConfig::builder()
         .with_max_dimensions(gpu_max, gpu_max)
         .allow_rotation(false)
@@ -57,11 +57,9 @@ pub(crate) fn make_packer_config(gpu_max: u32) -> PackerConfig {
 ///
 /// DDS files pick the closest matching mip level for `dim` before falling back to a resize pass.
 /// All other formats are decoded at full resolution and only resized when needed to satisfy the cap.
-fn load_image(asset: &ResolvedAsset<'_>, vfs: &Vfs, dim: u32) -> Result<image::DynamicImage, Box<dyn std::error::Error>> {
+fn load_image(asset: &ResolvedAsset<'_>, vfs: &Vfs, dim: u32) -> anyhow::Result<image::RgbaImage> {
     let bytes = vfs.read_asset_bytes(asset)?;
-    let img = decode_texture_rgba(asset.key, &bytes, dim)?;
-
-    Ok(image::DynamicImage::ImageRgba8(img))
+    decode_texture_rgba(asset.key, &bytes, dim)
 }
 
 pub(crate) struct PreparedAtlasInputs {
@@ -69,7 +67,6 @@ pub(crate) struct PreparedAtlasInputs {
     pub(crate) images: HashMap<String, image::RgbaImage>,
     /// Visible prepared RGBA fingerprint for each decoded canonical key.
     pub(crate) content_fingerprints: HashMap<String, [u8; 32]>,
-    pub(crate) prepared_source_bytes: u64,
     pub(crate) decoded_texture_count: usize,
 }
 
@@ -87,101 +84,89 @@ pub(crate) fn prepare_textures(
     dedupe_mode: TextureDedupeMode,
     domain: AtlasDomain,
 ) -> (PreparedAtlasInputs, AtlasAliasRelation) {
-    let (alias, layout_items, images, content_fingerprints, prepared_source_bytes, decoded_texture_count) = {
-        let span = info_span!(
-            "atlas.prepare_textures",
-            report = true,
-            domain = domain.as_str(),
-            input_texture_count = textures.len() as u64,
-            canonical_texture_count = tracing::field::Empty,
-            prepared_source_bytes = tracing::field::Empty,
-        );
-        let _guard = span.enter();
-        let mut inputs: Vec<(String, image::RgbaImage)> = textures
-            .par_iter()
-            .map(|key| {
-                let asset = vfs.resolve_texture(key).expect("texture key not in VFS");
-                let dim = *dims.get(key).expect("planned dimension missing for texture key");
-                let image = match load_image(&asset, vfs, dim) {
-                    Ok(image) => image.into_rgba8(),
-                    Err(error) => {
-                        error!("Failed to open texture {}: {}", key, error);
-                        image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 255, 255]))
-                    }
-                };
-                (key.clone(), image)
-            })
-            .collect();
-        // Sorted key order fixes decoded-identity canonicals (first-seen among sorted inputs).
-        inputs.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-        let decoded_texture_count = inputs.len();
-
-        let alias = match dedupe_mode {
-            TextureDedupeMode::Off => AtlasAliasRelation::Identity,
-            TextureDedupeMode::Exact => {
-                // Fingerprint decoded buffers under an outer par_iter so all cores hash textures
-                // concurrently instead of one at a time. par_iter over a slice is order-preserving,
-                // so collecting into a Vec keeps the sorted-key order that fixes build_alias_map's
-                // first-seen canonical. Per-buffer hashing stays serial: benchmarks showed inner
-                // update_rayon regresses once the outer pool is saturated by many large textures.
-                let keyed: Vec<_> = inputs
-                    .par_iter()
-                    .map(|(key, image)| {
-                        let fingerprint = decoded_fingerprint(image.width(), image.height(), image.as_raw());
-                        (key.clone(), fingerprint)
-                    })
-                    .collect();
-                let (_canonicals, alias_map) = build_alias_map(keyed);
-                // Dense map from the same keys: indexing panics only on programmer error.
-                inputs.retain(|(key, _)| alias_map[key] == *key);
-                AtlasAliasRelation::Complete(alias_map)
-            }
-        };
-
-        let mut layout_items = Vec::with_capacity(inputs.len());
-        let mut images = HashMap::with_capacity(inputs.len());
-        let mut content_fingerprints = HashMap::with_capacity(inputs.len());
-        let mut prepared_source_bytes = 0_u64;
-        for (key, image) in inputs {
-            let (width, height) = image.dimensions();
-            let (trimmed_rect, source) = compute_trim_rect(&image, 0);
-            let (width, height, trimmed, source) = match trimmed_rect {
-                Some(rect) => (rect.w, rect.h, true, source),
-                None => (width, height, false, Rect::new(0, 0, width, height)),
+    let span = info_span!(
+        "atlas.prepare_textures",
+        report = true,
+        domain = domain.as_str(),
+        input_texture_count = textures.len() as u64,
+        canonical_texture_count = tracing::field::Empty,
+        prepared_source_bytes = tracing::field::Empty,
+    );
+    let _guard = span.enter();
+    let mut inputs: Vec<(String, image::RgbaImage)> = textures
+        .par_iter()
+        .map(|key| {
+            let asset = vfs.resolve_texture(key).expect("texture key not in VFS");
+            let dim = *dims.get(key).expect("planned dimension missing for texture key");
+            let image = match load_image(&asset, vfs, dim) {
+                Ok(image) => image,
+                Err(error) => {
+                    error!("Failed to open texture {}: {}", key, error);
+                    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 255, 255]))
+                }
             };
-            prepared_source_bytes = prepared_source_bytes.saturating_add(image.as_raw().len() as u64);
-            layout_items.push(LayoutItem {
-                key: key.clone(),
-                w: width,
-                h: height,
-                source: Some(source),
-                source_size: Some(image.dimensions()),
-                trimmed,
-            });
-            content_fingerprints.insert(key.clone(), visible_content_fingerprint(&image, source));
-            images.insert(key, image);
+            (key.clone(), image)
+        })
+        .collect();
+    // Sorted key order fixes decoded-identity canonicals (first-seen among sorted inputs).
+    inputs.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let decoded_texture_count = inputs.len();
+
+    let alias = match dedupe_mode {
+        TextureDedupeMode::Off => AtlasAliasRelation::Identity,
+        TextureDedupeMode::Exact => {
+            // Fingerprint decoded buffers under an outer par_iter so all cores hash textures
+            // concurrently instead of one at a time. par_iter over a slice is order-preserving,
+            // so collecting into a Vec keeps the sorted-key order that fixes build_alias_map's
+            // first-seen canonical. Per-buffer hashing stays serial: benchmarks showed inner
+            // update_rayon regresses once the outer pool is saturated by many large textures.
+            let keyed: Vec<_> = inputs
+                .par_iter()
+                .map(|(key, image)| {
+                    let fingerprint = decoded_fingerprint(image.width(), image.height(), image.as_raw());
+                    (key.clone(), fingerprint)
+                })
+                .collect();
+            let (_canonicals, alias_map) = build_alias_map(keyed);
+            // Dense map from the same keys: indexing panics only on programmer error.
+            inputs.retain(|(key, _)| alias_map[key] == *key);
+            AtlasAliasRelation::Complete(alias_map)
         }
-        span.record("canonical_texture_count", images.len() as u64);
-        span.record("prepared_source_bytes", prepared_source_bytes);
-        (
-            alias,
-            layout_items,
-            images,
-            content_fingerprints,
-            prepared_source_bytes,
-            decoded_texture_count,
-        )
     };
-    (
-        PreparedAtlasInputs {
-            layout_items,
-            images,
-            content_fingerprints,
-            prepared_source_bytes,
-            decoded_texture_count,
-        },
-        alias,
-    )
+
+    let mut layout_items = Vec::with_capacity(inputs.len());
+    let mut images = HashMap::with_capacity(inputs.len());
+    let mut content_fingerprints = HashMap::with_capacity(inputs.len());
+    let mut prepared_source_bytes = 0_u64;
+    for (key, image) in inputs {
+        let (width, height) = image.dimensions();
+        let (trimmed_rect, source) = compute_trim_rect(&image, 0);
+        let (width, height, trimmed, source) = match trimmed_rect {
+            Some(rect) => (rect.w, rect.h, true, source),
+            None => (width, height, false, Rect::new(0, 0, width, height)),
+        };
+        prepared_source_bytes = prepared_source_bytes.saturating_add(image.as_raw().len() as u64);
+        layout_items.push(LayoutItem {
+            key: key.clone(),
+            w: width,
+            h: height,
+            source: Some(source),
+            source_size: Some(image.dimensions()),
+            trimmed,
+        });
+        content_fingerprints.insert(key.clone(), visible_content_fingerprint(&image, source));
+        images.insert(key, image);
+    }
+    span.record("canonical_texture_count", images.len() as u64);
+    span.record("prepared_source_bytes", prepared_source_bytes);
+
+    let prepared = PreparedAtlasInputs {
+        layout_items,
+        images,
+        content_fingerprints,
+        decoded_texture_count,
+    };
+    (prepared, alias)
 }
 
 pub(crate) fn pack_layout_only(

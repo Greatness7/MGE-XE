@@ -6,8 +6,8 @@ use half::f16;
 use tes3::nif::NiBound;
 
 use crate::mge_xe::distant_statics::{
-    ComponentRecord, PackedDistantStatic, PackedSubset, PackedVertex, StaticType, UvBoundRecord, float_to_u8,
-    pack_d3dcolor_vclr,
+    BoundingSphere, ComponentRecord, PackedDistantStatic, PackedSubset, PackedVertex, StaticType, UvBoundRecord,
+    float_to_u8, pack_d3dcolor_vclr,
 };
 use crate::vfs::TextureSym;
 
@@ -150,8 +150,8 @@ impl SubsetTexture {
     }
 }
 
-fn pack_bounding_sphere(bound: NiBound) -> crate::mge_xe::distant_statics::BoundingSphere {
-    crate::mge_xe::distant_statics::BoundingSphere {
+fn pack_bounding_sphere(bound: NiBound) -> BoundingSphere {
+    BoundingSphere {
         center: bound.center,
         radius: bound.radius,
     }

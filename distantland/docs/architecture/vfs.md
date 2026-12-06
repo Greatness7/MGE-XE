@@ -44,7 +44,7 @@ embedded). Precedence rules:
 - BSAs are indexed first, in archive order.
 - Loose files overlay them following Morrowind's timestamp rule: a loose file replaces a BSA
   entry only when the loose file's write time is strictly newer than the archive's
-  (`insert_loose_normalized`; `LooseInsertOutcome` captures each decision). Among loose files,
+  (`insert_loose_normalized`). Among loose files,
   later data directories win because they are overlaid later.
 - The embedded error texture is generator-owned, force-inserted last
   (`insert_embedded_error_texture`), and reserved: static-pipeline texture lookups that miss
@@ -62,14 +62,14 @@ lowercase ASCII, `/` → `\` (see `normalize_byte`). `NormalizedStr` / `Normaliz
 newtypes that make "already normalized" a type-level fact; `AssetMap` lookups can hash multi-part
 keys (`get_key_value_parts_normalized`) without allocating a joined string. Texture keys
 additionally tolerate extension differences. Morrowind resolves `.tga`/`.bmp` references to
-`.dds` files when present (`NormalizedString::texture_key`, `has_supported_texture_extension`).
+`.dds` files when present (`normalize_texture_key`, `has_supported_texture_extension`).
 
 Mesh override keys trim the leading `meshes\` prefix (`normalize_mesh_override_key`), so
 override files and plugin records address meshes by the same relative key the maps use.
 
 ## Resolution APIs
 
-- `resolve_mesh(path)` / `resolve_mesh_path`: applies MGE-XE's mesh override conventions in
+- `resolve_mesh(path)`: applies MGE-XE's mesh override conventions in
   priority order before falling back to the plain key (see `resolve_mesh_key_value` for the
   exact ladder). `resolve_model_mesh_key` returns the normalized base key without override
   selection (used where identity, not content, matters).

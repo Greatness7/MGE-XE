@@ -31,13 +31,7 @@ pub fn parse_morrowind_game_files_with_data_dirs(ini_path: &Path, data_dirs: &[P
 
     let mut reader = BufReader::with_capacity(2048, file);
 
-    reader.for_byte_line(|line| {
-        if let Some(true) = is_game_files_section_header(line) {
-            Ok(false)
-        } else {
-            Ok(true)
-        }
-    })?;
+    reader.for_byte_line(|line| Ok(!is_section_header(line, b"game files")))?;
 
     let mut game_files = HashMap::<usize, PathBuf>::with_capacity(4);
 
@@ -92,16 +86,6 @@ pub fn parse_morrowind_game_files_with_data_dirs(ini_path: &Path, data_dirs: &[P
     Ok(game_files)
 }
 
-/// Parse the archives section of a "Morrowind.ini" file.
-///
-/// # Errors
-///
-/// Returns any I/O error encountered while reading the INI file.
-pub fn parse_morrowind_archive_files(ini_path: &Path) -> io::Result<Vec<PathBuf>> {
-    let data_files = ini_path.with_file_name("Data Files");
-    parse_morrowind_archive_files_with_data_dirs(ini_path, &[data_files])
-}
-
 /// Parse the archives section of a "Morrowind.ini" file using an explicit data-dir search path.
 ///
 /// `Morrowind.bsa` is always prepended as the base archive regardless of what the INI
@@ -111,18 +95,12 @@ pub fn parse_morrowind_archive_files(ini_path: &Path) -> io::Result<Vec<PathBuf>
 /// # Errors
 ///
 /// Returns any I/O error encountered while reading the INI file.
-pub fn parse_morrowind_archive_files_with_data_dirs(ini_path: &Path, data_dirs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn parse_morrowind_archive_files(ini_path: &Path, data_dirs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let file = File::open(ini_path)?;
 
     let mut reader = BufReader::with_capacity(2048, file);
 
-    reader.for_byte_line(|line| {
-        if let Some(true) = is_archives_section_header(line) {
-            Ok(false)
-        } else {
-            Ok(true)
-        }
-    })?;
+    reader.for_byte_line(|line| Ok(!is_section_header(line, b"archives")))?;
 
     let mut archive_files = HashMap::<usize, Option<PathBuf>>::with_capacity(4);
 
@@ -198,26 +176,15 @@ fn load_order_sorter(path: &PathBuf) -> (bool, SystemTime) {
     (!master, time)
 }
 
-/// Returns `Some(true)` when `line` is the `[Game Files]` INI section header.
-fn is_game_files_section_header(line: &[u8]) -> Option<bool> {
-    line.trim_start()
-        .strip_prefix(b"[")?
-        .split_once_str(b"]")?
-        .0
-        .trim()
-        .eq_ignore_ascii_case(b"game files")
-        .then_some(true)
-}
-
-/// Returns `Some(true)` when `line` is the `[Archives]` INI section header.
-fn is_archives_section_header(line: &[u8]) -> Option<bool> {
-    line.trim_start()
-        .strip_prefix(b"[")?
-        .split_once_str(b"]")?
-        .0
-        .trim()
-        .eq_ignore_ascii_case(b"archives")
-        .then_some(true)
+/// Returns whether `line` is the INI header for the section `name`.
+fn is_section_header(line: &[u8], name: &[u8]) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix(b"[") else {
+        return false;
+    };
+    let Some((header, _)) = rest.split_once_str(b"]") else {
+        return false;
+    };
+    header.trim().eq_ignore_ascii_case(name)
 }
 
 /// Returns the default `Data Files` directory implied by `Morrowind.ini`.

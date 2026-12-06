@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use tracing::info_span;
 
 use super::math::{TriangleFailure, analyze_triangle_density};
-use super::{AtlasDomain, TextureAxisCaps, baseline_dims_for};
+use super::{TextureAxisCaps, baseline_dims_for};
 use crate::mge_xe::distant_statics::StaticType;
 use crate::texture_io::{TextureFormat, texture_format_from_key};
 use crate::vfs::NormalizedStr;
@@ -156,7 +156,7 @@ pub fn collect_static_texture_source_info(
         .map_init(Vec::new, |header, &key| {
             source_info_for_key(vfs, key, header).map(|info| (key.to_owned(), info))
         })
-        .filter_map(|entry| entry)
+        .flatten()
         .collect();
 
     // Every atlas-eligible key resolves in the VFS texture map (misses already remap to the
@@ -337,15 +337,7 @@ fn accumulate_static(
         let Some(key) = vfs.texture_key_for_sym(sym) else {
             continue;
         };
-        let domain = if subset.has_alpha {
-            AtlasDomain::Alpha
-        } else {
-            AtlasDomain::Opaque
-        };
-        let map = match domain {
-            AtlasDomain::Opaque => &mut acc.opaque,
-            AtlasDomain::Alpha => &mut acc.alpha,
-        };
+        let map = if subset.has_alpha { &mut acc.alpha } else { &mut acc.opaque };
         let entry = map.entry_ref(key).or_default();
 
         // Missing or unprobeable source dimensions: fail closed and keep the baseline.

@@ -1,4 +1,7 @@
 use super::*;
+use crate::Vfs;
+use crate::extract::{inferred_static_type, resolve_static_type};
+use crate::overrides::StaticOverrides;
 use std::fs;
 use std::path::{Path, PathBuf};
 

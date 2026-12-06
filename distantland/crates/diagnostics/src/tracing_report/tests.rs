@@ -2,9 +2,14 @@ use super::*;
 use tracing::info_span;
 use tracing_subscriber::prelude::*;
 
+fn collector() -> (TraceReportLayer, TraceReportHandle) {
+    let handle = TraceReportHandle::default();
+    (TraceReportLayer::with_handle(handle.clone()), handle)
+}
+
 #[test]
 fn collector_records_only_pipeline_stage_timings() {
-    let (layer, handle) = TraceReportLayer::new();
+    let (layer, handle) = collector();
     let subscriber = tracing_subscriber::Registry::default().with(layer);
 
     tracing::subscriber::with_default(subscriber, || {
@@ -22,7 +27,7 @@ fn collector_records_only_pipeline_stage_timings() {
 
 #[test]
 fn collector_filters_non_pipeline_spans() {
-    let (layer, handle) = TraceReportLayer::new();
+    let (layer, handle) = collector();
     let subscriber = tracing_subscriber::Registry::default().with(layer);
 
     tracing::subscriber::with_default(subscriber, || {
@@ -34,7 +39,7 @@ fn collector_filters_non_pipeline_spans() {
 
 #[test]
 fn collector_clear_drops_previous_run_data() {
-    let (layer, handle) = TraceReportLayer::new();
+    let (layer, handle) = collector();
     let subscriber = tracing_subscriber::Registry::default().with(layer);
 
     tracing::subscriber::with_default(subscriber, || {
@@ -108,7 +113,7 @@ elapsed_ms = 7
 
 #[test]
 fn active_stage_snapshots_report_no_memory() {
-    let (layer, handle) = TraceReportLayer::new();
+    let (layer, handle) = collector();
     let subscriber = tracing_subscriber::Registry::default().with(layer);
 
     tracing::subscriber::with_default(subscriber, || {
@@ -122,7 +127,7 @@ fn active_stage_snapshots_report_no_memory() {
 #[cfg(windows)]
 #[test]
 fn closed_stage_spans_capture_process_memory() {
-    let (layer, handle) = TraceReportLayer::new();
+    let (layer, handle) = collector();
     let subscriber = tracing_subscriber::Registry::default().with(layer);
 
     tracing::subscriber::with_default(subscriber, || {

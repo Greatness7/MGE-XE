@@ -202,12 +202,9 @@ pub(crate) fn lerp4(a: Vec4, b: Vec4, t: f32) -> Vec4 {
 
 /// Converts an `[u8; 4]` RGBA pixel to a `Vec4` of `f32` values.
 ///
-/// # Safety
-///
-/// On `x86_64` with the `sse4.1` target feature, this function uses
-/// `_mm_cvtepu8_epi32` + `_mm_cvtepi32_ps` intrinsics.  The cfg gate ensures these
-/// intrinsics are only emitted when the CPU supports SSE4.1, so the `unsafe` block
-/// is sound for any binary compiled with `-C target-cpu=native` or equivalent.
+/// On `x86_64` with the `sse4.1` target feature, this uses the `_mm_cvtepu8_epi32` and
+/// `_mm_cvtepi32_ps` intrinsics. The cfg gate emits them only when the binary is compiled
+/// for a CPU with SSE4.1, for example with `-C target-cpu=native`.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse4.1"))]
 #[inline(always)]
 fn pixel_to_f32(p: [u8; 4]) -> Vec4 {
@@ -227,8 +224,7 @@ fn pixel_to_f32(p: [u8; 4]) -> Vec4 {
 }
 
 /// Fills `out` with bilinearly-sampled `Vec4` pixels for row `py` of a single mip level.
-/// Equivalent to calling `sample_precomputed_level` for each `px`, but walks the source
-/// row pair once for cache locality. `out.len()` must equal `level.x.len()`.
+/// Walks the source row pair once for cache locality. `out.len()` must equal `level.x.len()`.
 pub(crate) fn sample_precomputed_level_row(level: &PreparedTextureLevel<'_>, py: usize, out: &mut [Vec4]) {
     debug_assert_eq!(out.len(), level.x.len());
 
@@ -242,6 +238,8 @@ pub(crate) fn sample_precomputed_level_row(level: &PreparedTextureLevel<'_>, py:
     debug_assert!(row0_start + w <= pixels.len());
     debug_assert!(row1_start + w <= pixels.len());
 
+    // SAFETY: `prepare_texture_slot` builds the axes from the level's own image, so `y.i0` and
+    // `y.i1` are below its height and each row of `w` pixels lies inside `pixels`.
     let row0 = unsafe { pixels.get_unchecked(row0_start..row0_start + w) };
     let row1 = unsafe { pixels.get_unchecked(row1_start..row1_start + w) };
 
@@ -249,6 +247,8 @@ pub(crate) fn sample_precomputed_level_row(level: &PreparedTextureLevel<'_>, py:
         debug_assert!(x.i0 < w);
         debug_assert!(x.i1 < w);
 
+        // SAFETY: the same construction keeps `x.i0` and `x.i1` below the level's width `w`,
+        // the length of both rows.
         let c00 = pixel_to_f32(unsafe { *row0.get_unchecked(x.i0) });
         let c10 = pixel_to_f32(unsafe { *row0.get_unchecked(x.i1) });
         let c01 = pixel_to_f32(unsafe { *row1.get_unchecked(x.i0) });
@@ -260,9 +260,8 @@ pub(crate) fn sample_precomputed_level_row(level: &PreparedTextureLevel<'_>, py:
     }
 }
 
-/// Row-form of [`sample_precomputed_texture_lod`]. Fills `out` with LOD-blended samples
-/// for row `py`. `scratch` is used only when an LOD blend is required, and must be the
-/// same length as `out`; callers should reuse it across rows.
+/// Fills `out` with LOD-blended samples for row `py`. `scratch` is used only when an LOD
+/// blend is required, and must be the same length as `out`. Callers should reuse it across rows.
 pub(crate) fn sample_precomputed_texture_lod_row(
     slot: &PreparedTextureSlot<'_>,
     py: usize,

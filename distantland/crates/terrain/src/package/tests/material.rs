@@ -68,11 +68,10 @@ fn patch_material_at(
 }
 
 fn find_patch_plan<'a>(
-    cell_plan: &'a crate::landscape_plan::LandscapeCellPlan<'a>,
+    cell_plan: &'a [crate::landscape_plan::LandscapePatchPlan<'a>],
     patch: (usize, usize),
 ) -> &'a crate::landscape_plan::LandscapePatchPlan<'a> {
     cell_plan
-        .patches
         .iter()
         .find(|candidate| candidate.patch_x == patch.0 && candidate.patch_y == patch.1)
         .expect("patch not found in cell plan")
@@ -211,27 +210,13 @@ fn distinct_blend_patterns_are_sorted_deterministically() {
     pattern_a[0][0] = 1;
     let mut pattern_b = EMPTY_BLEND_ALPHA_GRID;
     pattern_b[4][4] = 2;
-    let patterns = collect_distinct_blend_patterns([pattern_b, EMPTY_BLEND_ALPHA_GRID, pattern_a, pattern_b]).unwrap();
+    let patterns = collect_distinct_blend_patterns([pattern_b, EMPTY_BLEND_ALPHA_GRID, pattern_a, pattern_b]);
     assert_eq!(patterns, vec![EMPTY_BLEND_ALPHA_GRID, pattern_b, pattern_a]);
 }
 
 #[test]
-fn distinct_blend_patterns_reject_more_than_u8_range() {
-    let mut patterns = Vec::with_capacity(257);
-    for id in 0_u16..257 {
-        let mut grid = EMPTY_BLEND_ALPHA_GRID;
-        grid[0][0] = (id & 0x00ff) as u8;
-        grid[0][1] = (id >> 8) as u8;
-        patterns.push(grid);
-    }
-
-    let error = collect_distinct_blend_patterns(patterns).unwrap_err().to_string();
-    assert!(error.contains("Too many distinct terrain blend patterns"));
-}
-
-#[test]
 fn blend_pattern_atlas_uses_tight_row_count() {
-    let atlas = choose_blend_pattern_atlas(10).expect("ten pattern atlas should fit");
+    let atlas = choose_blend_pattern_atlas(10);
     assert_eq!(atlas.tiles_per_row, 4);
     assert_eq!(atlas.atlas_width, 144);
     assert_eq!(atlas.atlas_height, 108);
@@ -255,7 +240,7 @@ fn blend_pattern_sampling_uses_native_triangle_split() {
 fn blend_pattern_writer_clamps_gutters_to_edge_values() {
     let mut grid = EMPTY_BLEND_ALPHA_GRID;
     grid[4][4] = 255;
-    let atlas_spec = choose_blend_pattern_atlas(1).expect("single pattern atlas should fit");
+    let atlas_spec = choose_blend_pattern_atlas(1);
     let atlas = build_blend_patterns_image(&rasterize_blend_patterns(&[grid], atlas_spec.logical_tile_size), atlas_spec);
     assert_eq!(
         *atlas.get_pixel(DEFAULT_PATTERN_GUTTER_SIZE, DEFAULT_PATTERN_GUTTER_SIZE),
@@ -686,12 +671,9 @@ fn patch_albedo_dds_uses_dxt1_and_full_mips() {
     let region = terrain_control_region(&terrain_cells);
     let material_plan = build_terrain_material_plan(&terrain_cells, &texture_ids, region).unwrap();
     let patch_albedo = build_patch_albedo_for_tests(&cache, &texture_ids, &material_plan, region);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terrain_patch_albedo.dds");
+    let mut bytes = Vec::new();
+    crate::texture::write_bc1_dds_unflipped(patch_albedo, &mut bytes, true).unwrap();
 
-    crate::texture::save_bc1_dds_unflipped(patch_albedo, &path, true).unwrap();
-
-    let bytes = std::fs::read(&path).unwrap();
     assert_eq!(&bytes[0..4], b"DDS ");
     assert_eq!(&bytes[84..88], b"DXT1");
 

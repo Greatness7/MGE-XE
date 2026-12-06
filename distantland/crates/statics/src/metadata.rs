@@ -16,10 +16,7 @@ use crate::vfs::normalize_mesh_override_key;
 use distantland_foundation::identity::FileIdentity;
 use tracing::{info, warn};
 
-use super::overrides::{DynamicVisKind, OverridesBuilder, StaticOverride};
-
-/// Maximum dynamic-visibility ranges per group, fixed by the `usage.data` format.
-const MAX_RANGES: usize = 8;
+use super::overrides::{DynamicVisKind, MAX_RANGES, OverridesBuilder, StaticOverride};
 
 /// Returns the plugin-adjacent `-metadata.toml` path.
 pub fn plugin_metadata_path(plugin: &Path) -> PathBuf {
@@ -386,7 +383,7 @@ impl DynamicVisibilityEntry {
 
 /// Converts inclusive `[lo, hi]` pairs into the runtime's half-open tuple form, enforcing the
 /// format's maximum of [`MAX_RANGES`] ranges per group.
-fn convert_ranges(ranges: &[[i32; 2]], source: &str) -> SmallVec<[(i32, i32); 8]> {
+fn convert_ranges(ranges: &[[i32; 2]], source: &str) -> SmallVec<[(i32, i32); MAX_RANGES]> {
     if ranges.len() > MAX_RANGES {
         warn!(
             "{source}: dynamic_visibility group has {} ranges; only the first {MAX_RANGES} are used",

@@ -20,7 +20,7 @@ Archive 0=Tribunal.bsa
 ",
     );
 
-    let archives = parse_morrowind_archive_files(&ini_path).unwrap();
+    let archives = parse_morrowind_archive_files(&ini_path, &[dir.path().join("Data Files")]).unwrap();
 
     assert_eq!(
         archives,
@@ -44,7 +44,7 @@ Archive 2=Skipped.bsa
 ",
     );
 
-    let archives = parse_morrowind_archive_files(&ini_path).unwrap();
+    let archives = parse_morrowind_archive_files(&ini_path, &[dir.path().join("Data Files")]).unwrap();
 
     assert_eq!(
         archives,
@@ -68,7 +68,7 @@ Archive 1=Tribunal.bsa
 ",
     );
 
-    let archives = parse_morrowind_archive_files(&ini_path).unwrap();
+    let archives = parse_morrowind_archive_files(&ini_path, &[dir.path().join("Data Files")]).unwrap();
 
     assert_eq!(
         archives,
@@ -98,7 +98,7 @@ Archive 0=Tribunal.bsa
 ",
     );
 
-    let archives = parse_morrowind_archive_files_with_data_dirs(&ini_path, &[primary.clone(), extra.clone()]).unwrap();
+    let archives = parse_morrowind_archive_files(&ini_path, &[primary.clone(), extra.clone()]).unwrap();
 
     assert_eq!(archives[0], primary.join("Morrowind.bsa"));
     assert_eq!(archives[1], extra.join("Tribunal.bsa"));

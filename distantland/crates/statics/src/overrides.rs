@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Cursor};
 use std::path::Path;
 
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 use uncased::Uncased;
 
 pub use crate::usage::{DynamicVisData, DynamicVisGroup, DynamicVisKind, StaticOverride, StaticOverrides};
@@ -18,10 +18,11 @@ use parse::parse_override_reader;
 pub use report::OverrideReport;
 use report::OverrideSource;
 
+/// Maximum dynamic-visibility ranges per group, fixed by the `usage.data` format.
+pub(crate) const MAX_RANGES: usize = 8;
+
 /// Deduplication key for a dynamic-visibility group: `(kind tag, id, ranges)`.
 type DedupKey = (u8, String, Vec<(i32, i32)>);
-
-type DedupMap = HashMap<DedupKey, usize>;
 
 /// Incrementally merges override sources into one [`StaticOverrides`].
 ///
@@ -33,7 +34,7 @@ type DedupMap = HashMap<DedupKey, usize>;
 #[derive(Default)]
 pub struct OverridesBuilder {
     result: StaticOverrides,
-    dedup: DedupMap,
+    dedup: HashMap<DedupKey, usize>,
     sources: Vec<OverrideSource>,
     mesh_sources: HashMap<String, usize>,
     name_sources: HashMap<String, usize>,
@@ -56,7 +57,7 @@ impl OverridesBuilder {
         self.sources.push(OverrideSource {
             label: label.into(),
             plugin_metadata: true,
-            mesh_keys: HashSet::new(),
+            ..OverrideSource::default()
         });
     }
 

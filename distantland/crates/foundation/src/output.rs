@@ -4,13 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
+use serde::{Deserialize, Serialize};
 
 use crate::mge_xe::distant_terrain::{
     TERRAIN_ATLAS_FILE_NAME, TERRAIN_BLEND_PATTERNS_FILE_NAME, TERRAIN_FILE_NAME, TERRAIN_MATERIAL_FILE_NAME,
     TERRAIN_MATERIAL_FLAGS_FILE_NAME, TERRAIN_PATCH_ALBEDO_FILE_NAME,
 };
 use crate::mge_xe::terrain_occlusion::TERRAIN_OCCLUSION_FILE_NAME;
-use serde::{Deserialize, Serialize};
 
 /// MGE XE distant land format version (must match `d3d8/cpp/mge/mgeversion.h`;
 /// `mgeHost64/src/abi/constants.rs` asserts the two are equal).
@@ -26,6 +26,7 @@ pub const STATIC_MESH_SHARD_ID_WIDTH: usize = if STATIC_MESH_SHARD_COUNT <= 100 
 
 const _: () = assert!(STATIC_MESH_SHARD_COUNT.is_power_of_two());
 const _: () = assert!(STATIC_MESH_SHARD_COUNT <= u8::MAX as usize + 1);
+
 /// Returns the filename for one static-mesh shard.
 ///
 /// # Panics
@@ -44,6 +45,7 @@ pub fn static_mesh_shard_file_name(shard_id: usize) -> String {
 pub fn static_mesh_shard_relative_path(shard_id: usize) -> String {
     format!("statics\\{}", static_mesh_shard_file_name(shard_id))
 }
+
 /// Filename used for the advisory generation report under `distantland\`.
 pub const GENERATION_REPORT_NAME: &str = "generation_report.toml";
 
@@ -178,25 +180,14 @@ impl OutputPaths {
     /// Authoritative validation is inventory-driven via `generation_state.bin` and is
     /// terrain-conditional. This list remains the advisory surface used by observability products.
     pub(super) fn generated_runtime_outputs(&self) -> Vec<ExpectedOutputFile> {
-        let mut outputs = vec![
-            ExpectedOutputFile {
-                relative_path: "distantland\\version".to_string(),
-                path: self.version_path.clone(),
-            },
-            ExpectedOutputFile {
-                relative_path: "distantland\\generation_state.bin".to_string(),
-                path: self.generation_state_path.clone(),
-            },
-            ExpectedOutputFile {
-                relative_path: "distantland\\statics\\usage.data".to_string(),
-                path: self.usage_data_path.clone(),
-            },
-        ];
-        outputs.extend(self.static_mesh_shard_paths.iter().map(|path| ExpectedOutputFile {
-            relative_path: self.runtime_relative_path(path),
-            path: path.clone(),
-        }));
-        outputs
+        [&self.version_path, &self.generation_state_path, &self.usage_data_path]
+            .into_iter()
+            .chain(&self.static_mesh_shard_paths)
+            .map(|path| ExpectedOutputFile {
+                relative_path: self.runtime_relative_path(path),
+                path: path.clone(),
+            })
+            .collect()
     }
 
     fn runtime_relative_path(&self, path: &Path) -> String {
@@ -245,7 +236,7 @@ impl OutputPaths {
             Ok(bytes) if bytes.as_slice() == &[MGE_DL_VERSION][..] => {}
             Ok(_) => issues.push(OutputValidationIssue {
                 code: "invalid_version_file".to_string(),
-                relative_path: r"distantland\version".to_string(),
+                relative_path: self.runtime_relative_path(&self.version_path),
                 message: format!("version must contain the single byte {MGE_DL_VERSION}"),
             }),
             Err(_) => {}
@@ -288,9 +279,10 @@ impl OutputPaths {
                     return None;
                 }
 
+                let path = entry.path();
                 Some(ExpectedOutputFile {
-                    relative_path: format!("distantland\\statics\\textures\\{name}"),
-                    path: entry.path(),
+                    relative_path: self.runtime_relative_path(&path),
+                    path,
                 })
             })
             .sorted_by(|left, right| left.relative_path.cmp(&right.relative_path))

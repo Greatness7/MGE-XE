@@ -10,9 +10,6 @@ mod fingerprint;
 pub(crate) use distantland_foundation::record_key::{STATIC_SHARD_ASSIGNMENT_MAGIC, static_mesh_shard_id};
 pub(crate) use fingerprint::*;
 
-/// Static-mesh input digest domain tag.
-#[cfg(test)]
-pub(crate) const STATIC_MESHES_INPUT_FINGERPRINT_MAGIC: &[u8] = b"distantland_static_meshes_input_v2\n";
 /// Static-shard input digest domain tag.
 pub(crate) const STATIC_SHARD_INPUT_FINGERPRINT_MAGIC: &[u8] = b"tes3-distantland-static-shard-input-v1\0";
 /// Terrain-package digest domain tag.

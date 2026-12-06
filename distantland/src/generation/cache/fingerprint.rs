@@ -1,6 +1,5 @@
 //! Input-identity computation for generation requests and static mesh shards.
 
-use anyhow::Result;
 use bytemuck::NoUninit;
 use bytemuck::bytes_of;
 use bytemuck::cast_slice;
@@ -11,8 +10,6 @@ use crate::generation::output::STATIC_MESH_SHARD_COUNT;
 use crate::generation::units::CanonicalWriter;
 use crate::mge_xe::distant_statics::StaticType;
 
-#[cfg(test)]
-use super::STATIC_MESHES_INPUT_FINGERPRINT_MAGIC;
 use super::STATIC_SHARD_INPUT_FINGERPRINT_MAGIC;
 use distantland_foundation::units::STATICS_RECIPE_VERSION;
 
@@ -24,7 +21,7 @@ use distantland_foundation::units::STATICS_RECIPE_VERSION;
 /// `auto_sync_plugins` is ignored for the same reason: it is the policy that *chose* `plugins`, not
 /// part of the content. Hashing it would invalidate the cache when the flag is toggled even though
 /// the resulting load order is identical.
-pub(crate) fn fingerprint_generation_request(job: &GenerationJob) -> Result<String> {
+pub(crate) fn fingerprint_generation_request(job: &GenerationJob) -> String {
     let GenerationJob {
         morrowind_ini,
         data_dirs,
@@ -48,7 +45,7 @@ pub(crate) fn fingerprint_generation_request(job: &GenerationJob) -> Result<Stri
     write_optional_paths(&mut writer, plugins.as_deref());
     write_optional_paths(&mut writer, grass_plugins.as_deref());
     write_generation_settings_canonical(&mut writer, settings);
-    Ok(blake3::Hash::from(writer.finish()).to_hex().to_string())
+    blake3::Hash::from(writer.finish()).to_hex().to_string()
 }
 
 fn write_optional_path(writer: &mut CanonicalWriter, path: Option<&std::path::Path>) {
@@ -66,26 +63,6 @@ fn write_optional_paths(writer: &mut CanonicalWriter, paths: Option<&[std::path:
             writer.write_str(&path.to_string_lossy());
         }
     }
-}
-
-/// Computes a fingerprint for the final static-mesh serialization inputs.
-#[cfg(test)]
-pub(crate) fn fingerprint_static_meshes_inputs(distant_statics: &crate::PackedDistantStatics) -> [u8; 32] {
-    // Each static is fingerprinted independently in parallel; the per-static digests are then
-    // folded into the final hash in iteration order so the result stays order-sensitive.
-    let digests: Vec<[u8; 32]> = distant_statics
-        .par_iter()
-        .map(|(key, static_mesh)| fingerprint_static_mesh_input(key, static_mesh))
-        .collect();
-
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(STATIC_MESHES_INPUT_FINGERPRINT_MAGIC);
-    hash_pod(&mut hasher, &STATICS_RECIPE_VERSION);
-    hash_pod(&mut hasher, &(distant_statics.len() as u64));
-    for digest in &digests {
-        hasher.update(digest);
-    }
-    *hasher.finalize().as_bytes()
 }
 
 /// Computes the complete final-input digest for one static-mesh shard.

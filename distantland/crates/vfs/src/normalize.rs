@@ -35,17 +35,6 @@ impl NormalizedStr {
         unsafe { &*(text as *const str as *const Self) }
     }
 
-    /// Canonicalizes an arbitrary path, borrowing when the input already satisfies
-    /// the normalized-string invariant.
-    #[inline]
-    pub fn new(text: &str) -> Cow<'_, NormalizedStr> {
-        if is_normalized(text) {
-            Cow::Borrowed(Self::from_normalized(text))
-        } else {
-            Cow::Owned(NormalizedString(normalize(text).into_owned().into_boxed_str()))
-        }
-    }
-
     /// Returns the normalized path text.
     #[inline]
     pub fn as_str(&self) -> &str {
@@ -62,6 +51,13 @@ pub(crate) fn hash_normalized_text<H: Hasher>(state: &mut H, text: &str) {
     }
 }
 
+/// Ends the hash of one key. Whole keys and segmented keys must both finish with it so that
+/// their hashes agree.
+#[inline]
+pub(crate) fn finish_key_hash<H: Hasher>(state: &mut H) {
+    state.write_u8(0xff);
+}
+
 impl fmt::Debug for NormalizedStr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.as_str().fmt(f)
@@ -71,7 +67,7 @@ impl fmt::Debug for NormalizedStr {
 impl Hash for NormalizedStr {
     fn hash<H: Hasher>(&self, state: &mut H) {
         hash_normalized_text(state, self.as_str());
-        state.write_u8(0xff);
+        finish_key_hash(state);
     }
 }
 
@@ -96,13 +92,6 @@ impl NormalizedString {
         Self(text)
     }
 
-    /// Normalizes a texture key, strips optional `Data Files\` and `Textures\`
-    /// prefixes, and rejects unsupported texture extensions.
-    #[inline]
-    pub fn texture_key(raw: &str) -> Option<Self> {
-        Some(Self(normalize_texture_key(raw)?.into_owned().into_boxed_str()))
-    }
-
     /// Returns the normalized path text.
     #[inline]
     pub fn as_str(&self) -> &str {
@@ -117,25 +106,11 @@ impl From<String> for NormalizedString {
     }
 }
 
-impl From<Box<str>> for NormalizedString {
-    #[inline]
-    fn from(value: Box<str>) -> Self {
-        Self::from_normalized(value)
-    }
-}
-
+// Must hash exactly like `NormalizedStr`, because `Borrow` lookups hash the borrowed form.
 impl Hash for NormalizedString {
     fn hash<H: Hasher>(&self, state: &mut H) {
         hash_normalized_text(state, self.as_str());
-        state.write_u8(0xff);
-    }
-}
-
-impl ToOwned for NormalizedStr {
-    type Owned = NormalizedString;
-
-    fn to_owned(&self) -> Self::Owned {
-        NormalizedString(self.as_str().into())
+        finish_key_hash(state);
     }
 }
 
@@ -152,13 +127,6 @@ impl Deref for NormalizedString {
     #[inline]
     fn deref(&self) -> &Self::Target {
         self.borrow()
-    }
-}
-
-impl AsRef<NormalizedStr> for NormalizedString {
-    #[inline]
-    fn as_ref(&self) -> &NormalizedStr {
-        self
     }
 }
 
@@ -184,7 +152,6 @@ fn starts_with_normalized(text: &str, prefix: &str) -> bool {
         && text
             .bytes()
             .zip(prefix.bytes())
-            .take(prefix.len())
             .all(|(text, prefix)| normalize_byte(text) == prefix)
 }
 
@@ -224,10 +191,6 @@ pub fn normalize_texture_key(path: &str) -> Option<Cow<'_, str>> {
 }
 
 /// Normalizes a mutable string in place.
-///
-/// # Safety
-///
-/// The implementation only swaps ASCII `/` bytes for `\`, so it preserves UTF-8 validity.
 #[inline]
 pub fn make_normalized(text: &mut str) {
     text.make_ascii_lowercase();
@@ -261,6 +224,29 @@ mod tests {
         assert_eq!(trim_mesh_override_path("Data Files/Meshes/Foo/Bar.NIF"), "Foo/Bar.NIF");
         assert_eq!(trim_mesh_override_path("meshes\\Foo/Bar.NIF"), "Foo/Bar.NIF");
         assert_eq!(trim_mesh_override_path("Foo/Bar.NIF"), "Foo/Bar.NIF");
+    }
+
+    #[test]
+    fn trim_normalized_prefix_trims_matching() {
+        // Prefix must already be normalized; text is normalized during comparison
+        assert_eq!(trim_normalized_prefix("foo/bar\\baz", "foo\\bar\\"), "baz");
+    }
+
+    #[test]
+    fn trim_normalized_prefix_no_trim_on_mismatch() {
+        assert_eq!(trim_normalized_prefix("foo\\bar", "baz\\"), "foo\\bar");
+    }
+
+    #[test]
+    fn trim_normalized_prefix_empty_when_full_match() {
+        assert_eq!(trim_normalized_prefix("foo\\bar", "foo\\bar"), "");
+    }
+
+    #[test]
+    fn trim_normalized_prefix_handles_case_differences() {
+        // Text is normalized during comparison, prefix is expected to already be normalized
+        assert_eq!(trim_normalized_prefix("FOO/BAR", "foo\\bar"), "");
+        assert_eq!(trim_normalized_prefix("Foo\\Bar\\baz", "foo\\bar\\"), "baz");
     }
 
     #[test]

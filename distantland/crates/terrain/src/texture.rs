@@ -1,12 +1,6 @@
 //! Terrain source-texture sampling, DDS writers, and per-cell texture cache helpers.
 
-#[cfg(test)]
-use std::fs::File;
-#[cfg(test)]
-use std::io::BufWriter;
 use std::io::Write;
-#[cfg(test)]
-use std::path::Path;
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -35,7 +29,5 @@ pub use dds::*;
 pub use sampler::*;
 pub use texture_cache::*;
 
-#[cfg(test)]
-use dds::rgba8_dds_capacity_hint;
 #[cfg(test)]
 mod tests;

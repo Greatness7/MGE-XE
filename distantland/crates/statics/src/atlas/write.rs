@@ -4,11 +4,7 @@ use super::*;
 ///
 /// Page 0 uses the bare `<prefix>.dds` name; subsequent pages append `_<index>`.
 pub(crate) fn atlas_page_path(texture_dir: &Path, prefix: &str, page_index: usize) -> PathBuf {
-    if page_index == 0 {
-        texture_dir.join(format!("{prefix}.dds"))
-    } else {
-        texture_dir.join(format!("{prefix}_{page_index}.dds"))
-    }
+    texture_dir.join(atlas_page_string(prefix, page_index))
 }
 
 /// Returns the texture filename written into the subset's `texture` field after atlas packing.

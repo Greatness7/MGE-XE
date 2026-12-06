@@ -58,7 +58,6 @@ pub struct WriterSession {
     paths: OutputPaths,
     _guard: ExclusiveLockGuard,
     base_state: Option<CommittedState>,
-    classification: CacheClass,
 }
 
 impl WriterSession {
@@ -82,39 +81,28 @@ impl WriterSession {
                 )
             })?;
 
-        match read_version(&paths.version_path)? {
+        let base_state = match read_version(&paths.version_path)? {
             Some(version) if version > MGE_DL_VERSION => {
                 bail!("unsupported distant-land output version {version}");
             }
-            Some(MGE_DL_VERSION) => match state::load_and_validate(
+            Some(MGE_DL_VERSION) => state::load_and_validate(
                 &paths.distantland_dir,
                 &paths.generation_state_path,
                 ArtifactValidation::Routine,
-            ) {
-                Ok(base_state) => Ok(Self {
-                    paths,
-                    _guard: guard,
-                    base_state: Some(base_state),
-                    classification: CacheClass::Valid,
-                }),
-                Err(error) => {
-                    tracing::info!(%error, "version-{MGE_DL_VERSION} state is absent or invalid; forcing clean regeneration");
-                    Ok(Self {
-                        paths,
-                        _guard: guard,
-                        base_state: None,
-                        classification: CacheClass::Absent,
-                    })
-                }
-            },
+            )
+            .inspect_err(|error| {
+                info!(%error, "version-{MGE_DL_VERSION} state is absent or invalid; forcing clean regeneration");
+            })
+            .ok(),
             // Missing version or older tree: cache absent, never adopted.
-            Some(_) | None => Ok(Self {
-                paths,
-                _guard: guard,
-                base_state: None,
-                classification: CacheClass::Absent,
-            }),
-        }
+            Some(_) | None => None,
+        };
+
+        Ok(Self {
+            paths,
+            _guard: guard,
+            base_state,
+        })
     }
 
     /// Returns the locked output layout.
@@ -124,12 +112,16 @@ impl WriterSession {
 
     /// Returns whether this run has no Routine-valid base to carry from.
     pub fn is_migration(&self) -> bool {
-        self.classification == CacheClass::Absent
+        self.base_state.is_none()
     }
 
-    /// Returns the store classification observed at acquire.
+    /// Returns the current store classification: valid exactly while a Routine-valid base exists.
     pub fn classification(&self) -> CacheClass {
-        self.classification
+        if self.base_state.is_some() {
+            CacheClass::Valid
+        } else {
+            CacheClass::Absent
+        }
     }
 
     /// Returns the Routine-validated base state when one exists.
@@ -152,7 +144,6 @@ impl WriterSession {
         span.record("invalidated", invalidated);
         // Once invalidation succeeds the base is no longer authoritative for this run.
         self.base_state = None;
-        self.classification = CacheClass::Absent;
         Ok(())
     }
 
@@ -228,7 +219,6 @@ impl WriterSession {
         // Retain the expected published state. Final on-disk Routine validation happens separately
         // so optional observability writes can still run under the exclusive session first.
         self.base_state = Some(committed);
-        self.classification = CacheClass::Valid;
         Ok(())
     }
 
@@ -269,75 +259,57 @@ impl WriterSession {
 
         // Superseded evidence named by `is_superseded_output_path`, epoch-named terrain payloads,
         // and any unlisted generator-owned terrain companions at the distantland root.
-        if let Ok(entries) = fs::read_dir(&self.paths.distantland_dir) {
-            for entry in entries.flatten() {
-                if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
-                    continue;
-                }
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                if is_superseded_output_path(&name) {
-                    remove_file_if_exists(&entry.path())?;
-                    continue;
-                }
-                if path::TERRAIN_DDS_PATHS.contains(&name.as_ref())
-                    || name == "terrain.bin"
-                    || name == "terrain_occlusion.bin"
-                {
-                    if !keep.contains(name.as_ref()) {
-                        remove_file_if_exists(&entry.path())?;
-                    }
-                    continue;
-                }
-                if keep.contains(name.as_ref())
-                    || matches!(name.as_ref(), ".writer.lock" | "generation_state.bin" | "version")
-                    || name == GENERATION_REPORT_NAME
-                {
-                    continue;
-                }
-                report.record_unknown(name.into_owned());
+        for entry in files_in(&self.paths.distantland_dir) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if is_superseded_output_path(&name) {
+                remove_file_if_exists(&entry.path())?;
+                continue;
             }
+            if path::TERRAIN_DDS_PATHS.contains(&name.as_ref()) || name == "terrain.bin" || name == "terrain_occlusion.bin" {
+                if !keep.contains(name.as_ref()) {
+                    remove_file_if_exists(&entry.path())?;
+                }
+                continue;
+            }
+            if keep.contains(name.as_ref())
+                || matches!(name.as_ref(), ".writer.lock" | "generation_state.bin" | "version")
+                || name == GENERATION_REPORT_NAME
+            {
+                continue;
+            }
+            report.record_unknown(name.into_owned());
         }
 
         // Canonical static payload and epoch statics under statics\.
-        if let Ok(entries) = fs::read_dir(&self.paths.statics_dir) {
-            for entry in entries.flatten() {
-                if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
-                    continue;
-                }
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                let relative = format!("statics\\{name}");
-                if is_superseded_output_path(&name) {
+        for entry in files_in(&self.paths.statics_dir) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let relative = format!("statics\\{name}");
+            if is_superseded_output_path(&name) {
+                remove_file_if_exists(&entry.path())?;
+                continue;
+            }
+            if matches!(name.as_ref(), "static_meshes" | "usage.data") {
+                if !keep.contains(relative.as_str()) {
                     remove_file_if_exists(&entry.path())?;
-                    continue;
                 }
-                if matches!(name.as_ref(), "static_meshes" | "usage.data") {
-                    if !keep.contains(relative.as_str()) {
-                        remove_file_if_exists(&entry.path())?;
-                    }
-                } else if !keep.contains(relative.as_str()) {
-                    report.record_unknown(relative);
-                }
+            } else if !keep.contains(relative.as_str()) {
+                report.record_unknown(relative);
             }
         }
 
         // Generator-owned atlas pages not in the new inventory; preserve unknown files.
-        if let Ok(entries) = fs::read_dir(&self.paths.atlas_texture_dir) {
-            for entry in entries.flatten() {
-                if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
-                    continue;
+        for entry in files_in(&self.paths.atlas_texture_dir) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let relative = format!("statics\\textures\\{name}");
+            if path::parse_atlas_page(&relative).is_some() {
+                if !keep.contains(relative.as_str()) {
+                    remove_file_if_exists(&entry.path())?;
                 }
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                let relative = format!("statics\\textures\\{name}");
-                if path::parse_atlas_page(&relative).is_some() {
-                    if !keep.contains(relative.as_str()) {
-                        remove_file_if_exists(&entry.path())?;
-                    }
-                } else if !keep.contains(relative.as_str()) {
-                    report.record_unknown(relative);
-                }
+            } else if !keep.contains(relative.as_str()) {
+                report.record_unknown(relative);
             }
         }
 
@@ -388,6 +360,15 @@ fn read_version(path: &Path) -> Result<Option<u8>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
     }
+}
+
+/// The regular files directly inside `dir`. A directory that cannot be read yields none.
+fn files_in(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|file_type| file_type.is_file()))
 }
 
 fn remove_file_if_exists(path: &Path) -> Result<()> {

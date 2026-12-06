@@ -21,7 +21,7 @@ pub fn check_output_status(job: &GenerationJob) -> Result<OutputStatus> {
     match read_version_gate(&output_paths.version_path) {
         VersionGate::Incompatible(issue) => Ok(OutputStatus::new(
             OutputStatusKind::Invalid,
-            status_details(&output_paths, output_paths.validate_mge_xe_contract(), vec![issue]),
+            status_details(&output_paths, vec![issue]),
         )),
         VersionGate::Current => status_from_routine_snapshot(job, &output_paths, |error| {
             format!("version-{MGE_DL_VERSION} output is not serveable: {error}")
@@ -52,12 +52,12 @@ fn status_from_routine_snapshot(
             };
             return Ok(OutputStatus::new(
                 OutputStatusKind::Invalid,
-                status_details(output_paths, output_paths.validate_mge_xe_contract(), vec![issue]),
+                status_details(output_paths, vec![issue]),
             ));
         }
     };
 
-    let mut details = status_details(snapshot.paths(), snapshot.paths().validate_mge_xe_contract(), vec![]);
+    let mut details = status_details(snapshot.paths(), vec![]);
     let input_status =
         crate::generation::generation_inputs_are_current(job, snapshot.paths().clone(), snapshot.committed_state().clone())?;
     if input_status.current {
@@ -65,14 +65,6 @@ fn status_from_routine_snapshot(
     }
     details.issues.push(stale_generation_inputs_issue(input_status.rebuild_cause));
     Ok(OutputStatus::new(OutputStatusKind::Stale, details))
-}
-
-/// Builds a status for a Routine-valid base already held under the writer lock.
-///
-/// Storage is valid; currency is checked separately by the caller.
-fn status_from_valid_base(output_paths: &OutputPaths) -> OutputStatus {
-    let details = status_details(output_paths, output_paths.validate_mge_xe_contract(), vec![]);
-    OutputStatus::new(OutputStatusKind::Valid, details)
 }
 
 /// Classifies pre-run status under the exclusive writer session without a second shared snapshot.
@@ -91,7 +83,11 @@ pub(super) fn previous_status_under_lock(
             writer
                 .base_state()
                 .with_context(|| format!("valid version-{MGE_DL_VERSION} output has no committed state"))?;
-            Ok(status_from_valid_base(writer.paths()))
+            // Storage is valid; currency is checked separately by the caller.
+            Ok(OutputStatus::new(
+                OutputStatusKind::Valid,
+                status_details(writer.paths(), vec![]),
+            ))
         }
         CacheClass::Absent => Ok(classify_absent_under_lock(writer.paths())),
     }
@@ -115,7 +111,6 @@ pub(super) fn refine_previous_status_after_dirty_ensure(
 }
 
 fn classify_absent_under_lock(output_paths: &OutputPaths) -> OutputStatus {
-    let validation = output_paths.validate_mge_xe_contract();
     let state_exists = output_paths.generation_state_path.exists();
     let issue = match read_version_gate(&output_paths.version_path) {
         // WriterSession::acquire refuses future versions before this helper runs.
@@ -140,14 +135,11 @@ fn classify_absent_under_lock(output_paths: &OutputPaths) -> OutputStatus {
         VersionGate::Absent => {
             return OutputStatus::new(
                 OutputStatusKind::Missing,
-                status_details(output_paths, validation, vec![missing_state_issue(output_paths)]),
+                status_details(output_paths, vec![missing_state_issue(output_paths)]),
             );
         }
     };
-    OutputStatus::new(
-        OutputStatusKind::Invalid,
-        status_details(output_paths, validation, vec![issue]),
-    )
+    OutputStatus::new(OutputStatusKind::Invalid, status_details(output_paths, vec![issue]))
 }
 
 /// Outcome of reading the outer version marker, shared by both status entry points.
@@ -194,11 +186,7 @@ pub(crate) fn check_output_paths_status(job: &GenerationJob, output_paths: &Outp
     if !output_paths.generation_state_path.exists() {
         return Ok(OutputStatus::new(
             OutputStatusKind::Missing,
-            status_details(
-                output_paths,
-                output_paths.validate_mge_xe_contract(),
-                vec![missing_state_issue(output_paths)],
-            ),
+            status_details(output_paths, vec![missing_state_issue(output_paths)]),
         ));
     }
 
@@ -216,15 +204,11 @@ fn stale_generation_inputs_issue(rebuild_cause: Option<String>) -> OutputStatusI
     }
 }
 
-fn status_details(
-    output_paths: &OutputPaths,
-    validation: OutputContractValidation,
-    issues: Vec<OutputStatusIssue>,
-) -> OutputStatusDetails {
+fn status_details(output_paths: &OutputPaths, issues: Vec<OutputStatusIssue>) -> OutputStatusDetails {
     OutputStatusDetails {
         output_root: output_paths.output_root.clone(),
         generation_report_path: output_paths.generation_report_path.clone(),
-        validation,
+        validation: output_paths.validate_mge_xe_contract(),
         issues,
     }
 }

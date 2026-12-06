@@ -5,7 +5,6 @@ impl AtlasManager {
     ///
     /// Decode failure or an absent cache yields no prior family evidence.
     pub fn setup_with_cache_state(
-        textures: &AtlasTextureSet<IndexSet<String>>,
         plan: SizingPlan,
         dedupe_mode: TextureDedupeMode,
         atlas_max_size: u32,
@@ -16,7 +15,7 @@ impl AtlasManager {
     ) -> Self {
         let prior = match cache_bytes {
             Some(bytes) => match rkyv::from_bytes::<AtlasCache, rkyv::rancor::Error>(bytes) {
-                Ok(cache) => validate_cache(textures, &plan, dedupe_mode, atlas_max_size, committed_atlas_paths, cache),
+                Ok(cache) => validate_cache(&plan, dedupe_mode, atlas_max_size, committed_atlas_paths, cache),
                 Err(_) => AtlasTextureSet::new(None, None),
             },
             None => AtlasTextureSet::new(None, None),

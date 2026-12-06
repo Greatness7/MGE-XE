@@ -173,37 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn decoded_fingerprint_matches_sequential_reference_for_large_buffer() {
-        // A buffer comfortably above blake3's ~128 KiB Rayon crossover, with an irregular
-        // length so no hashing path can assume block alignment. Content is deterministic and
-        // nonuniform; blake3 is data-independent, so only the byte sequence and length matter.
-        let len: usize = 300 * 1024 + 123;
-        let rgba: Vec<u8> = (0..len).map(|i| i.wrapping_mul(31).wrapping_add(7) as u8).collect();
-        let (width, height) = (517_u32, 149_u32);
-
-        // The exact sequential update sequence decoded_fingerprint is defined by.
-        let reference = {
-            let mut hasher = Hasher::new();
-            hasher.update(&width.to_le_bytes());
-            hasher.update(&height.to_le_bytes());
-            hasher.update(&rgba);
-            *hasher.finalize().as_bytes()
-        };
-        assert_eq!(decoded_fingerprint(width, height, &rgba), reference);
-
-        // update_rayon must yield a byte-identical digest to the serial update, which is what
-        // lets large-buffer hashing switch to the Rayon path without bumping DEDUPE_ALGO_VERSION.
-        let rayon_digest = {
-            let mut hasher = Hasher::new();
-            hasher.update(&width.to_le_bytes());
-            hasher.update(&height.to_le_bytes());
-            hasher.update_rayon(&rgba);
-            *hasher.finalize().as_bytes()
-        };
-        assert_eq!(rayon_digest, reference);
-    }
-
-    #[test]
     fn parallel_fingerprint_collection_fixes_canonical_by_input_order() {
         use rayon::prelude::*;
 

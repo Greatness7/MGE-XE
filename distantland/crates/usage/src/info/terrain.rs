@@ -155,7 +155,6 @@ fn locate_quad(p: Vec2) -> QuadLocation {
 /// Calculate the triangle that contains a point (x, y).
 ///
 /// Note: The triangle winding pattern is not preserved.
-///
 pub fn get_triangle_at(p: Vec2) -> [(usize, usize); 3] {
     let QuadLocation { x, y, u, v, bw } = locate_quad(p);
 

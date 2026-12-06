@@ -39,29 +39,19 @@ pub fn plan_static_texture_resolutions(
     let mut plan = SizingPlan::baseline(caps, source_info);
     let mut metrics = StaticTextureSizingMetrics::default();
 
-    for (key, aggregate) in sorted_entries(&usage.opaque) {
-        evaluate(
-            key,
-            AtlasDomain::Opaque,
-            source_info.get(key),
-            aggregate,
-            settings,
-            caps,
-            &mut plan,
-            &mut metrics,
-        );
-    }
-    for (key, aggregate) in sorted_entries(&usage.alpha) {
-        evaluate(
-            key,
-            AtlasDomain::Alpha,
-            source_info.get(key),
-            aggregate,
-            settings,
-            caps,
-            &mut plan,
-            &mut metrics,
-        );
+    for (domain, aggregates) in [(AtlasDomain::Opaque, &usage.opaque), (AtlasDomain::Alpha, &usage.alpha)] {
+        for (key, aggregate) in sorted_entries(aggregates) {
+            evaluate(
+                key,
+                domain,
+                source_info.get(key),
+                aggregate,
+                settings,
+                caps,
+                &mut plan,
+                &mut metrics,
+            );
+        }
     }
 
     (plan, metrics)

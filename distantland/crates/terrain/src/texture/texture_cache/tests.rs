@@ -15,6 +15,12 @@ fn make_test_vfs(dir: &std::path::Path) -> Vfs {
     }
 }
 
+fn save_rgba8_dds(image: RgbaImage, path: &std::path::Path) {
+    let mut bytes = Vec::new();
+    write_rgba8_dds_unflipped(image, &mut bytes, false).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
 fn make_dds(format: D3DFormat, width: u32, height: u32, data: &[u8]) -> Dds {
     let mut dds = Dds::new_d3d(NewD3dParams {
         height,
@@ -150,7 +156,7 @@ fn load_inputs_defers_decode_until_decode_is_called() {
     std::fs::create_dir_all(&textures_dir).unwrap();
     let texture_path = textures_dir.join("terrain_texture.dds");
     let image = RgbaImage::from_pixel(4, 4, image::Rgba([200, 100, 50, 255]));
-    save_rgba8_dds_unflipped(image, &texture_path, false).unwrap();
+    save_rgba8_dds(image, &texture_path);
     let expected_hash = *blake3::hash(&std::fs::read(&texture_path).unwrap()).as_bytes();
 
     let vfs = make_test_vfs(dir.path());
@@ -179,19 +185,15 @@ fn decode_drops_failures_without_reordering_survivors() {
     let dir = tempfile::tempdir().unwrap();
     let textures_dir = dir.path().join("textures");
     std::fs::create_dir_all(&textures_dir).unwrap();
-    save_rgba8_dds_unflipped(
+    save_rgba8_dds(
         RgbaImage::from_pixel(4, 4, image::Rgba([200, 100, 50, 255])),
         &textures_dir.join("default.dds"),
-        false,
-    )
-    .unwrap();
+    );
     std::fs::write(textures_dir.join("broken.dds"), b"not a dds").unwrap();
-    save_rgba8_dds_unflipped(
+    save_rgba8_dds(
         RgbaImage::from_pixel(4, 4, image::Rgba([50, 100, 200, 255])),
         &textures_dir.join("last.dds"),
-        false,
-    )
-    .unwrap();
+    );
 
     let vfs = make_test_vfs(dir.path());
     let default_key = "default.dds";

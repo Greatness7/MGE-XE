@@ -119,6 +119,19 @@ fn reference_encode_bcn_allocating(
     out
 }
 
+/// Owned-image wrapper over [`encode_bc1_rgba_surface_into_region`] for tightly packed images.
+fn encode_bc1_into_region(img: &RgbaImage, dst: &mut [u8], dst_row_pitch: usize, dst_col_offset: usize) {
+    encode_bc1_rgba_surface_into_region(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        img.width() as usize * 4,
+        dst,
+        dst_row_pitch,
+        dst_col_offset,
+    );
+}
+
 #[test]
 fn encode_bc1_into_matches_allocating_reference_encoder() {
     for (width, height) in [(1, 1), (2, 2), (3, 4), (4, 3), (8, 8), (7, 5), (5, 2)] {

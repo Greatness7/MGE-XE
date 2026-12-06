@@ -298,7 +298,6 @@ fn atlas_inventory_paths(cache: &AtlasCache) -> IndexSet<String> {
 
 #[allow(clippy::too_many_arguments)]
 fn validate_cache_bytes(
-    textures: &AtlasTextureSet<IndexSet<String>>,
     plan: &SizingPlan,
     dedupe_mode: TextureDedupeMode,
     gpu_max: u32,
@@ -307,7 +306,7 @@ fn validate_cache_bytes(
 ) -> AtlasTextureSet<Option<CachedAtlasFamily>> {
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(cache).unwrap();
     let decoded = rkyv::from_bytes::<AtlasCache, rkyv::rancor::Error>(&bytes).unwrap();
-    validate_cache(textures, plan, dedupe_mode, gpu_max, committed_atlas_paths, decoded)
+    validate_cache(plan, dedupe_mode, gpu_max, committed_atlas_paths, decoded)
 }
 
 fn both_rejected(prior: &AtlasTextureSet<Option<CachedAtlasFamily>>) -> bool {
@@ -350,7 +349,6 @@ fn cache_validation_rejects_old_version_globally() {
     let mut fixture = two_family_structural_fixture();
     assert!(
         both_accepted(&validate_cache_bytes(
-            &fixture.textures,
             &fixture.plan,
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -362,7 +360,6 @@ fn cache_validation_rejects_old_version_globally() {
 
     fixture.cache.version -= 1;
     assert!(both_rejected(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -375,7 +372,6 @@ fn cache_validation_rejects_old_version_globally() {
 fn cache_validation_rejects_opaque_structural_failures_independently() {
     let fixture = two_family_structural_fixture();
     assert!(both_accepted(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -385,7 +381,6 @@ fn cache_validation_rejects_opaque_structural_failures_independently() {
 
     let assert_opaque_only = |cache: &AtlasCache| {
         let prior = validate_cache_bytes(
-            &fixture.textures,
             &fixture.plan,
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -465,7 +460,6 @@ fn cache_validation_rejects_opaque_structural_failures_independently() {
 fn cache_validation_rejects_alpha_structural_failures_independently() {
     let fixture = two_family_structural_fixture();
     assert!(both_accepted(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -476,7 +470,6 @@ fn cache_validation_rejects_alpha_structural_failures_independently() {
     let mut cache = fixture.cache.clone();
     cache.alpha.bindings[0].max_x = 0.5;
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -489,7 +482,6 @@ fn cache_validation_rejects_alpha_structural_failures_independently() {
     let mut cache = fixture.cache.clone();
     cache.alpha.slots[0].rotated = true;
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -504,7 +496,6 @@ fn cache_validation_rejects_alpha_structural_failures_independently() {
 fn cache_validation_uses_prior_internal_coverage_across_membership_changes() {
     let fixture = two_family_structural_fixture();
     assert!(both_accepted(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -515,7 +506,6 @@ fn cache_validation_uses_prior_internal_coverage_across_membership_changes() {
     let mut opaque_changed = fixture.textures.clone();
     opaque_changed.opaque.insert("extra_opaque.dds".into());
     let prior = validate_cache_bytes(
-        &opaque_changed,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -527,7 +517,6 @@ fn cache_validation_uses_prior_internal_coverage_across_membership_changes() {
     let mut alpha_changed = fixture.textures.clone();
     alpha_changed.alpha.insert("extra_alpha.dds".into());
     let prior = validate_cache_bytes(
-        &alpha_changed,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -541,7 +530,6 @@ fn cache_validation_uses_prior_internal_coverage_across_membership_changes() {
 fn cache_validation_rejects_inventory_per_family() {
     let fixture = two_family_structural_fixture();
     assert!(both_accepted(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -552,7 +540,6 @@ fn cache_validation_rejects_inventory_per_family() {
     let mut extra_opaque = fixture.inventory.clone();
     extra_opaque.insert(format!(r"statics\textures\{}", atlas_page_string(OPAQUE_ATLAS_PREFIX, 1)));
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -565,7 +552,6 @@ fn cache_validation_rejects_inventory_per_family() {
     let mut missing_opaque = fixture.inventory.clone();
     missing_opaque.shift_remove(&format!(r"statics\textures\{}", atlas_page_string(OPAQUE_ATLAS_PREFIX, 0)));
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -578,7 +564,6 @@ fn cache_validation_rejects_inventory_per_family() {
     let mut extra_alpha = fixture.inventory.clone();
     extra_alpha.insert(format!(r"statics\textures\{}", atlas_page_string(ALPHA_ATLAS_PREFIX, 1)));
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -591,7 +576,6 @@ fn cache_validation_rejects_inventory_per_family() {
     let mut missing_alpha = fixture.inventory.clone();
     missing_alpha.shift_remove(&format!(r"statics\textures\{}", atlas_page_string(ALPHA_ATLAS_PREFIX, 0)));
     let prior = validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -606,7 +590,6 @@ fn cache_validation_rejects_inventory_per_family() {
 fn cache_validation_rejects_unclassifiable_inventory_globally() {
     let fixture = two_family_structural_fixture();
     assert!(both_accepted(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -617,7 +600,6 @@ fn cache_validation_rejects_unclassifiable_inventory_globally() {
     let mut bad = fixture.inventory.clone();
     bad.insert(r"statics\textures\not_an_atlas_page.dds".into());
     assert!(both_rejected(&validate_cache_bytes(
-        &fixture.textures,
         &fixture.plan,
         TextureDedupeMode::Exact,
         TEST_GPU_MAX,
@@ -819,7 +801,6 @@ fn try_load_cache_requires_alpha_file_when_alpha_textures_exist() {
             IndexSet::from_iter([format!(r"statics\textures\{}", atlas_page_string(OPAQUE_ATLAS_PREFIX, 0))]);
 
         let prior = validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -850,7 +831,6 @@ fn try_load_cache_allows_empty_alpha_pool_without_alpha_file() {
         let committed_atlas_paths = atlas_inventory_paths(&cache);
 
         assert!(both_accepted(&validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -885,7 +865,6 @@ fn try_load_cache_invalidates_on_config_change() {
         let committed_atlas_paths = atlas_inventory_paths(&cache);
 
         assert!(both_rejected(&validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -920,7 +899,6 @@ fn try_load_cache_invalidates_on_trim_change() {
         let committed_atlas_paths = atlas_inventory_paths(&cache);
 
         assert!(both_rejected(&validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -948,7 +926,6 @@ fn try_load_cache_invalidates_on_max_texture_dim_change() {
         let committed_atlas_paths = atlas_inventory_paths(&cache);
 
         assert!(both_rejected(&validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM * 2),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -978,7 +955,6 @@ fn try_load_cache_keeps_structural_evidence_on_family_sizing_change() {
         let mut reduced = SizingPlan::uniform(TEST_MAX_TEXTURE_DIM);
         reduced.opaque_overrides.insert(opaque, TEST_MAX_TEXTURE_DIM / 2);
         let prior = validate_cache_bytes(
-            &textures,
             &reduced,
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -992,7 +968,6 @@ fn try_load_cache_keeps_structural_evidence_on_family_sizing_change() {
         );
 
         assert!(both_accepted(&validate_cache_bytes(
-            &textures,
             &SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -1031,7 +1006,6 @@ fn setup_with_cache_state_rejects_malformed_bytes() {
             collect_fingerprints(&textures.alpha, &vfs),
         );
         let manager = AtlasManager::setup_with_cache_state(
-            &textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             TEST_GPU_MAX,
@@ -1353,7 +1327,6 @@ fn render_streaming_stops_at_the_first_emitter_error() {
             collect_fingerprints(&textures.alpha, &vfs),
         );
         let manager = AtlasManager::setup_with_cache_state(
-            &textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1412,7 +1385,6 @@ fn apply_opaque_atlas(
         .map(|cache| atlas_inventory_paths(&cache))
         .unwrap_or_default();
     let manager = AtlasManager::setup_with_cache_state(
-        &textures,
         SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
         mode,
         crate::DEFAULT_STATIC_ATLAS_MAX_SIZE,
@@ -1571,7 +1543,6 @@ fn stable_layout_edit_builds_only_the_consuming_page_then_hits_cache() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1616,7 +1587,6 @@ fn stable_layout_edit_builds_only_the_consuming_page_then_hits_cache() {
         );
         let first_inventory = atlas_inventory_paths(&first_cache);
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1649,7 +1619,6 @@ fn stable_layout_edit_builds_only_the_consuming_page_then_hits_cache() {
             collect_fingerprints(&third_textures.alpha, &vfs),
         );
         let third_manager = AtlasManager::setup_with_cache_state(
-            &third_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1681,7 +1650,6 @@ fn exact_alias_addition_reuses_the_existing_slot_without_page_writes() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1702,7 +1670,6 @@ fn exact_alias_addition_reuses_the_existing_slot_without_page_writes() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1737,7 +1704,6 @@ fn exact_alias_addition_reuses_the_existing_slot_without_page_writes() {
             collect_fingerprints(&third_textures.alpha, &vfs),
         );
         let third_manager = AtlasManager::setup_with_cache_state(
-            &third_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1768,7 +1734,6 @@ fn removing_dedupe_provider_promotes_survivor_without_moving_or_writing() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1790,7 +1755,6 @@ fn removing_dedupe_provider_promotes_survivor_without_moving_or_writing() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1834,7 +1798,6 @@ fn dimension_change_repacks_only_the_affected_family() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1867,7 +1830,6 @@ fn dimension_change_repacks_only_the_affected_family() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1913,7 +1875,6 @@ fn dimension_change_repacks_only_the_affected_family() {
             collect_fingerprints(&third_textures.alpha, &vfs),
         );
         let third_manager = AtlasManager::setup_with_cache_state(
-            &third_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1944,7 +1905,6 @@ fn alpha_only_stable_edit_carries_the_opaque_family() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -1966,7 +1926,6 @@ fn alpha_only_stable_edit_carries_the_opaque_family() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2004,7 +1963,6 @@ fn opaque_membership_change_reconciles_opaque_and_carries_alpha() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2026,7 +1984,6 @@ fn opaque_membership_change_reconciles_opaque_and_carries_alpha() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2097,7 +2054,6 @@ fn opaque_membership_change_reconciles_opaque_and_carries_alpha() {
             collect_fingerprints(&third_textures.alpha, &vfs),
         );
         let third_manager = AtlasManager::setup_with_cache_state(
-            &third_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2129,7 +2085,6 @@ fn alpha_membership_change_reconciles_alpha_and_carries_opaque() {
             collect_fingerprints(&first_textures.alpha, &vfs),
         );
         let first_manager = AtlasManager::setup_with_cache_state(
-            &first_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2157,7 +2112,6 @@ fn alpha_membership_change_reconciles_alpha_and_carries_opaque() {
             collect_fingerprints(&second_textures.alpha, &vfs),
         );
         let second_manager = AtlasManager::setup_with_cache_state(
-            &second_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,
@@ -2227,7 +2181,6 @@ fn alpha_membership_change_reconciles_alpha_and_carries_opaque() {
             collect_fingerprints(&third_textures.alpha, &vfs),
         );
         let third_manager = AtlasManager::setup_with_cache_state(
-            &third_textures,
             SizingPlan::uniform(TEST_MAX_TEXTURE_DIM),
             TextureDedupeMode::Exact,
             ATLAS_MAX,

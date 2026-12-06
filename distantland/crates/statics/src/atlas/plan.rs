@@ -14,8 +14,6 @@ use crate::atlas::reconcile::{
 use crate::atlas::uv::{BindingDelta, atlas_binding_digest, binding_delta};
 use crate::dds::encode_d3d_bcn_dds_with_mips;
 
-type FrameMap = HashMap<String, (usize, UvBound)>;
-
 enum AtlasPagePublishPlan {
     Carry { page_id: usize },
     Build(Page),
@@ -25,7 +23,6 @@ struct AtlasDomainPublishPlan {
     prefix: &'static str,
     pages: Vec<AtlasPagePublishPlan>,
     images: HashMap<String, image::RgbaImage>,
-    prepared_source_bytes: u64,
 }
 
 struct PlannedFamily {
@@ -55,31 +52,39 @@ pub struct AtlasPublishPlan {
 
 /// Fully rendered atlas page ready for publication by the pipeline's storage authority.
 pub struct AtlasPageWrite {
+    /// Destination of the page under the atlas texture directory.
     pub path: PathBuf,
+    /// Encoded DDS file contents.
     pub bytes: Vec<u8>,
 }
 
 impl AtlasPublishPlan {
+    /// Whether both families carried their prior pages and no page needs building.
     pub fn cache_hit(&self) -> bool {
         self.cache_hit
     }
 
+    /// Report data produced while planning.
     pub fn metrics(&self) -> &AtlasPlanMetrics {
         &self.metrics
     }
 
+    /// Binding changes against the prior cache for each family, or `None` where no comparable prior existed.
     pub fn binding_deltas(&self) -> &AtlasTextureSet<Option<BindingDelta>> {
         &self.binding_deltas
     }
 
+    /// Fingerprint of the bindings that UV lowering consumed.
     pub fn binding_digest(&self) -> [u8; 32] {
         self.binding_digest
     }
 
+    /// Serialized [`AtlasCache`] to publish with the pages.
     pub fn cache_bytes(&self) -> &[u8] {
         &self.cache_bytes
     }
 
+    /// Output-relative paths of the pages carried over from the prior run without rebuilding.
     pub fn carried_relative_paths(&self) -> Vec<String> {
         [self.opaque.as_ref(), self.alpha.as_ref()]
             .into_iter()
@@ -161,11 +166,6 @@ impl AtlasManager {
             .context("failed to serialize static atlas cache")?
             .to_vec();
         let domains = [opaque.publish.as_ref(), alpha.publish.as_ref()];
-        let prepared_source_bytes = domains
-            .into_iter()
-            .flatten()
-            .map(|domain| domain.prepared_source_bytes)
-            .sum::<u64>();
         // Publication holds only the sources of built pages.
         let retained_source_bytes = domains
             .into_iter()
@@ -211,7 +211,6 @@ impl AtlasManager {
             family_metrics: AtlasTextureSet::new(opaque.metrics, alpha.metrics),
             zero_page_write_reconciliation_count,
             publication_bytes_estimate,
-            planning_peak_bytes: prepared_source_bytes,
             publication_peak_bytes: retained_source_bytes.saturating_add(max_page_bytes.saturating_mul(4)),
         };
         Ok(AtlasPublishPlan {
@@ -303,10 +302,10 @@ impl AtlasManager {
         };
         log_dedupe_stats(domain.as_str(), &stats);
         let texture_fingerprints = build_fingerprint_entries(keys, fingerprints);
-        let prepared_source_bytes = prepared.prepared_source_bytes;
         let mut images = prepared.images;
 
-        let (allocated, plan_mode) = if let Some(prior) = prior {
+        let mut reconciled = None;
+        if let Some(prior) = prior {
             match reconcile_family(
                 prior,
                 family_config.clone(),
@@ -315,21 +314,19 @@ impl AtlasManager {
                 texture_fingerprints.clone(),
                 shared,
             ) {
-                Ok(allocated) => (allocated, AtlasFamilyPlanMode::Reconciled),
+                Ok(allocated) => reconciled = Some(allocated),
+                // The prepared images are reused for the fresh pack instead of decoding the domain again.
                 Err(error) => {
-                    // Reuse the prepared images instead of decoding the domain again.
                     trace!(domain = domain.as_str(), %error, "Atlas reconciliation failed closed; fresh-packing family");
-                    (
-                        fresh_allocate_family(family_config, layout_input_digest, &groups, texture_fingerprints, shared)?,
-                        AtlasFamilyPlanMode::Fresh,
-                    )
                 }
             }
-        } else {
-            (
+        }
+        let (allocated, plan_mode) = match reconciled {
+            Some(allocated) => (allocated, AtlasFamilyPlanMode::Reconciled),
+            None => (
                 fresh_allocate_family(family_config, layout_input_digest, &groups, texture_fingerprints, shared)?,
                 AtlasFamilyPlanMode::Fresh,
-            )
+            ),
         };
         apply_provider_renames(&mut images, &allocated.provider_renames)?;
 
@@ -345,7 +342,7 @@ impl AtlasManager {
             binding_delta.as_ref(),
         );
         Ok(PlannedFamily {
-            publish: domain_publish(prefix, allocated.pages, images, prepared_source_bytes),
+            publish: domain_publish(prefix, allocated.pages, images),
             bindings: allocated.bindings,
             cache: allocated.cache,
             layout_hit,
@@ -363,7 +360,6 @@ fn domain_publish(
     prefix: &'static str,
     pages: Vec<crate::atlas::reconcile::ReconciledPage>,
     mut images: HashMap<String, image::RgbaImage>,
-    prepared_source_bytes: u64,
 ) -> Option<AtlasDomainPublishPlan> {
     if pages.is_empty() {
         return None;
@@ -392,7 +388,6 @@ fn domain_publish(
             })
             .collect(),
         images,
-        prepared_source_bytes,
     })
 }
 
@@ -406,7 +401,6 @@ fn carry_publish(prefix: &'static str, page_count: usize) -> Option<AtlasDomainP
             .map(|page_id| AtlasPagePublishPlan::Carry { page_id })
             .collect(),
         images: HashMap::new(),
-        prepared_source_bytes: 0,
     })
 }
 

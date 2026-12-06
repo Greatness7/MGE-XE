@@ -127,6 +127,7 @@ impl TextureAxisCaps {
     }
 
     /// One cap applied to both axes.
+    #[cfg(test)]
     pub fn uniform(cap: u32) -> Self {
         Self { long: cap, short: cap }
     }
@@ -227,6 +228,7 @@ impl SizingPlan {
     }
 
     /// A plan with no reductions and no probed sources: every texture resolves to `cap`.
+    #[cfg(test)]
     pub fn uniform(cap: u32) -> Self {
         Self {
             caps: TextureAxisCaps::uniform(cap),

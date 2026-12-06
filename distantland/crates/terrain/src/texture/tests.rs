@@ -134,10 +134,8 @@ fn save_bc1_chain_unflipped_preserves_image_orientation() {
         max_lod: 0,
         mips: vec![encode_bc1(&img)],
     };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terrain_atlas.dds");
-    save_bc1_dds_from_chain_unflipped(&chain, &path).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
+    let mut bytes = Vec::new();
+    write_bc1_dds_from_chain_unflipped(&chain, &mut bytes).unwrap();
     assert_legacy_dds_header(&bytes);
     assert_eq!(&bytes[84..88], b"DXT1");
 
@@ -151,12 +149,10 @@ fn save_bc1_chain_unflipped_preserves_image_orientation() {
 #[test]
 fn control_rgba8_dds_uses_a8b8g8r8_header_and_no_mips() {
     let img = RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 4]));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terrain_material.dds");
-    save_rgba8_dds_unflipped(img, &path, false).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
+    let mut bytes = Vec::new();
+    write_rgba8_dds_unflipped(img, &mut bytes, false).unwrap();
     assert_legacy_dds_header(&bytes);
-    assert_eq!(bytes.len(), rgba8_dds_capacity_hint(2, 2, false));
+    assert_eq!(bytes.len(), 128 + 2 * 2 * 4);
     assert_eq!(u32::from_le_bytes(bytes[88..92].try_into().unwrap()), 32);
     assert_eq!(u32::from_le_bytes(bytes[92..96].try_into().unwrap()), 0x0000_00ff);
     assert_eq!(u32::from_le_bytes(bytes[96..100].try_into().unwrap()), 0x0000_ff00);
@@ -168,14 +164,12 @@ fn control_rgba8_dds_uses_a8b8g8r8_header_and_no_mips() {
 #[test]
 fn control_rgba8_dds_preserves_rectangular_dimensions() {
     let img = RgbaImage::from_pixel(144, 108, image::Rgba([1, 2, 3, 4]));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terrain_blend_patterns.dds");
-    save_rgba8_dds_unflipped(img, &path, false).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
+    let mut bytes = Vec::new();
+    write_rgba8_dds_unflipped(img, &mut bytes, false).unwrap();
     assert_legacy_dds_header(&bytes);
     assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 108);
     assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 144);
-    assert_eq!(bytes.len(), rgba8_dds_capacity_hint(144, 108, false));
+    assert_eq!(bytes.len(), 128 + 144 * 108 * 4);
 }
 
 #[test]
@@ -185,10 +179,8 @@ fn control_rgba8_dds_round_trips_raw_rgba_payload() {
     img.put_pixel(1, 0, image::Rgba([5, 6, 7, 8]));
     img.put_pixel(0, 1, image::Rgba([9, 10, 11, 12]));
     img.put_pixel(1, 1, image::Rgba([13, 14, 15, 16]));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terrain_material.dds");
-    save_rgba8_dds_unflipped(img.clone(), &path, false).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
+    let mut bytes = Vec::new();
+    write_rgba8_dds_unflipped(img.clone(), &mut bytes, false).unwrap();
 
     assert_eq!(&bytes[128..], img.as_raw());
 

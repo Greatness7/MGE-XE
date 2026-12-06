@@ -4,6 +4,9 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+/// Write buffer size for durable file sinks.
+const FILE_BUFFER_BYTES: usize = 64 * 1024;
+
 /// Artifact durability class. Determines whether the sync may be deferred to the pre-state barrier.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SyncClass {
@@ -102,8 +105,8 @@ pub struct DurableSink<W: SyncWrite> {
 
 impl DurableSink<File> {
     /// Creates a durable file sink.
-    pub fn create(path: &Path, capacity: usize, sync_class: SyncClass) -> io::Result<Self> {
-        Ok(Self::new(File::create(path)?, capacity, sync_class))
+    pub fn create(path: &Path, sync_class: SyncClass) -> io::Result<Self> {
+        Ok(Self::new(File::create(path)?, FILE_BUFFER_BYTES, sync_class))
     }
 }
 
@@ -169,7 +172,7 @@ fn expect_synced(finish: SinkFinish<File>) -> io::Result<DurableWriteResult> {
 /// Fails for deferring classes: those writes must flow through `PublicationWrites` so their handles
 /// reach the pre-state sync barrier.
 pub fn write_durable(path: &Path, bytes: &[u8], sync_class: SyncClass) -> io::Result<DurableWriteResult> {
-    let mut sink = DurableSink::create(path, 64 * 1024, sync_class)?;
+    let mut sink = DurableSink::create(path, sync_class)?;
     sink.write_all(bytes)?;
     expect_synced(sink.finish()?)
 }

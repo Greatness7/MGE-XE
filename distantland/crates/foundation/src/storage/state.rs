@@ -16,8 +16,7 @@ use crate::framed_archive::{self, FrameError};
 use crate::mge_xe::distant_statics::{STATIC_MESHES_MAGIC, STATIC_MESHES_VERSION};
 use crate::mge_xe::distant_terrain::{TERRAIN_FILE_MAGIC, TERRAIN_FILE_VERSION};
 use crate::mge_xe::terrain_occlusion::{TERRAIN_OCCLUSION_MAGIC, TERRAIN_OCCLUSION_VERSION};
-use crate::output::MGE_DL_VERSION;
-use crate::output::{STATIC_MESH_SHARD_COUNT, static_mesh_shard_relative_path};
+use crate::output::{MGE_DL_VERSION, STATIC_MESH_SHARD_COUNT, static_mesh_shard_relative_path};
 use crate::state_db::{self, GenerationState, LoadedGenerationState};
 
 use super::durable;
@@ -303,7 +302,7 @@ impl CommittedState {
         let mut terrain_dds = 0usize;
         let mut terrain_occlusion = 0usize;
         for entry in &self.artifacts {
-            validate_path_grammar(&entry.relative_path, entry.kind)?;
+            validate_path_grammar(&entry.relative_path)?;
             match entry.kind {
                 ArtifactKind::Version => {
                     version += 1;
@@ -466,27 +465,24 @@ fn validate_static_shard_metadata(distantland_dir: &Path, state: &CommittedState
             .ok_or_else(|| StateError::InvalidInventory(format!("missing static shard {relative_path}")))?;
         let path = path::resolve_relative(distantland_dir, &artifact.relative_path);
         let mut file = File::open(&path).map_err(|error| StateError::ArtifactIo(format!("{}: {error}", path.display())))?;
+
+        // `static_count` sits at byte 32 of the XESTAT06 header.
+        let mut count_bytes = [0_u8; 4];
         file.seek(SeekFrom::Start(32))
-            .and_then(|_| {
-                let mut bytes = [0_u8; 4];
-                file.read_exact(&mut bytes)?;
-                Ok(bytes)
-            })
-            .map(u32::from_le_bytes)
-            .and_then(|record_count| {
-                let expected = decoded.static_mesh_shards[shard_id].record_count;
-                if record_count != expected {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("declares {record_count} records but generation state records {expected}"),
-                    ));
-                }
-                total = total.checked_add(record_count).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "static shard record-count sum overflowed u32")
-                })?;
-                Ok(())
-            })
+            .and_then(|_| file.read_exact(&mut count_bytes))
             .map_err(|error| StateError::ArtifactInvalid(format!("{}: {error}", path.display())))?;
+        let record_count = u32::from_le_bytes(count_bytes);
+
+        let expected = decoded.static_mesh_shards[shard_id].record_count;
+        if record_count != expected {
+            return Err(StateError::ArtifactInvalid(format!(
+                "{}: declares {record_count} records but generation state records {expected}",
+                path.display()
+            )));
+        }
+        total = total.checked_add(record_count).ok_or_else(|| {
+            StateError::ArtifactInvalid(format!("{}: static shard record-count sum overflowed u32", path.display()))
+        })?;
     }
 
     let usage = state
@@ -619,7 +615,7 @@ pub fn artifact_from_written(
     }
 }
 
-fn validate_path_grammar(path: &str, kind: ArtifactKind) -> Result<(), StateError> {
+fn validate_path_grammar(path: &str) -> Result<(), StateError> {
     if path.is_empty() || path.starts_with('\\') || path.ends_with('\\') {
         return Err(StateError::InvalidInventory(format!("path grammar rejected {path:?}")));
     }
@@ -632,8 +628,6 @@ fn validate_path_grammar(path: &str, kind: ArtifactKind) -> Result<(), StateErro
     if !path::common_path_rules(path) {
         return Err(StateError::InvalidInventory(format!("path rules rejected {path:?}")));
     }
-    // Kind/path pairing is re-checked in validate_invariants; this only gates absolute/parent paths.
-    let _ = kind;
     Ok(())
 }
 

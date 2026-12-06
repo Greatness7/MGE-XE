@@ -86,23 +86,17 @@ impl OutputStatus {
 /// Each issue is rendered as `code: message`, semicolon-separated, prefixed with the
 /// status kind. Returns `"<kind>: no issues"` when the status has no issues.
 pub fn format_output_status_issues(status: &OutputStatus) -> String {
-    let details = &status.details;
-    if details.issues.is_empty() {
-        return format!("{}: no issues", output_status_kind_label(status.kind));
+    let label = output_status_kind_label(status.kind);
+    let issues = &status.details.issues;
+    if issues.is_empty() {
+        return format!("{label}: no issues");
     }
 
-    let mut formatted = format!("{}:", output_status_kind_label(status.kind));
-    for (index, issue) in details.issues.iter().enumerate() {
-        if index > 0 {
-            formatted.push_str("; ");
-        } else {
-            formatted.push(' ');
-        }
-        formatted.push_str(&issue.code);
-        formatted.push_str(": ");
-        formatted.push_str(&issue.message);
-    }
-    formatted
+    let issues: Vec<_> = issues
+        .iter()
+        .map(|issue| format!("{}: {}", issue.code, issue.message))
+        .collect();
+    format!("{label}: {}", issues.join("; "))
 }
 
 const fn output_status_kind_label(kind: OutputStatusKind) -> &'static str {

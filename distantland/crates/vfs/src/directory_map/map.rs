@@ -56,21 +56,6 @@ pub struct AssetMap {
     inner: IndexMap<NormalizedString, AssetSource>,
 }
 
-/// Outcome of attempting to insert a loose file into an [`AssetMap`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LooseInsertOutcome {
-    /// The key was not already present; a new entry was created.
-    Inserted,
-    /// An existing loose-file entry was overwritten by this newer loose file.
-    ReplacedLoose,
-    /// An existing BSA entry was displaced because the loose file is newer.
-    ReplacedBsa,
-    /// The BSA entry is at least as new as the loose file; the loose file was discarded.
-    RejectedByBsa,
-    /// A reserved embedded generator asset owns this key.
-    RejectedReserved,
-}
-
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum AssetDir {
     Meshes,
@@ -120,8 +105,8 @@ pub(crate) struct LooseScanTask {
 
 impl AssetMap {
     /// Inserts a new mapping, asserting in debug builds that the key is already fully normalized.
-    pub fn insert_normalized(&mut self, key: impl Into<NormalizedString>, value: AssetSource) -> bool {
-        self.inner.insert(key.into(), value).is_some()
+    pub fn insert_normalized(&mut self, key: impl Into<NormalizedString>, value: AssetSource) {
+        self.inner.insert(key.into(), value);
     }
 
     /// Inserts a reserved embedded asset, ensuring it wins over any loose or BSA entry.
@@ -137,7 +122,8 @@ impl AssetMap {
         self.insert_normalized(NormalizedString::from_normalized(key), value);
     }
 
-    /// Inserts a loose-file mapping, preserving a newer loose file over an older BSA entry.
+    /// Inserts a loose-file mapping over any existing entry, unless the entry is a BSA entry that
+    /// the loose file is not strictly newer than.
     ///
     /// `archive_mtimes` maps each `archive_index` to its archive's modification time; it is
     /// used to resolve loose-vs-BSA precedence when the existing entry is BSA-backed.
@@ -147,28 +133,17 @@ impl AssetMap {
         path: PathBuf,
         last_write_time: SystemTime,
         archive_mtimes: &[SystemTime],
-    ) -> LooseInsertOutcome {
+    ) {
         let key = NormalizedString::from(key);
-        let existing = self.get_key_value(&key).map(|(_, source)| source);
-        let existing_bsa_modified = match existing {
-            Some(AssetSource::Bsa { archive_index, .. }) => archive_mtimes.get(*archive_index).copied(),
-            Some(AssetSource::Embedded { .. }) => return LooseInsertOutcome::RejectedReserved,
-            _ => None,
-        };
 
-        if let Some(archive_modified) = existing_bsa_modified
+        if let Some((_, AssetSource::Bsa { archive_index, .. })) = self.get_key_value(&key)
+            && let Some(&archive_modified) = archive_mtimes.get(*archive_index)
             && last_write_time <= archive_modified
         {
-            return LooseInsertOutcome::RejectedByBsa;
+            return;
         }
 
-        let replaced = self.inner.insert(key, AssetSource::Loose { path });
-        match replaced {
-            Some(AssetSource::Loose { .. }) => LooseInsertOutcome::ReplacedLoose,
-            Some(AssetSource::Bsa { .. }) => LooseInsertOutcome::ReplacedBsa,
-            Some(AssetSource::Embedded { .. }) => LooseInsertOutcome::RejectedReserved,
-            None => LooseInsertOutcome::Inserted,
-        }
+        self.inner.insert(key, AssetSource::Loose { path });
     }
 
     pub fn get(&self, key: &NormalizedStr) -> Option<&AssetSource> {
@@ -219,8 +194,28 @@ struct NormalizedParts<'a>(&'a [&'a str]);
 impl Hash for NormalizedParts<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         for part in self.0 {
-            hash_normalized_bytes(state, part);
+            hash_normalized_text(state, part);
         }
-        finish_asset_key_hash(state);
+        finish_key_hash(state);
     }
+}
+
+fn key_equals_parts_from_slice(stored: &str, parts: &[&str]) -> bool {
+    debug_assert!(is_normalized(stored));
+    debug_assert!(parts.iter().all(|part| is_normalized(part)));
+    let mut stored = stored.as_bytes();
+
+    for part in parts {
+        for byte in part.bytes() {
+            let Some((&actual, rest)) = stored.split_first() else {
+                return false;
+            };
+            if actual != byte {
+                return false;
+            }
+            stored = rest;
+        }
+    }
+
+    stored.is_empty()
 }

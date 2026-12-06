@@ -1,10 +1,10 @@
 use super::*;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, bail};
 use itertools::Itertools;
-use tex_packer_core::{Frame, Page};
+use tex_packer_core::{Atlas, Frame, Page};
 
 use crate::atlas::pack::{AtlasAliasRelation, pack_layout_only};
 
@@ -13,8 +13,6 @@ mod graph;
 
 use freelist::SeededFreeList;
 use graph::min_cost_positive_matching;
-
-type FrameMap = HashMap<String, (usize, UvBound)>;
 
 pub(crate) struct PreparedAtlasGroup {
     pub(crate) group_key: String,
@@ -105,32 +103,52 @@ pub(crate) fn capture_reservation(
     page_height: u32,
     shared: &AtlasSharedConfig,
 ) -> anyhow::Result<CachedAtlasRect> {
-    let offset = shared
-        .texture_extrusion
-        .checked_add(shared.texture_padding / 2)
-        .context("atlas reservation origin overflow")?;
+    let offset = reservation_offset(shared)?;
     let x = frame.x.checked_sub(offset).context("atlas reservation x underflow")?;
     let y = frame.y.checked_sub(offset).context("atlas reservation y underflow")?;
-    let twice_extrusion = shared
-        .texture_extrusion
-        .checked_mul(2)
-        .context("atlas reservation extrusion overflow")?;
-    let width = frame
-        .w
-        .checked_add(shared.texture_padding)
-        .and_then(|value| value.checked_add(twice_extrusion))
-        .context("atlas reservation width overflow")?;
-    let height = frame
-        .h
-        .checked_add(shared.texture_padding)
-        .and_then(|value| value.checked_add(twice_extrusion))
-        .context("atlas reservation height overflow")?;
+    let (width, height) = reservation_dimensions(frame.w, frame.h, shared)?;
     let reserved = CachedAtlasRect { x, y, width, height };
     let usable = usable_rect(page_width, page_height, shared.border_padding)?;
     if !contains(&usable, &reserved) {
         bail!("atlas reservation is outside the page usable interior");
     }
     Ok(reserved)
+}
+
+/// Captures every packed frame's reservation, ordered by page, then top edge, then left edge, then key.
+///
+/// `page_offset` is the number of pages that precede `atlas` in the family.
+fn capture_frames<'a>(
+    atlas: &'a Atlas,
+    page_offset: usize,
+    shared: &AtlasSharedConfig,
+) -> anyhow::Result<Vec<(usize, CachedAtlasRect, &'a Frame)>> {
+    let mut captured = Vec::new();
+    for page in &atlas.pages {
+        for frame in &page.frames {
+            let reserved = capture_reservation(frame.frame, page.width, page.height, shared)?;
+            captured.push((page_offset + page.id, reserved, frame));
+        }
+    }
+    captured.sort_unstable_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.y.cmp(&right.1.y))
+            .then_with(|| left.1.x.cmp(&right.1.x))
+            .then_with(|| left.2.key.cmp(&right.2.key))
+    });
+    Ok(captured)
+}
+
+fn cached_pages(atlas: &Atlas) -> Vec<CachedAtlasPage> {
+    atlas
+        .pages
+        .iter()
+        .map(|page| CachedAtlasPage {
+            width: page.width,
+            height: page.height,
+        })
+        .collect()
 }
 
 /// Fresh-packs a family with deterministic initial slot ids.
@@ -165,20 +183,7 @@ pub(crate) fn fresh_allocate_family(
         .context("atlas texture packing failed")?;
     let group_by_provider: HashMap<&str, &PreparedAtlasGroup> =
         groups.iter().map(|group| (group.item.key.as_str(), group)).collect();
-    let mut captured = Vec::with_capacity(groups.len());
-    for page in &atlas.pages {
-        for frame in &page.frames {
-            let reserved = capture_reservation(frame.frame, page.width, page.height, shared)?;
-            captured.push((page.id, reserved, frame));
-        }
-    }
-    captured.sort_unstable_by(|left, right| {
-        left.0
-            .cmp(&right.0)
-            .then_with(|| left.1.y.cmp(&right.1.y))
-            .then_with(|| left.1.x.cmp(&right.1.x))
-            .then_with(|| left.2.key.cmp(&right.2.key))
-    });
+    let captured = capture_frames(&atlas, 0, shared)?;
 
     let mut slots = Vec::with_capacity(captured.len());
     let mut provider_slots = HashMap::with_capacity(captured.len());
@@ -197,14 +202,7 @@ pub(crate) fn fresh_allocate_family(
     }
     slots.sort_unstable_by_key(|slot| slot.slot_id);
     let key_slots = key_slots_for_groups(groups, |group| provider_slots[&group.item.key]);
-    let pages: Vec<CachedAtlasPage> = atlas
-        .pages
-        .iter()
-        .map(|page| CachedAtlasPage {
-            width: page.width,
-            height: page.height,
-        })
-        .collect();
+    let pages = cached_pages(&atlas);
     let bindings = bindings_from_relations(&pages, &slots, &key_slots)?;
     let cache = CachedAtlasFamily {
         family_config,
@@ -216,7 +214,7 @@ pub(crate) fn fresh_allocate_family(
         bindings: map_to_cached_bounds(&bindings),
         texture_fingerprints,
     };
-    let pages = pages_from_cache(&cache, &BTreeMap::from_iter((0..cache.pages.len()).map(|page| (page, true))))?;
+    let pages = pages_from_cache(&cache, &(0..cache.pages.len()).collect());
     let mut stats = allocation_stats(&cache, shared)?;
     stats.allocated_slots = cache.slots.len();
     Ok(AllocatedAtlasFamily {
@@ -244,7 +242,7 @@ pub(crate) fn reconcile_family(
         group_slot[group_index] = Some(slot_index);
     }
 
-    let mut dirty_pages = BTreeMap::<usize, bool>::new();
+    let mut dirty_pages = BTreeSet::<usize>::new();
     let mut slots = Vec::with_capacity(groups.len());
     let mut stats = AtlasAllocationStats::default();
     let mut next_slot_id = prior.next_slot_id;
@@ -280,7 +278,7 @@ pub(crate) fn reconcile_family(
             content_fingerprint: group.content_fingerprint,
         };
         if old.destination != slot.destination || old.content_fingerprint != slot.content_fingerprint {
-            dirty_pages.insert(slot.page_id as usize, true);
+            dirty_pages.insert(slot.page_id as usize);
         }
         slots.push(slot);
         stats.retained_slots += 1;
@@ -333,12 +331,9 @@ pub(crate) fn reconcile_family(
             shared,
         )?);
         next_slot_id = next_slot_id.checked_add(1).context("atlas slot id overflow")?;
-        dirty_pages.insert(page_id, true);
+        dirty_pages.insert(page_id);
         stats.allocated_slots += 1;
-        if prior_groups
-            .iter()
-            .any(|prior_group| overlap_count(&group.logical_keys, &prior_group.logical_keys) > 0)
-        {
+        if was_relocated(group, &prior_groups) {
             stats.relocated_slots += 1;
         }
     }
@@ -350,27 +345,10 @@ pub(crate) fn reconcile_family(
             shared.gpu_max,
         )
         .context("atlas texture packing failed while appending reconciled pages")?;
-        let page_offset = pages.len();
+        let captured = capture_frames(&atlas, pages.len(), shared)?;
+        pages.extend(cached_pages(&atlas));
         let group_index_by_provider: HashMap<&str, usize> =
             append.iter().map(|&index| (groups[index].item.key.as_str(), index)).collect();
-        let mut captured = Vec::with_capacity(append.len());
-        for page in &atlas.pages {
-            pages.push(CachedAtlasPage {
-                width: page.width,
-                height: page.height,
-            });
-            for frame in &page.frames {
-                let reserved = capture_reservation(frame.frame, page.width, page.height, shared)?;
-                captured.push((page_offset + page.id, reserved, frame));
-            }
-        }
-        captured.sort_unstable_by(|left, right| {
-            left.0
-                .cmp(&right.0)
-                .then_with(|| left.1.y.cmp(&right.1.y))
-                .then_with(|| left.1.x.cmp(&right.1.x))
-                .then_with(|| left.2.key.cmp(&right.2.key))
-        });
         for (page_id, reserved_rect, frame) in captured {
             let group_index = group_index_by_provider[frame.key.as_str()];
             let group = &groups[group_index];
@@ -384,12 +362,9 @@ pub(crate) fn reconcile_family(
                 group.content_fingerprint,
             )?);
             next_slot_id = next_slot_id.checked_add(1).context("atlas slot id overflow")?;
-            dirty_pages.insert(page_id, true);
+            dirty_pages.insert(page_id);
             stats.allocated_slots += 1;
-            if prior_groups
-                .iter()
-                .any(|prior_group| overlap_count(&group.logical_keys, &prior_group.logical_keys) > 0)
-            {
+            if was_relocated(group, &prior_groups) {
                 stats.relocated_slots += 1;
             }
         }
@@ -419,7 +394,7 @@ pub(crate) fn reconcile_family(
         pages.pop();
     }
     stats.truncated_pages = original_page_count - pages.len();
-    dirty_pages.retain(|page_id, _| *page_id < pages.len());
+    dirty_pages.retain(|&page_id| page_id < pages.len());
 
     let bindings = bindings_from_relations(&pages, &slots, &key_slots)?;
     let cache = CachedAtlasFamily {
@@ -432,7 +407,7 @@ pub(crate) fn reconcile_family(
         bindings: map_to_cached_bounds(&bindings),
         texture_fingerprints,
     };
-    let result_pages = pages_from_cache(&cache, &dirty_pages)?;
+    let result_pages = pages_from_cache(&cache, &dirty_pages);
     let derived = allocation_stats(&cache, shared)?;
     stats.active_area = derived.active_area;
     stats.reserved_area = derived.reserved_area;
@@ -479,6 +454,13 @@ fn prior_groups(prior: &CachedAtlasFamily) -> anyhow::Result<Vec<PriorGroup<'_>>
         .collect()
 }
 
+/// Whether a group that received a new slot still carries logical keys from some prior slot.
+fn was_relocated(group: &PreparedAtlasGroup, prior: &[PriorGroup<'_>]) -> bool {
+    prior
+        .iter()
+        .any(|prior_group| overlap_count(&group.logical_keys, &prior_group.logical_keys) > 0)
+}
+
 fn maximum_weight_matching(
     groups: &[PreparedAtlasGroup],
     prior: &[PriorGroup<'_>],
@@ -500,8 +482,16 @@ fn maximum_weight_matching(
     min_cost_positive_matching(groups.len(), prior.len(), edges)
 }
 
+/// Distance from a reservation's top-left corner to the visible destination inside it.
+pub(super) fn reservation_offset(shared: &AtlasSharedConfig) -> anyhow::Result<u32> {
+    shared
+        .texture_extrusion
+        .checked_add(shared.texture_padding / 2)
+        .context("atlas reservation origin overflow")
+}
+
 /// Grows a content size to the page area it reserves, adding padding and extrusion on both edges.
-fn reservation_dimensions(width: u32, height: u32, shared: &AtlasSharedConfig) -> anyhow::Result<(u32, u32)> {
+pub(super) fn reservation_dimensions(width: u32, height: u32, shared: &AtlasSharedConfig) -> anyhow::Result<(u32, u32)> {
     let twice_extrusion = shared
         .texture_extrusion
         .checked_mul(2)
@@ -533,7 +523,7 @@ fn destination_in_reservation(
     if required_width > reserved.width || required_height > reserved.height {
         bail!("current atlas content does not fit its prior reservation");
     }
-    let offset = shared.texture_extrusion + shared.texture_padding / 2;
+    let offset = reservation_offset(shared)?;
     Ok(CachedAtlasRect {
         x: reserved.x.checked_add(offset).context("atlas destination x overflow")?,
         y: reserved.y.checked_add(offset).context("atlas destination y overflow")?,
@@ -657,7 +647,7 @@ pub(crate) fn bindings_from_relations(
         .collect()
 }
 
-fn pages_from_cache(cache: &CachedAtlasFamily, dirty_pages: &BTreeMap<usize, bool>) -> anyhow::Result<Vec<ReconciledPage>> {
+fn pages_from_cache(cache: &CachedAtlasFamily, dirty_pages: &BTreeSet<usize>) -> Vec<ReconciledPage> {
     cache
         .pages
         .iter()
@@ -676,15 +666,15 @@ fn pages_from_cache(cache: &CachedAtlasFamily, dirty_pages: &BTreeMap<usize, boo
                     source_size: (slot.source_size[0], slot.source_size[1]),
                 })
                 .collect();
-            Ok(ReconciledPage {
+            ReconciledPage {
                 page: Page {
                     id: page_id,
                     width: page.width,
                     height: page.height,
                     frames,
                 },
-                dirty: dirty_pages.contains_key(&page_id),
-            })
+                dirty: dirty_pages.contains(&page_id),
+            }
         })
         .collect()
 }
@@ -777,7 +767,7 @@ pub(crate) fn allocation_stats(
     })
 }
 
-fn usable_rect(width: u32, height: u32, border: u32) -> anyhow::Result<CachedAtlasRect> {
+pub(super) fn usable_rect(width: u32, height: u32, border: u32) -> anyhow::Result<CachedAtlasRect> {
     let twice = border.checked_mul(2).context("atlas border overflow")?;
     let usable_width = width.checked_sub(twice).context("atlas page is narrower than its borders")?;
     let usable_height = height.checked_sub(twice).context("atlas page is shorter than its borders")?;
@@ -806,7 +796,7 @@ fn bottom(rect: CachedAtlasRect) -> anyhow::Result<u32> {
         .context("atlas rectangle bottom edge overflow")
 }
 
-fn contains(outer: &CachedAtlasRect, inner: &CachedAtlasRect) -> bool {
+pub(super) fn contains(outer: &CachedAtlasRect, inner: &CachedAtlasRect) -> bool {
     let Some(outer_right) = outer.x.checked_add(outer.width) else {
         return false;
     };
@@ -822,7 +812,7 @@ fn contains(outer: &CachedAtlasRect, inner: &CachedAtlasRect) -> bool {
     inner.x >= outer.x && inner.y >= outer.y && inner_right <= outer_right && inner_bottom <= outer_bottom
 }
 
-fn intersects(left: &CachedAtlasRect, right_rect: &CachedAtlasRect) -> bool {
+pub(super) fn intersects(left: &CachedAtlasRect, right_rect: &CachedAtlasRect) -> bool {
     let Some(left_right) = left.x.checked_add(left.width) else {
         return true;
     };

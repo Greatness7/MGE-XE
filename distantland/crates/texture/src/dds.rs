@@ -271,32 +271,6 @@ pub fn encode_bc3_into(img: &RgbaImage, pad: &mut Vec<u8>, out: &mut [u8]) {
     encode_bcn_into(img, 16, intel_tex_2::bc3::compress_blocks_into, pad, out);
 }
 
-/// Encodes an aligned `img` directly into a BC1 region inside a strided block grid.
-///
-/// `dst` must be the exact row span for the destination region, not the whole
-/// atlas buffer. Its length must equal `(img.height() / 4) * dst_row_pitch`, and
-/// each tile row is written at `dst_col_offset..dst_col_offset + (img.width() / 4) * 8`.
-///
-/// Test-only owned-image wrapper over [`encode_bc1_rgba_surface_into_region`],
-/// which is what the terrain atlas packer calls.
-///
-/// # Panics
-///
-/// Panics if `img` is not 4x4-block-aligned, if `dst` does not match the exact
-/// region row span, or if the encoded row would extend past `dst_row_pitch`.
-#[cfg(test)]
-pub fn encode_bc1_into_region(img: &RgbaImage, dst: &mut [u8], dst_row_pitch: usize, dst_col_offset: usize) {
-    encode_bc1_rgba_surface_into_region(
-        img.as_raw(),
-        img.width(),
-        img.height(),
-        img.width() as usize * 4,
-        dst,
-        dst_row_pitch,
-        dst_col_offset,
-    );
-}
-
 /// Encodes an aligned RGBA surface directly into a BC1 region inside a strided block grid.
 ///
 /// `pixels` must contain at least `height` rows with `stride` bytes per row, and

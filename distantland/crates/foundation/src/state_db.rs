@@ -12,14 +12,8 @@ use crate::units::{MergeUnitKey, TerrainCellUnitKey, TerrainChunkUnitKey};
 const STATE_MAGIC: &[u8; 8] = b"TES3GST1";
 /// Inner generation state layout version.
 ///
-/// Version 7 drops the diagnostic `request_identity`, which nothing read. Version 6 adds the
-/// post-optimize static bounds used by selective mesh optimization. Version 9 adds per-shard
-/// merged geometry totals used by incremental generation reports. Version 5
-/// stores merge/terrain unit keys and coordinate reverse-index values as typed coordinates rather
-/// than `"{x},{y}"` strings. Version 4 added per-shard record-key lists and geometry totals plus the
-/// record-global recipe digest. Version 3 replaced the monolithic static payload digest with fixed
-/// shard state. Older inner state is incompatible regenerable data: it must force a clean rebuild,
-/// never be adopted.
+/// Any other version is incompatible regenerable data: it forces a clean rebuild and is never
+/// adopted.
 const STATE_FORMAT_VERSION: u32 = 9;
 const DIRTY_KEY_LIMIT: usize = 64;
 
@@ -159,7 +153,7 @@ pub struct GenerationState {
     pub terrain_global: [u8; 32],
     /// Whether terrain tables and the terrain global are present in this state.
     pub terrain_enabled: bool,
-    /// Serialized atlas evidence formerly stored in `atlas_cache.bin`.
+    /// Serialized atlas evidence.
     pub atlas_cache: Vec<u8>,
     /// Statics-domain digest used for payload carryover.
     pub statics_domain_digest: [u8; 32],
@@ -298,7 +292,7 @@ impl LoadedGenerationState {
     }
 }
 
-/// Decodes generation-state bytes embedded in index section 2.
+/// Decodes generation-state bytes, classifying any failure rather than returning an error.
 pub fn decode(bytes: &[u8]) -> LoadedGenerationState {
     let payload = match framed_archive::decode(bytes, STATE_MAGIC, STATE_FORMAT_VERSION) {
         Ok(payload) => payload,
@@ -411,6 +405,9 @@ pub struct UnitStateReport {
     pub status: GenerationStateStatus,
 }
 
+/// Layout version of [`UnitsReport`] as written to `generation_report.toml`.
+const UNITS_REPORT_SCHEMA: u32 = 3;
+
 /// Top-level non-authoritative unit report written to `generation_report.toml`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct UnitsReport {
@@ -431,7 +428,7 @@ impl Default for UnitsReport {
     fn default() -> Self {
         let empty = UnitKindReport::disabled();
         Self {
-            schema: 3,
+            schema: UNITS_REPORT_SCHEMA,
             state: UnitStateReport {
                 status: GenerationStateStatus::Absent,
             },
@@ -491,7 +488,7 @@ pub struct GenerationDiff {
 }
 
 /// Computes the bounded unit report and the complete typed dirty sets in one comparison.
-pub fn diff(current: &GenerationState, previous: &LoadedGenerationState, force_rebuild: bool) -> Result<GenerationDiff> {
+pub fn diff(current: &GenerationState, previous: &LoadedGenerationState, force_rebuild: bool) -> GenerationDiff {
     let status = previous.status();
     // A forced rebuild is the only way a loadable previous state becomes non-comparable; every
     // other non-comparable case is already expressed by the absence of a decoded body.
@@ -527,7 +524,7 @@ pub fn diff(current: &GenerationState, previous: &LoadedGenerationState, force_r
     let terrain_cells_added_or_removed = terrain_cell.report.added != 0 || terrain_cell.report.removed != 0;
 
     let report = UnitsReport {
-        schema: 3,
+        schema: UNITS_REPORT_SCHEMA,
         state: UnitStateReport { status },
         settings_changed,
         kinds: UnitKindReports {
@@ -550,7 +547,7 @@ pub fn diff(current: &GenerationState, previous: &LoadedGenerationState, force_r
             },
         },
     };
-    Ok(GenerationDiff {
+    GenerationDiff {
         merge_added: merge.added_all,
         merge_removed: merge.removed_all,
         merge_changed: merge.changed_all,
@@ -567,7 +564,7 @@ pub fn diff(current: &GenerationState, previous: &LoadedGenerationState, force_r
         terrain_cells_added_or_removed,
         terrain_global_changed,
         comparable: previous.is_some(),
-    })
+    }
 }
 
 /// Formats a concise deterministic explanation of why generation must rebuild.

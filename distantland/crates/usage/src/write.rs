@@ -189,6 +189,8 @@ fn write_reference(
 /// Each group is exactly 130 bytes: 1-byte source kind, 64-byte null-padded ID,
 /// 1-byte range count, and 8 × 8-byte (begin, end) range pairs.
 fn write_dynamic_vis_groups(writer: &mut Writer, dynamic_vis: &DynamicVisData) -> std::io::Result<()> {
+    let invalid = |message: String| std::io::Error::new(std::io::ErrorKind::InvalidData, message);
+
     for group in &dynamic_vis.groups {
         let (source, kind, id, ranges): (u8, &str, &str, &[(i32, i32)]) = match &group.kind {
             DynamicVisKind::Journal { journal_id, ranges } => (1, "journal", journal_id, ranges.as_slice()),
@@ -200,28 +202,21 @@ fn write_dynamic_vis_groups(writer: &mut Writer, dynamic_vis: &DynamicVisData) -
         // Unlike them these ids come from override files, so an embedded NUL is reachable
         // here; `encode` would truncate at it and quietly bind the group to a shorter id.
         if id.contains('\0') {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!(
-                    "dynamic vis {kind} id '{}' contains a NUL and cannot be written to the 64-byte usage.data field",
-                    id.escape_debug()
-                ),
-            ));
+            return Err(invalid(format!(
+                "dynamic vis {kind} id '{}' contains a NUL and cannot be written to the 64-byte usage.data field",
+                id.escape_debug()
+            )));
         }
         let encoded_id = writer.encode(id).map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("dynamic vis {kind} id '{id}' is not representable as engine name bytes"),
-            )
+            invalid(format!(
+                "dynamic vis {kind} id '{id}' is not representable as engine name bytes"
+            ))
         })?;
         if encoded_id.len() > 64 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!(
-                    "dynamic vis {kind} id '{id}' encodes to {} bytes, exceeding the 64-byte usage.data field",
-                    encoded_id.len()
-                ),
-            ));
+            return Err(invalid(format!(
+                "dynamic vis {kind} id '{id}' encodes to {} bytes, exceeding the 64-byte usage.data field",
+                encoded_id.len()
+            )));
         }
 
         let start = writer.cursor.position();

@@ -8,11 +8,10 @@
 use anyhow::{Result, bail};
 use hashbrown::HashSet;
 
+use distantland_foundation::units::{TerrainChunkUnitKey, TerrainMeshWorkKey, overlapping_absolute_chunks};
+
 use super::MESH_CHUNK_CELLS_PER_SIDE;
 use crate::layout::{TerrainAtlasLayout, TerrainAtlasRegion};
-use distantland_foundation::units::{TerrainChunkUnitKey, overlapping_absolute_chunks};
-
-use distantland_foundation::units::TerrainMeshWorkKey;
 
 /// Inclusive absolute cell rectangle a work item owns, clipped to its region.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

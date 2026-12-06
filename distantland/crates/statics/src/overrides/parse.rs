@@ -10,7 +10,7 @@ use uncased::Uncased;
 use crate::mge_xe::distant_statics::StaticType;
 use crate::vfs::normalize_mesh_override_key;
 
-use super::{DynamicVisKind, OverridesBuilder, StaticOverride};
+use super::{DynamicVisKind, MAX_RANGES, OverridesBuilder, StaticOverride};
 
 /// Active section while parsing an override file.
 #[derive(Clone, Copy, PartialEq)]
@@ -237,14 +237,14 @@ pub(super) fn parse_static_keywords(value: &[u8]) -> StaticOverride {
     result
 }
 
-/// Parses up to 8 range tokens from a dynamic-visibility group line.
+/// Parses up to [`MAX_RANGES`] range tokens from a dynamic-visibility group line.
 ///
 /// Each token is either an inclusive `start-end` pair or a bare integer `n`. The returned
 /// tuples use the half-open representation consumed by `usage.data` and the runtime.
-pub(super) fn parse_ranges(tokens: &[&[u8]]) -> SmallVec<[(i32, i32); 8]> {
+pub(super) fn parse_ranges(tokens: &[&[u8]]) -> SmallVec<[(i32, i32); MAX_RANGES]> {
     let mut ranges = SmallVec::new();
     for &tok in tokens {
-        if ranges.len() >= 8 {
+        if ranges.len() >= MAX_RANGES {
             break;
         }
         if let Some(pos) = tok.find_byte(b'-') {

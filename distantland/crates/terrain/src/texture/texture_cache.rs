@@ -43,8 +43,8 @@ pub struct Bc1Mip {
 ///
 /// `levels` and `bc1_mips`, by contrast, are only populated once `TerrainTextureCache::decode`
 /// has run; before that they're empty and `pending` holds the raw asset bytes instead. This
-/// identity/decode split lets a clean terrain diff skip decoding. It only needs `bytes_hash`.
-/// decoding entirely.
+/// identity/decode split lets a clean terrain diff skip decoding entirely, since it only needs
+/// `bytes_hash`.
 #[derive(Clone)]
 pub struct TerrainTexture {
     /// Mip chain from base level down to 1x1. Empty until decoded. See the struct docs.
@@ -294,8 +294,8 @@ impl<'a> TerrainTextureCache<'a> {
     }
 
     /// Reads one texture's bytes from the VFS and hashes them, without decoding. Returns `None`
-    /// only if the asset cannot be resolved or read. Unlike the old combined load, an unreadable
-    /// *format* is not detected here; decode failure surfaces later, in [`Self::decode`].
+    /// only if the asset cannot be resolved or read. An unreadable *format* is not detected here;
+    /// decode failure surfaces later, in [`Self::decode`].
     fn load_one(vfs: &Vfs, path: &str) -> Option<TerrainTexture> {
         let asset = vfs.resolve_texture(path)?;
         // From the resolved key, not `path`: a requested `.tga` may have resolved to a `.dds`.
@@ -320,9 +320,9 @@ impl<'a> TerrainTextureCache<'a> {
     /// that turned out to need decoded pixels after all. This means an actual DDS rebuild; a clean
     /// terrain diff never calls this.
     ///
-    /// A texture whose bytes fail to decode is dropped from the cache entirely (matching the old
-    /// combined load's behavior), so `get` falls back to the default texture for that key; the
-    /// default texture itself is synthetic and always already decoded, so it can't be dropped.
+    /// A texture whose bytes fail to decode is dropped from the cache entirely, so `get` falls
+    /// back to the default texture for that key. The default texture is synthetic and already
+    /// decoded, so it can't be dropped.
     pub(crate) fn decode(&mut self, max_dimension: u32) {
         let default_key = self.default_key;
         let decoded: Vec<bool> = self

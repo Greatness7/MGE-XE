@@ -699,7 +699,7 @@ fn bounded_keys(keys: impl Iterator<Item = TerrainMeshWorkKey>, truncated: &mut 
 /// Bound on the logical key lists reported in metrics.
 const TERRAIN_KEY_REPORT_LIMIT: usize = 64;
 
-pub(super) fn set_terrain_write_decisions(cache: &mut CacheMetadata, decision: OutputWriteDecision) {
+fn set_terrain_write_decisions(cache: &mut CacheMetadata, decision: OutputWriteDecision) {
     cache.writes.terrain_bin = Some(decision);
     set_dds_write_decisions(cache, decision);
 }

@@ -91,6 +91,7 @@ pub fn write_generation_settings_canonical(writer: &mut CanonicalWriter, setting
     writer.write_u32(*max_static_texture_short_axis);
     writer.write_u32(*max_static_atlas_size);
     writer.write_f32(*grass_density);
+    // `force_rebuild` picks whether to reuse a cache, not what it holds, so identity sees a constant.
     writer.write_bool(false);
     writer.write_bool(*use_override_list);
     writer.write_u64(override_files.len() as u64);

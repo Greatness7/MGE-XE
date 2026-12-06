@@ -10,7 +10,7 @@ use distantland_statics::{
     StaticMeshSimplifierConfig, StaticTextureSizingMode, StaticTextureSizingSettings, TextureDedupeMode,
 };
 use distantland_usage::UsageFilterOptions;
-use distantland_vfs::{Vfs, morrowind_data_dirs, parse_morrowind_game_files_with_data_dirs};
+use distantland_vfs::{Vfs, has_plugin_extension, morrowind_data_dirs, parse_morrowind_game_files_with_data_dirs};
 
 /// One recoverable problem found while loading a generation job.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -415,12 +415,9 @@ impl GenerationSettings {
             "must be at most 6".into(),
         );
 
-        for (index, path) in self.override_files.iter().enumerate() {
-            let duplicate = self.override_files[..index]
-                .iter()
-                .any(|previous| previous.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()));
+        for index in 0..self.override_files.len() {
             check(
-                !duplicate,
+                !repeats_earlier_path(&self.override_files, index),
                 &format!("override_files[{index}]"),
                 "duplicates an earlier entry".into(),
             );
@@ -559,11 +556,11 @@ impl GenerationJob {
 
         if let Some(data_dirs) = &self.data_dirs {
             ensure!(!data_dirs.is_empty(), "data_dirs must not be empty");
-            for (i, dir) in data_dirs.iter().enumerate() {
-                let is_dup = data_dirs[..i]
-                    .iter()
-                    .any(|prev| prev.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()));
-                ensure!(!is_dup, "data_dirs must not contain duplicate entries");
+            for index in 0..data_dirs.len() {
+                ensure!(
+                    !repeats_earlier_path(data_dirs, index),
+                    "data_dirs must not contain duplicate entries"
+                );
             }
         }
 
@@ -594,6 +591,14 @@ impl GenerationJob {
     }
 }
 
+/// Returns whether `paths[index]` matches an earlier entry, ignoring ASCII case.
+fn repeats_earlier_path(paths: &[PathBuf], index: usize) -> bool {
+    let path = paths[index].to_string_lossy();
+    paths[..index]
+        .iter()
+        .any(|previous| previous.to_string_lossy().eq_ignore_ascii_case(&path))
+}
+
 fn validate_plugin_list(field: &str, plugins: Option<&[PathBuf]>, allow_empty: bool) -> Result<()> {
     let Some(plugins) = plugins else {
         return Ok(());
@@ -602,10 +607,7 @@ fn validate_plugin_list(field: &str, plugins: Option<&[PathBuf]>, allow_empty: b
 
     for (index, plugin) in plugins.iter().enumerate() {
         ensure!(
-            plugin
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("esm") || extension.eq_ignore_ascii_case("esp")),
+            has_plugin_extension(plugin),
             "{field} entries must have .esm or .esp extension: {}",
             plugin.display()
         );

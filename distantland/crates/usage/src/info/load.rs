@@ -27,14 +27,7 @@ impl<'a> UsageInfo<'a> {
     ) -> anyhow::Result<GrassSetupCaptureResult<'a, T>> {
         let reference_sources = ReferenceSources::from_plugin_lists(vfs.active_plugins(), grass_plugins);
         let (mut usage_info, plugin_identities, capture) =
-            UsageInfo::from_load_order_with_identities_and_sources_and_capture(
-                vfs,
-                vfs.active_plugins(),
-                args,
-                overrides,
-                &reference_sources,
-                capture,
-            );
+            UsageInfo::parse_load_order(vfs, vfs.active_plugins(), args, overrides, &reference_sources, capture);
         // Snapshot taken after `filter_interiors`: grass may only place into an interior distant
         // land already keeps, and must spell the cell the way the load order does.
         let included_interiors = usage_info.included_interiors();
@@ -48,9 +41,9 @@ impl<'a> UsageInfo<'a> {
             &reference_sources,
         )?;
         usage_info.merge(grass.usage_info);
-        // Step 2: re-apply clip to exterior references after grass merge. Grass references
-        // may have been placed in the clipped region; the retained-bounds from step 1 are
-        // stored on `usage_info.terrain_control_clip`.
+        // Grass references may have been placed in the clipped region, so re-apply the clip to
+        // exterior references after the grass merge. The retained bounds come from the main
+        // clip and are stored on `usage_info.terrain_control_clip`.
         usage_info.reapply_terrain_control_clip();
         usage_info.finalize();
         Ok((usage_info, plugin_identities, grass.identities, grass.warnings, capture))
@@ -66,14 +59,8 @@ impl<'a> UsageInfo<'a> {
         overrides: &StaticOverrides,
     ) -> UsageInfo<'a> {
         let reference_sources = ReferenceSources::from_load_order(load_order);
-        let (mut usage_info, _identities, ()) = Self::from_load_order_with_identities_and_sources_and_capture(
-            vfs,
-            load_order,
-            args,
-            overrides,
-            &reference_sources,
-            |_| (),
-        );
+        let (mut usage_info, _identities, ()) =
+            Self::parse_load_order(vfs, load_order, args, overrides, &reference_sources, |_| ());
         usage_info.finalize();
         usage_info
     }
@@ -84,7 +71,7 @@ impl<'a> UsageInfo<'a> {
     /// end with [`UsageInfo::finalize`], after any further merge of its own. Deferring that lets the
     /// grass path merge its dedicated list before the single finalization rather than after a first
     /// one the merge would immediately invalidate.
-    fn from_load_order_with_identities_and_sources_and_capture<T>(
+    fn parse_load_order<T>(
         vfs: &'a Vfs,
         load_order: &[PathBuf],
         args: &UsageFilterOptions,
@@ -101,14 +88,13 @@ impl<'a> UsageInfo<'a> {
                 object_count = tracing::field::Empty,
                 reference_count = tracing::field::Empty,
                 exterior_reference_count = tracing::field::Empty,
-                landscape_cell_count = tracing::field::Empty,
                 terrain_cell_count = tracing::field::Empty,
             );
             let _guard = span.enter();
 
             let plugin_results: Vec<_> = load_order
                 .par_iter()
-                .map(|path| UsageInfo::from_path_with_identity_and_sources(path, vfs, args, overrides, reference_sources))
+                .map(|path| UsageInfo::read_plugin(path, vfs, args, overrides, reference_sources))
                 .collect();
 
             let mut usage_infos = plugin_results //
@@ -145,8 +131,6 @@ impl<'a> UsageInfo<'a> {
             span.record("object_count", this.objects.len() as u64);
             span.record("reference_count", this.total_references_count() as u64);
             span.record("exterior_reference_count", this.exterior_references_count() as u64);
-            // Both counters report the sole LAND store so existing observability fields stay populated.
-            span.record("landscape_cell_count", this.terrain_cells.len() as u64);
             span.record("terrain_cell_count", this.terrain_cells.len() as u64);
 
             this
@@ -238,7 +222,7 @@ impl<'a> UsageInfo<'a> {
     }
 
     /// Parses one plugin and captures the bytes' identity before decoding them.
-    pub(super) fn from_path_with_identity_and_sources(
+    pub(super) fn read_plugin(
         path: &Path,
         vfs: &'a Vfs,
         args: &UsageFilterOptions,
@@ -424,6 +408,7 @@ impl<'a> UsageInfo<'a> {
         // TODO: Depending on the order we load cells, we may need to handle
         // this differently. Cell water height is optional, if absent the engine
         // uses the height from the previous definition in load order.
+
         // Counts new exterior references whose `refr_index` was already used by an earlier cell of
         // this same plugin. A well-formed plugin numbers references uniquely across its own cells,
         // so any collision means the file is malformed and placements are being lost.

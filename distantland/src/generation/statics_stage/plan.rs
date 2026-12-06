@@ -14,7 +14,7 @@ use crate::statics::atlas::BindingDelta;
 
 /// Stable snake_case reasons an owner-partial static rebuild degrades to a full rebuild.
 ///
-/// Every code is surfaced in `StaticsReuseMetrics::reuse_fallback_reason`. The variants span the
+/// Every code is surfaced in `StaticShardMetrics::reuse_fallback_reason`. The variants span the
 /// whole owner-partial flow: precondition checks (this module), dirty-shard readback, and
 /// the environmental gates the stage itself applies before planning.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

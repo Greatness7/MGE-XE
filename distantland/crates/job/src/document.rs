@@ -59,11 +59,11 @@ struct GenerationJobFileRef<'a> {
 }
 
 impl<'a> GenerationJobFileRef<'a> {
-    /// Borrows `job`'s fields at the job table's top level.
+    /// Borrows `job`'s fields at the job table's top level, stamped with the current version.
     ///
     /// The exhaustive destructuring is intentional: adding a field to [`crate::job::GenerationJob`] must fail
     /// compilation until the field is mirrored here.
-    fn new(version: u32, job: &'a GenerationJob) -> Self {
+    fn new(job: &'a GenerationJob) -> Self {
         let GenerationJob {
             morrowind_ini,
             data_dirs,
@@ -74,7 +74,7 @@ impl<'a> GenerationJobFileRef<'a> {
             settings,
         } = job;
         Self {
-            version,
+            version: GENERATION_JOB_FILE_VERSION,
             morrowind_ini,
             data_dirs,
             plugins,
@@ -88,8 +88,9 @@ impl<'a> GenerationJobFileRef<'a> {
 
 /// Versioned wrapper used when loading or writing job files.
 ///
-/// The job's fields live directly in this table rather than under a nested `job` key. See
-/// `GenerationJobFileRef` for why the fields are mirrored instead of flattened.
+/// The job's fields live directly in this table rather than under a nested `job` key. They are
+/// mirrored here by hand rather than flattened from [`GenerationJob`], so a new job field fails to
+/// compile until it is listed in `into_job` and in `GenerationJobFileRef`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct GenerationJobFile {
     /// Job file schema version. Mismatches warn and normalize on the next save.
@@ -197,11 +198,9 @@ pub fn load_generation_job_file_with_warnings(path: &Path) -> Result<GenerationJ
                         namespace_present,
                     });
                 };
-                let issues = job_file.settings.validation_issues();
-                if issues.is_empty() {
+                let Some(issue) = job_file.settings.validation_issues().into_iter().next() else {
                     break job_file;
-                }
-                let issue = issues.into_iter().next().expect("non-empty issues checked above");
+                };
                 let path = format!("{GENERATION_JOB_NAMESPACE}.settings.{}", issue.path);
                 let segments = dotted_segments(&path);
                 if remove_bad_value(&mut document, &segments) {
@@ -252,12 +251,13 @@ pub fn load_generation_job_file_with_warnings(path: &Path) -> Result<GenerationJ
             message: "unknown key was ignored and will be removed when saved".into(),
         });
     }
-    if declared_version.is_some_and(|version| version != GENERATION_JOB_FILE_VERSION) {
+    if let Some(version) = declared_version
+        && version != GENERATION_JOB_FILE_VERSION
+    {
         warnings.push(GenerationJobWarning {
             path: format!("{GENERATION_JOB_NAMESPACE}.version"),
             message: format!(
-                "version {} differs from this build's version {GENERATION_JOB_FILE_VERSION}; saving will write {GENERATION_JOB_FILE_VERSION}",
-                declared_version.expect("checked above")
+                "version {version} differs from this build's version {GENERATION_JOB_FILE_VERSION}; saving will write {GENERATION_JOB_FILE_VERSION}"
             ),
         });
     }
@@ -280,7 +280,7 @@ pub fn load_generation_job_file_with_warnings(path: &Path) -> Result<GenerationJ
 /// Returns an error if TOML serialization fails.
 pub fn serialize_generation_job_document(job: &GenerationJob) -> Result<String> {
     let rendered = toml::to_string_pretty(&MgeConfigJob {
-        generation: GenerationJobFileRef::new(GENERATION_JOB_FILE_VERSION, job),
+        generation: GenerationJobFileRef::new(job),
     })?;
     let mut document: toml_edit::DocumentMut = rendered.parse().context("Serialized generation job is not valid TOML")?;
     annotate_generation_job_document(&mut document);

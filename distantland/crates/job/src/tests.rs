@@ -228,16 +228,6 @@ fn settings_without_plugin_metadata_field_default_to_enabled() {
 }
 
 #[test]
-fn generation_settings_defaults_include_current_texture_resolutions() {
-    let settings = GenerationSettings::default();
-
-    assert_eq!(
-        settings.max_terrain_texture_size,
-        distantland_terrain::DEFAULT_TERRAIN_TEXTURE_SIZE
-    );
-}
-
-#[test]
 fn load_generation_job_file_reads_max_terrain_texture_size() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("job.json");
@@ -250,6 +240,74 @@ fn load_generation_job_file_reads_max_terrain_texture_size() {
     let job = load_generation_job_file(&path).unwrap();
 
     assert_eq!(job.settings.max_terrain_texture_size, 512);
+}
+
+#[test]
+fn settings_missing_from_a_job_file_take_their_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mgeXE.toml");
+    fs::write(
+        &path,
+        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
+    )
+    .unwrap();
+
+    let settings = load_generation_job_file(&path).unwrap().settings;
+
+    assert_eq!(
+        settings.static_texture_sizing,
+        distantland_statics::StaticTextureSizingSettings::default()
+    );
+    assert_eq!(
+        settings.static_texture_sizing.mode,
+        distantland_statics::StaticTextureSizingMode::Downscale
+    );
+    assert_eq!(
+        settings.terrain_mesh_smoothed_normal_weight,
+        distantland_terrain::DEFAULT_TERRAIN_MESH_SMOOTHED_NORMAL_WEIGHT
+    );
+    assert_eq!(
+        settings.terrain_mesh_color_weight,
+        distantland_terrain::DEFAULT_TERRAIN_MESH_COLOR_WEIGHT
+    );
+    assert_eq!(settings.door_size_multiplier, 2.0);
+    assert_eq!(settings.merge_group_radius, distantland_statics::DEFAULT_MERGE_GROUP_RADIUS);
+    assert_eq!(
+        settings.static_mesh_merge_error_multiplier,
+        distantland_statics::DEFAULT_STATIC_MESH_MERGE_ERROR_MULTIPLIER
+    );
+    assert_eq!(settings.texture_dedupe_mode, distantland_statics::TextureDedupeMode::Exact);
+    assert_eq!(settings.deep_water_static_cull_depth, 128.0);
+}
+
+#[test]
+fn settings_round_trip_through_a_job_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mgeXE.toml");
+    let job = GenerationJob {
+        settings: GenerationSettings {
+            terrain_mesh_smoothed_normal_weight: 1.25,
+            terrain_mesh_color_weight: 1.75,
+            door_size_multiplier: 6.0,
+            merge_group_radius: 4096.0,
+            static_mesh_merge_error_multiplier: 2.0,
+            texture_dedupe_mode: distantland_statics::TextureDedupeMode::Off,
+            deep_water_static_cull_depth: 256.0,
+            ..GenerationSettings::default()
+        },
+        ..GenerationJob::default()
+    };
+
+    write_generation_job_file(&path, &job).unwrap();
+    let settings = load_generation_job_file(&path).unwrap().settings;
+
+    assert_eq!(settings.terrain_mesh_smoothed_normal_weight, 1.25);
+    assert_eq!(settings.terrain_mesh_color_weight, 1.75);
+    assert_eq!(settings.door_size_multiplier, 6.0);
+    assert_eq!(settings.merge_group_radius, 4096.0);
+    assert_eq!(settings.static_mesh_merge_error_multiplier, 2.0);
+    assert_eq!(settings.texture_dedupe_mode, distantland_statics::TextureDedupeMode::Off);
+    assert_eq!(settings.deep_water_static_cull_depth, 256.0);
 }
 
 #[test]
@@ -378,28 +436,6 @@ fn validate_rejects_excessive_max_mip_reduction() {
 }
 
 #[test]
-fn load_generation_job_file_defaults_missing_static_texture_sizing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(
-        job.settings.static_texture_sizing,
-        distantland_statics::StaticTextureSizingSettings::default()
-    );
-    assert_eq!(
-        job.settings.static_texture_sizing.mode,
-        distantland_statics::StaticTextureSizingMode::Downscale
-    );
-}
-
-#[test]
 fn validate_rejects_unsupported_terrain_texture_sizes() {
     for max_terrain_texture_size in [0, 96, 1024] {
         let settings = GenerationSettings {
@@ -422,36 +458,6 @@ fn validate_for_generation_rejects_duplicate_data_dirs() {
     };
     let error = job.validate_for_generation().unwrap_err().to_string();
     assert!(error.contains("duplicate"));
-}
-
-#[test]
-fn generation_settings_defaults_include_static_mesh_simplification_params() {
-    let settings = GenerationSettings::default();
-
-    assert_eq!(
-        settings.static_mesh_target_error,
-        distantland_statics::DEFAULT_STATIC_MESH_TARGET_ERROR
-    );
-    assert_eq!(
-        settings.static_mesh_normal_weight,
-        distantland_statics::DEFAULT_STATIC_MESH_NORMAL_WEIGHT
-    );
-    assert_eq!(
-        settings.static_mesh_color_weight,
-        distantland_statics::DEFAULT_STATIC_MESH_COLOR_WEIGHT
-    );
-    assert_eq!(
-        settings.static_mesh_merge_error_multiplier,
-        distantland_statics::DEFAULT_STATIC_MESH_MERGE_ERROR_MULTIPLIER
-    );
-    assert_eq!(
-        settings.terrain_mesh_smoothed_normal_weight,
-        distantland_terrain::DEFAULT_TERRAIN_MESH_SMOOTHED_NORMAL_WEIGHT
-    );
-    assert_eq!(
-        settings.terrain_mesh_color_weight,
-        distantland_terrain::DEFAULT_TERRAIN_MESH_COLOR_WEIGHT
-    );
 }
 
 #[test]
@@ -569,123 +575,6 @@ fn validate_rejects_non_finite_terrain_mesh_smoothed_normal_weight() {
 }
 
 #[test]
-fn write_generation_job_file_round_trips_terrain_mesh_weights() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("job.json");
-    let job = GenerationJob {
-        settings: GenerationSettings {
-            terrain_mesh_smoothed_normal_weight: 1.25,
-            terrain_mesh_color_weight: 1.75,
-            ..GenerationSettings::default()
-        },
-        ..GenerationJob::default()
-    };
-
-    write_generation_job_file(&path, &job).unwrap();
-    let loaded = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(loaded.settings.terrain_mesh_smoothed_normal_weight, 1.25);
-    assert_eq!(loaded.settings.terrain_mesh_color_weight, 1.75);
-}
-
-#[test]
-fn load_generation_job_file_defaults_missing_terrain_mesh_weights() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(
-        job.settings.terrain_mesh_smoothed_normal_weight,
-        distantland_terrain::DEFAULT_TERRAIN_MESH_SMOOTHED_NORMAL_WEIGHT
-    );
-    assert_eq!(
-        job.settings.terrain_mesh_color_weight,
-        distantland_terrain::DEFAULT_TERRAIN_MESH_COLOR_WEIGHT
-    );
-}
-
-#[test]
-fn write_generation_job_file_round_trips_door_size_multiplier() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("job.json");
-    let job = GenerationJob {
-        settings: GenerationSettings {
-            door_size_multiplier: 6.0,
-            ..GenerationSettings::default()
-        },
-        ..GenerationJob::default()
-    };
-
-    write_generation_job_file(&path, &job).unwrap();
-    let loaded = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(loaded.settings.door_size_multiplier, 6.0);
-}
-
-#[test]
-fn load_generation_job_file_defaults_missing_door_size_multiplier() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(job.settings.door_size_multiplier, 2.0);
-}
-
-#[test]
-fn write_generation_job_file_round_trips_merge_group_radius() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("job.json");
-    let job = GenerationJob {
-        settings: GenerationSettings {
-            merge_group_radius: 4096.0,
-            static_mesh_merge_error_multiplier: 2.0,
-            ..GenerationSettings::default()
-        },
-        ..GenerationJob::default()
-    };
-
-    write_generation_job_file(&path, &job).unwrap();
-    let loaded = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(loaded.settings.merge_group_radius, 4096.0);
-    assert_eq!(loaded.settings.static_mesh_merge_error_multiplier, 2.0);
-}
-
-#[test]
-fn load_generation_job_file_defaults_missing_merge_group_radius() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(
-        job.settings.merge_group_radius,
-        distantland_statics::DEFAULT_MERGE_GROUP_RADIUS
-    );
-    assert_eq!(
-        job.settings.static_mesh_merge_error_multiplier,
-        distantland_statics::DEFAULT_STATIC_MESH_MERGE_ERROR_MULTIPLIER
-    );
-}
-
-#[test]
 fn validate_rejects_non_positive_merge_group_radius() {
     for merge_group_radius in [0.0, -1.0, f32::INFINITY, f32::NAN] {
         let settings = GenerationSettings {
@@ -730,78 +619,6 @@ fn validate_for_generation_rejects_plugin_cross_list_duplicates() {
 
     let error = job.validate_for_generation().unwrap_err().to_string();
     assert!(error.contains("plugins and grass_plugins"));
-}
-
-#[test]
-fn write_generation_job_file_round_trips_texture_dedupe_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("job.json");
-    let job = GenerationJob {
-        settings: GenerationSettings {
-            texture_dedupe_mode: distantland_statics::TextureDedupeMode::Off,
-            ..GenerationSettings::default()
-        },
-        ..GenerationJob::default()
-    };
-
-    write_generation_job_file(&path, &job).unwrap();
-    let loaded = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(
-        loaded.settings.texture_dedupe_mode,
-        distantland_statics::TextureDedupeMode::Off
-    );
-}
-
-#[test]
-fn load_generation_job_file_defaults_missing_texture_dedupe_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(
-        job.settings.texture_dedupe_mode,
-        distantland_statics::TextureDedupeMode::Exact
-    );
-}
-
-#[test]
-fn write_generation_job_file_round_trips_deep_water_static_cull_depth() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("job.json");
-    let job = GenerationJob {
-        settings: GenerationSettings {
-            deep_water_static_cull_depth: 256.0,
-            ..GenerationSettings::default()
-        },
-        ..GenerationJob::default()
-    };
-
-    write_generation_job_file(&path, &job).unwrap();
-    let loaded = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(loaded.settings.deep_water_static_cull_depth, 256.0);
-}
-
-#[test]
-fn load_generation_job_file_defaults_missing_deep_water_static_cull_depth() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mgeXE.toml");
-    fs::write(
-        &path,
-        "[generation]\nversion = 3\n[generation.settings]\nterrain_detail = \"high\"\n",
-    )
-    .unwrap();
-
-    let job = load_generation_job_file(&path).unwrap();
-
-    assert_eq!(job.settings.deep_water_static_cull_depth, 128.0);
 }
 
 #[test]

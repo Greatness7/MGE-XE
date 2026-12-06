@@ -1,6 +1,6 @@
 //! Orchestration for the full distant-land generation pipeline.
 //!
-//! `generate_with_output_root` is a thin sequencer: the early stages (VFS, overrides,
+//! `run_generation` is a thin sequencer: the early stages (VFS, overrides,
 //! plugins plus projection capture, terrain layout, statics, and atlas) run inline, while the two heavyweight
 //! cache-gated stages live in `statics_stage` and `terrain_stage`.
 
@@ -38,8 +38,8 @@ use crate::statics::metadata::{
     apply_override_source_with_identity, apply_plugin_metadata_with_identity, discover_plugin_metadata,
 };
 use crate::{
-    AtlasManager, AtlasTextureSet, IndexSet, OverridesBuilder, StaticTextureSizingMode, TraceSummary, UsageFilterOptions,
-    UsageInfo, Vfs, build_terrain_atlas_layout, vfs::VfsLoadOptions,
+    AtlasManager, AtlasTextureSet, IndexSet, OverridesBuilder, StaticTextureSizingMode, UsageFilterOptions, UsageInfo, Vfs,
+    build_terrain_atlas_layout, vfs::VfsLoadOptions,
 };
 
 #[doc(hidden)]
@@ -62,20 +62,27 @@ pub(crate) use output::{build_generation_report_data, write_generation_report_da
 
 /// Runs the full distant-land generation pipeline for `job`.
 ///
-/// Output is committed in place under `job.output_root`.
+/// Output is committed in place under `job.output_root`. A successful return means the exclusive
+/// writer session performed final on-disk Routine validation and the MGE-XE contract probe is
+/// complete. The writer is released before this returns.
 ///
 /// # Errors
 ///
 /// Returns an error if validation fails or if any pipeline stage cannot complete.
 pub fn generate(job: &GenerationJob, reporter: &mut dyn ProgressReporter) -> Result<GenerationReport> {
-    generate_with_output_root(job, None, reporter)
+    match run_generation(job, GenerationAuthority::Publish, reporter)? {
+        GenerationRunResult::Published(report) => Ok(report),
+        GenerationRunResult::Inspected(_) | GenerationRunResult::AlreadyCurrent => {
+            unreachable!("publish mode returned a non-publish result")
+        }
+    }
 }
 
 /// Routes meshopt's internal C++ scratch allocations through mimalloc.
 ///
 /// meshopt defaults to `operator new`/`operator delete` on the CRT heap; the Rust-side
 /// mimalloc `#[global_allocator]` does not cover those. Idempotent and thread-safe.
-pub fn init_meshopt_allocator() {
+fn init_meshopt_allocator() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| unsafe {
         meshopt::ffi::meshopt_setAllocator(Some(libmimalloc_sys::mi_malloc), Some(libmimalloc_sys::mi_free));
@@ -112,8 +119,8 @@ enum RunMode {
 }
 
 enum GenerationAuthority {
-    /// Ordinary publish path used by `generate`.
-    Publish(Option<storage::authority::WriterSession>),
+    /// Ordinary publish path used by `generate`, which acquires its own writer session.
+    Publish,
     /// Read-only currency check used by `check_output_status`.
     Inspect {
         output_paths: OutputPaths,
@@ -143,13 +150,6 @@ fn ensure_output_root_matches(held_kind: &str, held: &Path, resolved: &Path) -> 
     Ok(())
 }
 
-/// Crate-private successful publish result after under-session Routine validation.
-#[derive(Debug)]
-pub(crate) struct ValidatedGeneration {
-    /// Public generation report (includes the advisory contract probe).
-    pub(crate) report: GenerationReport,
-}
-
 #[derive(Debug)]
 pub(crate) enum GenerationRunResult {
     /// Ensure mode found a clean diff and released without planning or writing.
@@ -157,7 +157,7 @@ pub(crate) enum GenerationRunResult {
     /// Independent inspect mode finished at the diff boundary.
     Inspected(GenerationInputStatus),
     /// Publish or dirty ensure completed and Routine-validated under the exclusive session.
-    Published(ValidatedGeneration),
+    Published(GenerationReport),
 }
 
 #[cfg(test)]
@@ -201,7 +201,7 @@ impl<'a> CommitPlan<'a> {
         current_state: &state_db::GenerationState,
         base_state: Option<&storage::state::CommittedState>,
         ctx: &StageContext<'_>,
-    ) -> Result<Self> {
+    ) -> Self {
         let output = ctx.output_paths;
         let version_carryable = base_state.is_some_and(|state| {
             state
@@ -252,7 +252,7 @@ impl<'a> CommitPlan<'a> {
             && terrain.is_hit()
             && units_are_clean(&units)
             && base_state.is_some_and(|state| state.state().is_some_and(|previous| previous == current_state));
-        Ok(Self {
+        Self {
             atlas,
             statics,
             terrain,
@@ -261,28 +261,6 @@ impl<'a> CommitPlan<'a> {
             no_op,
             preflight_bytes,
             writes: PublicationWrites::new(),
-        })
-    }
-}
-
-/// Internal generation entry point that can consume a writer session already acquired by the
-/// startup status path, avoiding an unlock/relock race between inspection and generation.
-///
-/// Successful return means the exclusive session performed final on-disk Routine validation and
-/// the in-memory MGE-XE contract probe is complete. The writer is released before this returns.
-///
-/// # Errors
-///
-/// Returns an error if validation fails or any pipeline stage cannot complete.
-pub(crate) fn generate_with_output_root(
-    job: &GenerationJob,
-    writer_session: Option<storage::authority::WriterSession>,
-    reporter: &mut dyn ProgressReporter,
-) -> Result<GenerationReport> {
-    match run_generation(job, GenerationAuthority::Publish(writer_session), reporter)? {
-        GenerationRunResult::Published(validated) => Ok(validated.report),
-        GenerationRunResult::Inspected(_) | GenerationRunResult::AlreadyCurrent => {
-            unreachable!("publish mode returned a non-publish result")
         }
     }
 }
@@ -393,14 +371,8 @@ fn run_generation(
     FRONT_HALF_INVOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
 
     let (writer, output_paths, migration, base_committed, run_mode) = match authority {
-        GenerationAuthority::Publish(writer_session) => {
-            let writer = match writer_session {
-                Some(writer) => {
-                    ensure_output_root_matches("locked", &writer.paths().output_root, &resolved_output_paths.output_root)?;
-                    writer
-                }
-                None => storage::authority::WriterSession::acquire(resolved_output_paths)?,
-            };
+        GenerationAuthority::Publish => {
+            let writer = storage::authority::WriterSession::acquire(resolved_output_paths)?;
             let output_paths = writer.paths().clone();
             let migration = writer.is_migration();
             let base_committed = writer.base_state().cloned();
@@ -520,7 +492,7 @@ fn run_generation(
             projections,
         ))
     })?;
-    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, _projections) = usage_result;
+    let (mut usage_info, plugin_identities, grass_plugin_identities, grass_warnings, projections) = usage_result;
     // The mesh keys borrow from the VFS and survive release_post_fingerprint_fields.
     let matched_override_meshes = usage_info
         .objects
@@ -551,7 +523,6 @@ fn run_generation(
     }
     metrics.usage.object_count = usage_info.objects.len();
     metrics.usage.mesh_scale_count = usage_info.mesh_scale_maximums.len();
-    metrics.usage.landscape_cell_count = usage_info.terrain_cells.len();
     metrics.usage.terrain_cell_count = usage_info.terrain_cells.len();
     metrics.usage.interior_cell_count = usage_info.interior_metadata.len();
     metrics.usage.total_reference_count_after_parse = usage_info.total_references_count();
@@ -573,7 +544,6 @@ fn run_generation(
     metrics.terrain.atlas_span_x = terrain_atlas_layout.span_x;
     metrics.terrain.atlas_span_y = terrain_atlas_layout.span_y;
     metrics.terrain.atlas_covered_cell_count = atlas_covered_cell_count(&terrain_atlas_layout);
-    metrics.statics.requested_mesh_count = usage_info.mesh_scale_maximums.len();
 
     let (mut distant_statics, mesh_consumptions) = run_stage(GenerationStage::GenerateStatics, reporter, || {
         let _stage_guard = info_span!(
@@ -673,7 +643,7 @@ fn run_generation(
 
     let mut current_state = unit_fingerprint::build_static_state(
         &job.settings,
-        &_projections,
+        &projections,
         &identities,
         &usage_info,
         &distant_statics,
@@ -719,7 +689,7 @@ fn run_generation(
         &mut current_state,
         previous_state.state().map(|state| state.terrain_domain_digest),
         base_inventory,
-        &_projections,
+        &projections,
         &mut metrics,
         &mut warnings,
         &mut identities,
@@ -736,7 +706,7 @@ fn run_generation(
             terrain_chunk_units = current_state.units.terrain_chunk.entries.len() as u64,
         )
         .entered();
-        state_db::diff(&current_state, previous_state, ctx.force_rebuild())
+        Ok(state_db::diff(&current_state, previous_state, ctx.force_rebuild()))
     })?;
     let rebuild_cause = state_db::format_rebuild_cause(&diff.report, ctx.force_rebuild(), ctx.migration);
     let input_status = GenerationInputStatus {
@@ -797,7 +767,6 @@ fn run_generation(
         crate::logging::info!("Creating texture atlas...");
         let atlas_paths = output_paths.atlas_texture_dir.clone();
         let mut atlas_manager = AtlasManager::setup_with_cache_state(
-            &textures,
             sizing_plan,
             job.settings.texture_dedupe_mode,
             job.settings.max_static_atlas_size,
@@ -815,11 +784,11 @@ fn run_generation(
         Ok(atlas_plan)
     })?;
     cache.static_atlas_hit = atlas_plan.cache_hit();
-    if atlas_plan.cache_hit() {
-        metrics.atlas.cached_opaque_page_count = Some(atlas_plan.metrics().page_counts.opaque);
-        metrics.atlas.cached_alpha_page_count = Some(atlas_plan.metrics().page_counts.alpha);
-    }
     let atlas_plan_metrics = atlas_plan.metrics();
+    if atlas_plan.cache_hit() {
+        metrics.atlas.cached_opaque_page_count = Some(atlas_plan_metrics.page_counts.opaque);
+        metrics.atlas.cached_alpha_page_count = Some(atlas_plan_metrics.page_counts.alpha);
+    }
     metrics.atlas.publication_bytes_estimate = atlas_plan_metrics.publication_bytes_estimate;
     metrics.atlas.dirty_page_count = atlas_plan_metrics.dirty_page_count;
     metrics.atlas.opaque_layout_hit = atlas_plan_metrics.layout_hits.opaque;
@@ -876,7 +845,7 @@ fn run_generation(
         &current_state,
         base_committed.as_ref(),
         &ctx,
-    )?;
+    );
     let CommitPlan {
         atlas,
         statics,
@@ -894,18 +863,17 @@ fn run_generation(
     if no_op {
         mark_noop_write_decisions(&mut cache, job.settings.generate_terrain);
         // Build an in-memory report only; do not rewrite observability products.
-        let mut report_data = build_generation_report_data(
+        let report_data = build_generation_report_data(
             job,
             &output_paths,
-            TraceSummary::default(),
+            trace_report.snapshot(),
             &cache,
             &metrics,
             warnings,
             &load_order_identity,
             &units,
             rebuild_cause.as_deref(),
-        )?;
-        report_data.trace_summary = trace_report.snapshot();
+        );
         if !report_data.mge_xe_contract.complete {
             bail!(
                 "no-op generation produced an incomplete MGE-XE contract: {:#?}",
@@ -928,13 +896,11 @@ fn run_generation(
         // True no-ops perform no writes, so no deferred payload sync may be outstanding.
         debug_assert!(writes.pending_durables_is_empty());
         writer.finish_noop();
-        return Ok(GenerationRunResult::Published(ValidatedGeneration {
-            report: GenerationReport {
-                output_root: output_paths.output_root,
-                report_path: output_paths.generation_report_path,
-                report_written: OutputWriteDecision::SkippedUnchanged,
-                report: report_data,
-            },
+        return Ok(GenerationRunResult::Published(GenerationReport {
+            output_root: output_paths.output_root,
+            report_path: output_paths.generation_report_path,
+            report_written: OutputWriteDecision::SkippedUnchanged,
+            report: report_data,
         }));
     }
 
@@ -1059,18 +1025,17 @@ fn run_generation(
 
     let (report_data, report_written) = run_stage(GenerationStage::WriteGenerationReport, reporter, || {
         let _stage_guard = info_span!("stage.write_generation_report", report = true).entered();
-        let mut report_data = build_generation_report_data(
+        let report_data = build_generation_report_data(
             job,
             &output_paths,
-            TraceSummary::default(),
+            trace_report.snapshot(),
             &cache,
             &metrics,
             warnings,
             &load_order_identity,
             &units,
             rebuild_cause.as_deref(),
-        )?;
-        report_data.trace_summary = trace_report.snapshot();
+        );
         let report_written = write_generation_report_data(&output_paths, &report_data)?;
         Ok((report_data, report_written))
     })?;
@@ -1088,13 +1053,11 @@ fn run_generation(
         .validate_published()
         .context("post-publish under-session Routine validation failed")?;
 
-    Ok(GenerationRunResult::Published(ValidatedGeneration {
-        report: GenerationReport {
-            output_root: output_paths.output_root,
-            report_path: output_paths.generation_report_path,
-            report_written,
-            report: report_data,
-        },
+    Ok(GenerationRunResult::Published(GenerationReport {
+        output_root: output_paths.output_root,
+        report_path: output_paths.generation_report_path,
+        report_written,
+        report: report_data,
     }))
 }
 

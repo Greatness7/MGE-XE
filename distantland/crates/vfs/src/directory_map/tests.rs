@@ -223,8 +223,8 @@ fn build_directory_map_fails_on_recursive_directory_symlink() {
 #[test]
 fn asset_map_direct_lookup_uses_normalized_query() {
     let map = map_with("foo\\bar.dds");
-    let query = NormalizedString::texture_key("Foo/Bar.dds").unwrap();
-    let (key, source) = map.get_key_value(&query).unwrap();
+    let query = nk("foo\\bar.dds");
+    let (key, source) = map.get_key_value(query).unwrap();
     assert_eq!(key, "foo\\bar.dds");
     assert_eq!(source.path().unwrap(), Path::new("foo\\bar.dds"));
 }
@@ -252,8 +252,8 @@ fn asset_map_virtual_lookup_requires_full_key_match() {
 #[test]
 fn asset_map_get_returns_path() {
     let map = map_with("foo\\bar.dds");
-    let query = NormalizedString::texture_key("Foo/Bar.dds").unwrap();
-    let path = map.get(&query).unwrap().path().unwrap();
+    let query = nk("foo\\bar.dds");
+    let path = map.get(query).unwrap().path().unwrap();
     assert_eq!(path, Path::new("foo\\bar.dds"));
 }
 
@@ -283,27 +283,4 @@ fn asset_map_contains_key_parts_requires_normalized_input() {
     assert!(map.contains_key_parts_normalized(&["foo", "\\", "bar.dds"]));
     // Mixed case won't match
     assert!(!map.contains_key_parts_normalized(&["Foo", "/", "Bar.dDs"]));
-}
-
-#[test]
-fn trim_normalized_prefix_trims_matching() {
-    // Prefix must already be normalized; text is normalized during comparison
-    assert_eq!(trim_normalized_prefix("foo/bar\\baz", "foo\\bar\\"), "baz");
-}
-
-#[test]
-fn trim_normalized_prefix_no_trim_on_mismatch() {
-    assert_eq!(trim_normalized_prefix("foo\\bar", "baz\\"), "foo\\bar");
-}
-
-#[test]
-fn trim_normalized_prefix_empty_when_full_match() {
-    assert_eq!(trim_normalized_prefix("foo\\bar", "foo\\bar"), "");
-}
-
-#[test]
-fn trim_normalized_prefix_handles_case_differences() {
-    // Text is normalized during comparison, prefix is expected to already be normalized
-    assert_eq!(trim_normalized_prefix("FOO/BAR", "foo\\bar"), "");
-    assert_eq!(trim_normalized_prefix("Foo\\Bar\\baz", "foo\\bar\\"), "baz");
 }

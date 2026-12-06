@@ -23,14 +23,10 @@ use crate::output::STATIC_MESH_SHARD_COUNT;
 pub const STATIC_SHARD_ASSIGNMENT_MAGIC: &[u8] = b"tes3-distantland-static-shard-assignment-v2\0";
 
 /// Assigns a packed-static key to its fixed shard.
-pub fn static_mesh_shard_id(key: &str) -> usize {
-    static_mesh_shard_id_bytes(key.as_bytes())
-}
-
-/// Byte-slice core of [`static_mesh_shard_id`].
 ///
 /// Hashes assignment magic, shard count, length, and raw key bytes.
-pub fn static_mesh_shard_id_bytes(key: &[u8]) -> usize {
+pub fn static_mesh_shard_id(key: &str) -> usize {
+    let key = key.as_bytes();
     let mut hasher = blake3::Hasher::new();
     hasher.update(STATIC_SHARD_ASSIGNMENT_MAGIC);
     hasher.update(&(STATIC_MESH_SHARD_COUNT as u32).to_le_bytes());

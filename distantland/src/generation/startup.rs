@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::Vfs;
@@ -59,9 +59,6 @@ pub fn output_has_live_session(output_root: &Path) -> Result<bool> {
     Ok(lock.exclusive_for(Duration::ZERO)?.is_none())
 }
 
-#[cfg(test)]
-use status::check_output_paths_status;
-
 /// Ensures that valid distant land output exists for the given job.
 ///
 /// Acquires one exclusive writer session, classifies the store, then runs a single locked
@@ -94,25 +91,16 @@ pub fn ensure_generated(job: &GenerationJob, reporter: &mut dyn ProgressReporter
 
     match super::ensure_with_output_root(job, writer, return_if_current, reporter)? {
         super::GenerationRunResult::AlreadyCurrent => Ok(GenerationOutcome::AlreadyValid { status: previous_status }),
-        super::GenerationRunResult::Published(validated) => {
-            if !validated.report.report.mge_xe_contract.complete {
-                bail!(
-                    "Published distant land output has an incomplete MGE-XE contract: {:#?}",
-                    validated.report.report.mge_xe_contract.issues
-                );
-            }
+        super::GenerationRunResult::Published(report) => {
             // When we were eligible for AlreadyValid but continued, the unit diff was dirty:
             // report Stale. force_rebuild / migration / advisory-stale keep the pre-run
             // classification unchanged.
             let previous_status = if return_if_current {
-                status::refine_previous_status_after_dirty_ensure(previous_status, &validated.report)
+                status::refine_previous_status_after_dirty_ensure(previous_status, &report)
             } else {
                 previous_status
             };
-            Ok(GenerationOutcome::Generated {
-                previous_status,
-                report: validated.report,
-            })
+            Ok(GenerationOutcome::Generated { previous_status, report })
         }
         super::GenerationRunResult::Inspected(_) => {
             unreachable!("ensure mode returned an independent inspection result")

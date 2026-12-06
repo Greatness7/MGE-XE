@@ -140,18 +140,8 @@ pub(crate) fn resize_rgba_to_dimensions(image: RgbaImage, target_width: u32, tar
         return image;
     }
 
-    let source = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x4)
-        .expect("RGBA image buffer should match its dimensions");
     let mut resized = Image::new(target_width, target_height, PixelType::U8x4);
-    let options = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(ResizeFilterType::Bilinear))
-        .use_alpha(false);
-
-    RGBA_RESIZER.with_borrow_mut(|resizer| {
-        resizer
-            .resize(&source, &mut resized, &options)
-            .expect("RGBA resize should succeed for project-owned buffers and nonzero targets");
-    });
+    resize_with_project_policy(&image, &mut resized);
 
     RgbaImage::from_raw(target_width, target_height, resized.into_vec())
         .expect("resized RGBA buffer should match target dimensions")
@@ -167,17 +157,22 @@ pub fn resize_rgba_to_dimensions_into(image: &RgbaImage, target_width: u32, targ
         return;
     }
 
-    let source = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x4)
-        .expect("RGBA image buffer should match its dimensions");
     let mut resized = Image::from_slice_u8(target_width, target_height, out.as_mut_slice(), PixelType::U8x4)
         .expect("RGBA resize scratch should match target dimensions");
+    resize_with_project_policy(image, &mut resized);
+}
+
+/// Resizes `image` into `resized` with bilinear convolution, treating alpha as a plain channel.
+fn resize_with_project_policy(image: &RgbaImage, resized: &mut Image) {
+    let source = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x4)
+        .expect("RGBA image buffer should match its dimensions");
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(ResizeFilterType::Bilinear))
         .use_alpha(false);
 
     RGBA_RESIZER.with_borrow_mut(|resizer| {
         resizer
-            .resize(&source, &mut resized, &options)
+            .resize(&source, resized, &options)
             .expect("RGBA resize should succeed for project-owned buffers and nonzero targets");
     });
 }

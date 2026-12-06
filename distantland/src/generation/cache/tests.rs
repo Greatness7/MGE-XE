@@ -9,8 +9,8 @@ fn request_fingerprint_ignores_output_root() {
     let final_job = test_generation_job(PathBuf::from(r"C:\Morrowind\Data Files"));
 
     assert_eq!(
-        fingerprint_generation_request(&other_root_job).unwrap(),
-        fingerprint_generation_request(&final_job).unwrap()
+        fingerprint_generation_request(&other_root_job),
+        fingerprint_generation_request(&final_job)
     );
 }
 
@@ -21,8 +21,8 @@ fn request_fingerprint_tracks_texture_dedupe_mode() {
     changed.settings.texture_dedupe_mode = crate::TextureDedupeMode::Off;
 
     assert_ne!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&changed).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&changed)
     );
 }
 
@@ -33,8 +33,8 @@ fn request_fingerprint_tracks_static_mesh_merge_error_multiplier() {
     changed.settings.static_mesh_merge_error_multiplier = 2.0;
 
     assert_ne!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&changed).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&changed)
     );
 }
 
@@ -45,8 +45,8 @@ fn request_fingerprint_tracks_deep_water_static_cull_depth() {
     changed.settings.deep_water_static_cull_depth = 256.0;
 
     assert_ne!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&changed).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&changed)
     );
 }
 
@@ -57,8 +57,8 @@ fn request_fingerprint_ignores_force_rebuild() {
     forced.settings.force_rebuild = true;
 
     assert_eq!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&forced).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&forced)
     );
 }
 
@@ -68,23 +68,23 @@ fn request_fingerprint_tracks_grass_plugin_set() {
     let mut explicit_empty = baseline.clone();
     explicit_empty.grass_plugins = Some(vec![]);
     assert_eq!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&explicit_empty).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&explicit_empty)
     );
     let mut changed = baseline.clone();
     changed.grass_plugins = Some(vec![PathBuf::from("Groundcover.esp")]);
 
     assert_ne!(
-        fingerprint_generation_request(&baseline).unwrap(),
-        fingerprint_generation_request(&changed).unwrap()
+        fingerprint_generation_request(&baseline),
+        fingerprint_generation_request(&changed)
     );
 
     changed.grass_plugins = Some(vec![PathBuf::from("B.esp"), PathBuf::from("A.esp")]);
     let mut reordered = changed.clone();
     reordered.grass_plugins.as_mut().unwrap().reverse();
     assert_eq!(
-        fingerprint_generation_request(&changed).unwrap(),
-        fingerprint_generation_request(&reordered).unwrap()
+        fingerprint_generation_request(&changed),
+        fingerprint_generation_request(&reordered)
     );
 }
 
@@ -104,7 +104,7 @@ fn test_generation_job(output_root: PathBuf) -> GenerationJob {
 }
 
 #[test]
-fn static_meshes_fingerprint_tracks_horizon_footprint() {
+fn static_shard_fingerprint_tracks_horizon_footprint() {
     use crate::mge_xe::distant_statics::{HorizonFootprint, PackedDistantStatic, PackedSubset};
 
     let subset = PackedSubset {
@@ -129,13 +129,13 @@ fn static_meshes_fingerprint_tracks_horizon_footprint() {
     };
 
     assert_ne!(
-        fingerprint_static_meshes_inputs(&first),
-        fingerprint_static_meshes_inputs(&second)
+        fingerprint_static_mesh_shard_inputs(0, &first),
+        fingerprint_static_mesh_shard_inputs(0, &second)
     );
 }
 
 #[test]
-fn static_meshes_fingerprint_tracks_components() {
+fn static_shard_fingerprint_tracks_components() {
     use crate::mge_xe::distant_statics::{ComponentRecord, PackedDistantStatic, PackedSubset};
 
     let subset = PackedSubset {
@@ -159,8 +159,8 @@ fn static_meshes_fingerprint_tracks_components() {
     second.get_mut("a.nif").unwrap().subsets[0].components[0].radius = 2.0;
 
     assert_ne!(
-        fingerprint_static_meshes_inputs(&first),
-        fingerprint_static_meshes_inputs(&second)
+        fingerprint_static_mesh_shard_inputs(0, &first),
+        fingerprint_static_mesh_shard_inputs(0, &second)
     );
 }
 
@@ -191,8 +191,5 @@ fn the_cache_fingerprint_ignores_the_sync_policy_flag() {
 
     // The flag chose the list; it is not part of it. Hashing it would rebuild
     // everything the first time a user ticks the checkbox.
-    assert_eq!(
-        fingerprint_generation_request(&job).unwrap(),
-        fingerprint_generation_request(&manual).unwrap()
-    );
+    assert_eq!(fingerprint_generation_request(&job), fingerprint_generation_request(&manual));
 }

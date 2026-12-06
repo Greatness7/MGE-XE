@@ -14,7 +14,7 @@ use crate::{
     build_merge_geometry, plan_exterior_merge_groups,
 };
 
-use super::cache::{fingerprint_static_mesh_shard_inputs, static_mesh_shard_id};
+use super::cache::static_mesh_shard_id;
 use super::metrics::{
     CacheMetadata, GenerationMetrics, StaticReuseMode, static_geometry_bytes, summarize_distant_statics,
     summarize_merged_distant_statics,
@@ -34,7 +34,7 @@ mod splice;
 
 use decode::decode_dirty_shards;
 use plan::{OwnerDirt, OwnerPlanOutcome, StaticsFallbackReason, close_owner_dirt, plan_static_owners};
-use splice::{build_static_assembly, owner_key_is_dirty, splice_static_shards};
+use splice::{build_static_assembly, owner_key_is_dirty, shard_state_of, splice_static_shards};
 
 /// Prefer a full meshopt pass when at least this fraction of ordinary statics need optimization.
 const SELECTIVE_OPTIMIZE_FULL_NUMERATOR: usize = 3;
@@ -163,6 +163,19 @@ fn record_optimize_metrics(
     cache.static_shards.optimized_static_count = optimized_meshes.len();
     cache.static_shards.skipped_optimize_static_count = initial_static_count.saturating_sub(optimized_meshes.len());
     cache.static_shards.selective_optimize = selective_optimize;
+}
+
+/// Records which shards this run carries and which it writes fresh.
+fn record_shard_publication(cache: &mut CacheMetadata, shards: &[StaticShardPlan]) {
+    let written_shard_ids = shards
+        .iter()
+        .enumerate()
+        .filter_map(|(shard_id, shard)| matches!(shard, StaticShardPlan::Fresh(_)).then_some(shard_id as u8))
+        .collect_vec();
+    cache.static_shards.shard_count = STATIC_MESH_SHARD_COUNT;
+    cache.static_shards.carried_shard_count = STATIC_MESH_SHARD_COUNT - written_shard_ids.len();
+    cache.static_shards.written_shard_count = written_shard_ids.len();
+    cache.static_shards.written_shard_ids = written_shard_ids;
 }
 
 /// Removes statics that no surviving placement can select, returning the removed entries.
@@ -475,7 +488,7 @@ pub(super) fn prepare_statics_bundle(
                 .collect();
             let mut fresh_records = convert_statics_stage(dirty_statics, vfs, job.settings.door_size_multiplier, reporter)?;
             // Every group built above sits in a dirty cell by construction, so all of these records
-            // are dirty by `owner_key_is_dirty` - the same set the clone used to carry. Order does
+            // are dirty by `owner_key_is_dirty`, as the clone above was. Order does
             // not matter: `splice_static_shards` re-sorts each shard by key bytes.
             fresh_records.extend(merged_statics);
 
@@ -498,17 +511,8 @@ pub(super) fn prepare_statics_bundle(
                 &overrides.dynamic_vis,
                 job.settings.min_static_size,
             )?;
-            let written_shard_ids = spliced
-                .shards
-                .iter()
-                .enumerate()
-                .filter_map(|(id, shard)| matches!(shard, StaticShardPlan::Fresh(_)).then_some(id as u8))
-                .collect_vec();
             cache.static_shards.reuse_mode = StaticReuseMode::OwnerPartial;
-            cache.static_shards.shard_count = STATIC_MESH_SHARD_COUNT;
-            cache.static_shards.carried_shard_count = STATIC_MESH_SHARD_COUNT - written_shard_ids.len();
-            cache.static_shards.written_shard_count = written_shard_ids.len();
-            cache.static_shards.written_shard_ids = written_shard_ids;
+            record_shard_publication(cache, &spliced.shards);
             cache.static_shards.ordinary_records_carried = spliced.stats.ordinary_carried;
             cache.static_shards.ordinary_records_rebuilt = spliced.stats.ordinary_rebuilt;
             cache.static_shards.ordinary_records_added = spliced.stats.ordinary_added;
@@ -679,19 +683,8 @@ pub(super) fn prepare_statics_bundle(
     let mut shards = Vec::with_capacity(STATIC_MESH_SHARD_COUNT);
     let can_carry_shards = !force_rebuild && !migration && prior_shard_bytes_are_trusted;
     for (shard_id, packed) in packed_shards.into_iter().enumerate() {
-        let (subset_count, vertex_count, triangle_count) = summarize_distant_statics(&packed);
-        let (merged_record_count, merged_vertex_count, merged_triangle_count) = summarize_merged_distant_statics(&packed);
-        let shard_state = StaticShardState {
-            input_digest: fingerprint_static_mesh_shard_inputs(shard_id, &packed),
-            record_count: u32::try_from(packed.len())?,
-            subset_count: subset_count as u64,
-            vertex_count: vertex_count as u64,
-            triangle_count: triangle_count as u64,
-            merged_record_count: merged_record_count as u64,
-            merged_vertex_count: merged_vertex_count as u64,
-            merged_triangle_count: merged_triangle_count as u64,
-            records: packed.keys().map(|key| StaticRecordKey::parse(key)).collect(),
-        };
+        let records = packed.keys().map(|key| StaticRecordKey::parse(key)).collect();
+        let shard_state = shard_state_of(shard_id, &packed, records)?;
         // Compare (and thus borrow) `shard_state` before moving it into the shard-state array.
         let carried = can_carry_shards
             && previous_state.is_some_and(|state| state.static_mesh_shards[shard_id] == shard_state)
@@ -704,15 +697,7 @@ pub(super) fn prepare_statics_bundle(
         static_mesh_shards[shard_id] = shard_state;
     }
 
-    let written_shard_ids = shards
-        .iter()
-        .enumerate()
-        .filter_map(|(shard_id, shard)| matches!(shard, StaticShardPlan::Fresh(_)).then_some(shard_id as u8))
-        .collect_vec();
-    cache.static_shards.shard_count = STATIC_MESH_SHARD_COUNT;
-    cache.static_shards.carried_shard_count = STATIC_MESH_SHARD_COUNT - written_shard_ids.len();
-    cache.static_shards.written_shard_count = written_shard_ids.len();
-    cache.static_shards.written_shard_ids = written_shard_ids;
+    record_shard_publication(cache, &shards);
 
     current_state.static_mesh_shards = static_mesh_shards;
     current_state.optimized_mesh_bounds = optimized_mesh_bounds;
@@ -899,7 +884,7 @@ fn record_merged_pack_metrics(span: &Span, merged_statics: &crate::PackedDistant
 /// The order is total, so a map assembled from several sources - the conversion stage plus the
 /// records `build_merge_geometry` packed as it went - sorts into the same sequence a single pass
 /// would have produced.
-pub(super) fn sort_packed_statics(distant_statics: &mut crate::PackedDistantStatics) {
+fn sort_packed_statics(distant_statics: &mut crate::PackedDistantStatics) {
     distant_statics.sort_unstable_by(|left_key, _, right_key, _| {
         static_mesh_shard_id(left_key)
             .cmp(&static_mesh_shard_id(right_key))

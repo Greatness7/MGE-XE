@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use glam::{Vec2, Vec3};
 use itertools::Itertools;
 
-use super::cache::fingerprint_static_meshes_inputs;
+use super::cache::fingerprint_static_mesh_shard_inputs;
 use super::statics_stage::finalize_distant_statics;
 use super::*;
+use crate::TraceSummary;
 
 #[test]
 fn terrain_detail_presets_keep_current_meshopt_target_errors() {
@@ -239,14 +240,6 @@ fn output_contract_is_complete_with_required_files() {
 }
 
 #[test]
-fn mge_xe_version_byte_is_current() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("version");
-    fs::write(&path, [MGE_DL_VERSION]).unwrap();
-    assert_eq!(fs::read(path).unwrap(), [MGE_DL_VERSION]);
-}
-
-#[test]
 fn generation_report_describes_outputs_and_serializes_without_nulls() {
     let dir = tempfile::tempdir().unwrap();
     let output_paths = OutputPaths::new(dir.path());
@@ -291,8 +284,7 @@ fn generation_report_describes_outputs_and_serializes_without_nulls() {
         "load-order-fingerprint",
         &UnitsReport::default(),
         Some("settings changed"),
-    )
-    .unwrap();
+    );
 
     assert!(report.mge_xe_contract_complete);
     assert!(report.mge_xe_contract.complete);
@@ -335,8 +327,7 @@ fn generation_report_loader_round_trips_a_current_report() {
         "load-order-fingerprint",
         &UnitsReport::default(),
         None,
-    )
-    .unwrap();
+    );
     std::fs::write(&output_paths.generation_report_path, toml::to_string_pretty(&report).unwrap()).unwrap();
 
     let loaded = load_generation_report_data(&output_paths.generation_report_path).unwrap();
@@ -364,8 +355,7 @@ fn generation_report_loader_rejects_another_report_version() {
         "load-order-fingerprint",
         &UnitsReport::default(),
         None,
-    )
-    .unwrap();
+    );
     // Every field still decodes. Only the version says the schema has moved on.
     report.report_version = GENERATION_REPORT_VERSION - 1;
     std::fs::write(&output_paths.generation_report_path, toml::to_string_pretty(&report).unwrap()).unwrap();
@@ -424,8 +414,8 @@ fn static_mesh_input_fingerprint_tracks_order() {
     .collect();
 
     assert_ne!(
-        fingerprint_static_meshes_inputs(&first),
-        fingerprint_static_meshes_inputs(&second)
+        fingerprint_static_mesh_shard_inputs(0, &first),
+        fingerprint_static_mesh_shard_inputs(0, &second)
     );
 }
 
@@ -510,16 +500,6 @@ fn sample_generation_metrics() -> GenerationMetrics {
     metrics
 }
 
-#[test]
-fn static_metrics_default_merge_diagnostics_when_deserializing() {
-    let mut value = serde_json::to_value(StaticMetrics::default()).unwrap();
-    value.as_object_mut().unwrap().remove("merge_simplification");
-
-    let decoded: StaticMetrics = serde_json::from_value(value).unwrap();
-
-    assert_eq!(decoded.merge_simplification, crate::MergeSimplificationMetrics::default());
-}
-
 fn write_test_terrain_file(path: &Path) {
     let terrain = crate::mge_xe::distant_terrain::TerrainFile {
         cell_size: 8_192.0,
@@ -547,7 +527,7 @@ fn write_test_terrain_file(path: &Path) {
 }
 
 #[test]
-fn generate_with_output_root_refuses_a_complete_future_tree_without_mutation() {
+fn generate_refuses_a_complete_future_tree_without_mutation() {
     let root = tempfile::tempdir().unwrap();
     let fixture =
         crate::test_support::build_hermetic_fixture(crate::test_support::BASELINE_WORLD_V1, &root.path().join("inputs"))
@@ -559,7 +539,7 @@ fn generate_with_output_root_refuses_a_complete_future_tree_without_mutation() {
     let paths = OutputPaths::new(&output_root);
     std::fs::write(&paths.version_path, [MGE_DL_VERSION + 1]).unwrap();
     let before = snapshot_future_tree(&paths.distantland_dir);
-    let error = generate_with_output_root(&job, None, &mut NullProgressReporter).unwrap_err();
+    let error = generate(&job, &mut NullProgressReporter).unwrap_err();
 
     assert!(
         format!("{error:#}").contains(&format!("unsupported distant-land output version {}", MGE_DL_VERSION + 1)),
@@ -568,7 +548,7 @@ fn generate_with_output_root_refuses_a_complete_future_tree_without_mutation() {
     assert_eq!(
         snapshot_future_tree(&paths.distantland_dir),
         before,
-        "Publish(None) changed the future-version tree"
+        "generate changed the future-version tree"
     );
     assert!(before.contains_key(Path::new(".writer.lock")));
     assert_eq!(before.get(Path::new("version")), Some(&vec![MGE_DL_VERSION + 1]));

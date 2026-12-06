@@ -1,14 +1,12 @@
 //! Startup status unit tests for the complete-or-absent store.
 
+use super::status::check_output_paths_status;
 use super::*;
 use crate::generation::progress::{GenerationStage, ProgressReporter};
-use crate::generation::state_db::{self, GenerationState};
 use crate::generation::storage::lock::LockFile;
-use crate::generation::storage::state::{ArtifactKind, CommittedState, artifact_from_written, encode};
 use crate::generation::{GenerationRunResult, ensure_with_output_root, take_front_half_invocations};
 use crate::{NullProgressReporter, generate};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 #[test]
 fn output_status_reports_missing_state() {
@@ -232,8 +230,8 @@ fn ensure_mode_continues_dirty_diff_without_second_front_half() {
     let result = ensure_with_output_root(&job, writer, true, &mut NullProgressReporter).unwrap();
     assert_eq!(take_front_half_invocations(), 1);
     match result {
-        GenerationRunResult::Published(validated) => {
-            assert!(validated.report.report.mge_xe_contract.complete);
+        GenerationRunResult::Published(report) => {
+            assert!(report.report.mge_xe_contract.complete);
         }
         other => panic!("dirty ensure must publish in one call, got {other:?}"),
     }
@@ -490,93 +488,4 @@ fn test_job(output_root: &Path) -> GenerationJob {
         output_root: Some(output_root.to_path_buf()),
         ..GenerationJob::default()
     }
-}
-
-/// Builds a minimal syntactically valid state-backed tree for header/inventory experiments.
-#[allow(dead_code)]
-fn complete_output(output_root: &Path) -> OutputPaths {
-    let paths = OutputPaths::new(output_root);
-    paths.ensure_parent_dirs().unwrap();
-    fs::write(&paths.version_path, [MGE_DL_VERSION]).unwrap();
-
-    let static_bytes = crate::statics::serialize_static_meshes(&crate::PackedDistantStatics::default()).unwrap();
-    for path in &paths.static_mesh_shard_paths {
-        fs::write(path, &static_bytes).unwrap();
-    }
-    let usage_bytes = 0_u32.to_le_bytes();
-    fs::write(&paths.usage_data_path, usage_bytes).unwrap();
-
-    let mut terrain_bytes = b"XELAND02".to_vec();
-    terrain_bytes.extend_from_slice(&2_u32.to_le_bytes());
-    fs::write(&paths.terrain_path, &terrain_bytes).unwrap();
-    let mut occlusion = b"XEOCCL02".to_vec();
-    occlusion.extend_from_slice(&2_u32.to_le_bytes());
-    fs::write(&paths.terrain_occlusion_path, &occlusion).unwrap();
-    let mut dds = b"DDS ".to_vec();
-    dds.resize(128, 0);
-    for path in [
-        &paths.terrain_atlas_path,
-        &paths.terrain_blend_patterns_path,
-        &paths.terrain_material_path,
-        &paths.terrain_material_flags_path,
-        &paths.terrain_patch_albedo_path,
-    ] {
-        fs::write(path, &dds).unwrap();
-    }
-    fs::write(&paths.writer_lock_path, []).unwrap();
-
-    let mut generation = GenerationState::default();
-    generation.terrain_enabled = true;
-    let mut artifacts = vec![
-        artifact_from_written(
-            ArtifactKind::Version,
-            "version",
-            1,
-            *blake3::hash(&[MGE_DL_VERSION]).as_bytes(),
-        ),
-        artifact_from_written(
-            ArtifactKind::Usage,
-            "statics\\usage.data",
-            usage_bytes.len() as u64,
-            *blake3::hash(&usage_bytes).as_bytes(),
-        ),
-        artifact_from_written(
-            ArtifactKind::TerrainPayload,
-            "terrain.bin",
-            terrain_bytes.len() as u64,
-            *blake3::hash(&terrain_bytes).as_bytes(),
-        ),
-        artifact_from_written(
-            ArtifactKind::TerrainOcclusion,
-            "terrain_occlusion.bin",
-            occlusion.len() as u64,
-            *blake3::hash(&occlusion).as_bytes(),
-        ),
-    ];
-    artifacts.extend(paths.static_mesh_shard_paths.iter().enumerate().map(|(shard_id, _)| {
-        artifact_from_written(
-            ArtifactKind::StaticShard,
-            crate::generation::output::static_mesh_shard_relative_path(shard_id),
-            static_bytes.len() as u64,
-            *blake3::hash(&static_bytes).as_bytes(),
-        )
-    }));
-    for name in [
-        "terrain_atlas.dds",
-        "terrain_blend_patterns.dds",
-        "terrain_material.dds",
-        "terrain_material_flags.dds",
-        "terrain_patch_albedo.dds",
-    ] {
-        artifacts.push(artifact_from_written(
-            ArtifactKind::TerrainDds,
-            name,
-            dds.len() as u64,
-            *blake3::hash(&dds).as_bytes(),
-        ));
-    }
-    let state = CommittedState::new(state_db::encode(&generation).unwrap(), artifacts).unwrap();
-    fs::write(&paths.generation_state_path, encode(&state).unwrap()).unwrap();
-    let _ = Duration::from_secs(0);
-    paths
 }

@@ -2,6 +2,7 @@
 
 use hashbrown::DefaultHashBuilder;
 
+// The `LoadSave` derive expands to `use crate::prelude::*`, so every crate that derives it needs this.
 #[doc(hidden)]
 pub mod prelude {
     pub use bytes_io::*;

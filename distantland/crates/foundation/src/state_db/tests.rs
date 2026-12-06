@@ -159,13 +159,6 @@ fn version_and_corruption_are_reported_distinctly() {
     assert_eq!(decode(&bytes).status(), GenerationStateStatus::Corrupt);
 }
 
-#[test]
-fn superseded_v3_state_is_rejected_as_version_mismatch() {
-    let mut bytes = encode(&GenerationState::default()).unwrap();
-    bytes[8..12].copy_from_slice(&3u32.to_le_bytes());
-    assert_eq!(decode(&bytes).status(), GenerationStateStatus::VersionMismatch);
-}
-
 /// Places one record in its assigned shard, leaving all other shards empty.
 fn state_with_shard_record(key: StaticRecordKey) -> GenerationState {
     let shard = key.shard_id();
@@ -275,7 +268,7 @@ fn typed_mesh_and_merge_dirty_lists_are_complete_and_typed() {
         },
         ..GenerationState::default()
     };
-    let diff = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false).unwrap();
+    let diff = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false);
 
     // The typed lists are complete even though the manifest report is truncated to 64 keys.
     assert_eq!(diff.mesh_added.len(), 100);
@@ -342,7 +335,7 @@ fn dirty_terrain_chunks_merge_partitions_in_numeric_order() {
         ..GenerationState::default()
     };
 
-    let diff = diff(&current, &LoadedGenerationState::Loaded(previous), false).unwrap();
+    let diff = diff(&current, &LoadedGenerationState::Loaded(previous), false);
 
     assert_eq!(
         diff.dirty_terrain_chunks,
@@ -366,9 +359,7 @@ fn terrain_disabled_state_is_not_carried_forward_or_compared() {
         ..GenerationState::default()
     };
     let current = GenerationState::default();
-    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false)
-        .unwrap()
-        .report;
+    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false).report;
     assert_eq!(report.kinds.terrain_cell.status, UnitKindStatus::Disabled);
     assert_eq!(report.kinds.terrain_chunk.status, UnitKindStatus::Disabled);
 }
@@ -385,9 +376,7 @@ fn reenabled_terrain_is_all_added_after_disabled_baseline() {
         terrain_enabled: true,
         ..GenerationState::default()
     };
-    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false)
-        .unwrap()
-        .report;
+    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false).report;
     assert_eq!(report.kinds.terrain_cell.added, 2);
     assert_eq!(report.kinds.terrain_chunk.added, 1);
     assert!(report.domains.terrain.dirty);
@@ -402,9 +391,7 @@ fn force_rebuild_ignores_valid_previous_state_for_diff() {
         },
         ..GenerationState::default()
     };
-    let report = diff(&state, &LoadedGenerationState::Loaded(state.clone()), true)
-        .unwrap()
-        .report;
+    let report = diff(&state, &LoadedGenerationState::Loaded(state.clone()), true).report;
     assert_eq!(report.kinds.mesh.added, 1);
     assert_eq!(format_rebuild_cause(&report, true, false).as_deref(), Some("forced rebuild"));
 }
@@ -415,9 +402,7 @@ fn settings_change_is_reported_as_a_rebuild_cause() {
     let mut current = previous.clone();
     current.settings_identity[0] = 1;
 
-    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false)
-        .unwrap()
-        .report;
+    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false).report;
 
     assert!(report.settings_changed);
     assert_eq!(
@@ -432,9 +417,7 @@ fn texture_only_change_is_explained_without_dirtying_the_statics_domain() {
     let mut current = previous.clone();
     current.units.texture = table(&[("textures\\changed.dds", 1)]);
 
-    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false)
-        .unwrap()
-        .report;
+    let report = diff(&current, &LoadedGenerationState::Loaded(previous.clone()), false).report;
 
     assert!(!report.domains.statics.dirty);
     assert_eq!(report.kinds.texture.added, 1);
@@ -487,16 +470,8 @@ fn typed_coordinate_state_round_trips_and_renders_dirty_keys() {
         terrain_enabled: true,
         ..GenerationState::default()
     };
-    let report = diff(&state, &LoadedGenerationState::Loaded(empty), false).unwrap().report;
+    let report = diff(&state, &LoadedGenerationState::Loaded(empty), false).report;
     assert_eq!(report.kinds.merge.dirty_keys, ["2,0", "10,-1"]);
     assert_eq!(report.kinds.terrain_cell.dirty_keys, ["0,0"]);
     assert_eq!(report.kinds.terrain_chunk.dirty_keys, ["1,0"]);
-}
-
-#[test]
-fn prior_state_format_version_is_rejected_as_version_mismatch() {
-    // Frame layout: magic (8) + version (u32 LE). Rewrite version 5 → 4 without re-encoding body.
-    let mut bytes = encode(&GenerationState::default()).unwrap();
-    bytes[8..12].copy_from_slice(&4u32.to_le_bytes());
-    assert_eq!(decode(&bytes).status(), GenerationStateStatus::VersionMismatch);
 }

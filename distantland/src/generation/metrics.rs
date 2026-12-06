@@ -61,7 +61,6 @@ pub struct CacheMetadata {
     /// Whether the complete static mesh bundle (all shards plus `usage.data`) was reused from cache.
     pub static_bundle_hit: bool,
     /// Aggregate fixed-shard reuse and publication evidence.
-    #[serde(default)]
     pub static_shards: StaticShardMetrics,
     /// Per-file write decisions for runtime outputs.
     pub writes: OutputWriteMetadata,
@@ -88,7 +87,7 @@ pub struct StaticShardMetrics {
     /// Reuse path selected by the statics stage.
     pub reuse_mode: StaticReuseMode,
     /// Stable reason owner-partial reuse was unavailable or rejected.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reuse_fallback_reason: Option<String>,
     /// Number of shards in the output contract.
     pub shard_count: usize,
@@ -143,8 +142,6 @@ pub struct UsageMetrics {
     pub object_count: usize,
     /// Number of distinct mesh-scale entries captured from references.
     pub mesh_scale_count: usize,
-    /// Number of landscape records available for static/terrain processing.
-    pub landscape_cell_count: usize,
     /// Number of terrain cells that contribute to atlas generation.
     pub terrain_cell_count: usize,
     /// Number of interior cells retained in interior metadata.
@@ -162,18 +159,14 @@ pub struct UsageMetrics {
     /// Exterior emitted placement count after merge processing and final ordinal reconciliation.
     pub exterior_reference_count_after_merge: usize,
     /// Outcome and work counters from buried-reference culling.
-    #[serde(default)]
     pub burial: crate::usage::BurialStats,
     /// What the mwscript disable rules excluded, and the Rule B exclusion list.
-    #[serde(default)]
     pub script_disable: crate::usage::ScriptDisableReport,
 }
 
 /// Metrics captured while building static meshes.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct StaticMetrics {
-    /// Number of source meshes requested from usage analysis.
-    pub requested_mesh_count: usize,
     /// Number of intermediate statics produced before filtering.
     pub generated_static_count: usize,
     /// Number of statics that survived the minimum-size filter (`0` on a static bundle cache hit).
@@ -181,7 +174,6 @@ pub struct StaticMetrics {
     /// Number of placed statics that survived merge processing (`0` on a static bundle cache hit).
     pub after_merge_static_count: usize,
     /// Exterior-reference merge simplification diagnostics (empty on a static bundle cache hit).
-    #[serde(default)]
     pub merge_simplification: crate::MergeSimplificationMetrics,
     /// Number of final serialized statics (`0` on a static bundle cache hit).
     pub final_static_count: usize,
@@ -240,10 +232,8 @@ pub struct AtlasMetrics {
     /// Number of pages selected for fresh publication or staged cache reuse.
     pub dirty_page_count: usize,
     /// Detailed opaque-family allocator and binding metrics.
-    #[serde(default)]
     pub opaque_family: AtlasFamilyMetrics,
     /// Detailed alpha-family allocator and binding metrics.
-    #[serde(default)]
     pub alpha_family: AtlasFamilyMetrics,
     /// Number of reconciled families that changed evidence without writing an atlas page.
     pub zero_page_write_reconciliation_count: usize,

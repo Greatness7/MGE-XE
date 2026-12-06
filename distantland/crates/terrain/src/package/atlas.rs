@@ -152,11 +152,7 @@ fn build_terrain_atlas_bc1_mip<'a>(
     let mut atlas_blocks = vec![0_u8; atlas_blocks_x as usize * atlas_blocks_y as usize * 8];
 
     for (index, path) in texture_ids.ordered_paths.iter().copied().enumerate() {
-        let texture = if index == 0 {
-            cache.default_texture()
-        } else {
-            cache.get(path)
-        };
+        let texture = cache.get(path);
         let tile_x = u32::try_from(index).expect("terrain texture index fits in u32") % atlas_spec.tiles_per_row;
         let tile_y = u32::try_from(index).expect("terrain texture index fits in u32") / atlas_spec.tiles_per_row;
         if let Some(bc1) = texture.bc1_mip_at_size(logical_tile_size)

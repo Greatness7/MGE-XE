@@ -79,7 +79,7 @@ TOML syntax remains an error. MGEXEgui is the only product writer and persists t
 
 ## Pipeline walkthrough
 
-`generate_with_output_root` ([src/generation.rs](src/generation.rs)) is a thin sequencer. Each
+`run_generation` ([src/generation.rs](src/generation.rs)) is a thin sequencer. Each
 stage is wrapped in `run_stage`, which notifies the `ProgressReporter` and times the stage, and
 each pipeline stage opens a `tracing` span whose elapsed time lands in the report's bounded,
 flat `trace_summary.stage_timings` list (see [Tracing and metrics](#tracing-metrics-and-the-generation-report)).
@@ -328,8 +328,8 @@ Three complementary observability mechanisms:
   `CacheMetadata` recording each output's `OutputWriteDecision`
   (`Written` / `SkippedUnchanged` / copy variants) and gate hit flags. The report is advisory and
   developer-facing, so a counter earns its place either by having a reader — MGEXEgui reads
-  `gpu_memory`, `atlas_size`, the two terrain byte estimates and `usage.burial`, and the
-  incrementality and interruption suites assert on much of the reuse accounting — or by answering a
+  `gpu_memory`, and the incrementality and interruption suites assert on much of the
+  reuse accounting — or by answering a
   question someone debugging a run actually asks, like the per-record carried/rebuilt/added/removed
   breakdown. Byte tallies, wall-clock microseconds, and peak-memory estimates are not that: stage
   timings live in `TraceSummary.stage_timings`, and VFS sizes, dedupe stats, sizing aggregates, and

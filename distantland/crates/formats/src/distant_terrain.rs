@@ -283,7 +283,7 @@ pub fn validate_terrain_header(bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 ///
 /// Returns an error if any vertex, triangle, or mesh count exceeds the `u32` on-disk
-/// range or if the serialized size overflows `usize`.
+/// range, or if a triangle index is outside its mesh's vertices.
 pub fn serialize_terrain_file(file: &TerrainFile) -> io::Result<Vec<u8>> {
     let mut writer = Writer::new(Vec::with_capacity(serialized_terrain_file_size(file)?));
     writer.save(file)?;
@@ -331,9 +331,7 @@ fn serialized_terrain_file_size(file: &TerrainFile) -> io::Result<usize> {
     let mut total = TERRAIN_FILE_HEADER_BYTES;
 
     for mesh in &file.meshes {
-        total = total
-            .checked_add(serialized_terrain_mesh_size(mesh)?)
-            .ok_or_else(|| invalid_input("terrain.bin serialized size overflowed usize"))?;
+        total += serialized_terrain_mesh_size(mesh)?;
     }
 
     Ok(total)
@@ -343,21 +341,10 @@ fn serialized_terrain_mesh_size(mesh: &TerrainMesh) -> io::Result<usize> {
     let vertex_count = u32_len(mesh.vertices.len(), "terrain vertices")?;
     u32_len(mesh.triangles.len(), "terrain triangles")?;
 
-    let vertex_bytes = mesh
-        .vertices
-        .len()
-        .checked_mul(size_of::<TerrainVertex>())
-        .ok_or_else(|| invalid_input("terrain vertex payload size overflowed usize"))?;
-    let triangle_bytes = mesh
-        .triangles
-        .len()
-        .checked_mul(terrain_triangle_bytes(vertex_count))
-        .ok_or_else(|| invalid_input("terrain triangle payload size overflowed usize"))?;
+    let vertex_bytes = mesh.vertices.len() * size_of::<TerrainVertex>();
+    let triangle_bytes = mesh.triangles.len() * terrain_triangle_bytes(vertex_count);
 
-    TERRAIN_MESH_HEADER_BYTES
-        .checked_add(vertex_bytes)
-        .and_then(|size| size.checked_add(triangle_bytes))
-        .ok_or_else(|| invalid_input("terrain mesh serialized size overflowed usize"))
+    Ok(TERRAIN_MESH_HEADER_BYTES + vertex_bytes + triangle_bytes)
 }
 
 impl Load for TerrainFile {

@@ -159,7 +159,7 @@ impl Default for SubsetTexture {
 /// Uncompressed subset used during intermediate static processing.
 ///
 /// Converted into [`PackedSubset`] for `static_meshes` serialization.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Subset {
     pub bounding_sphere: NiBound,
     pub bounding_box: BoundingBox,
@@ -250,23 +250,6 @@ pub(crate) fn components_tile_triangle_count(components: &[MergedComponent], tri
         expected_first = expected_first.saturating_add(component.triangle_count);
     }
     expected_first == triangle_count
-}
-
-impl Default for Subset {
-    fn default() -> Self {
-        Self {
-            bounding_sphere: NiBound::default(),
-            bounding_box: BoundingBox::default(),
-            vertices: Vec::default(),
-            triangles: Vec::default(),
-            components: Vec::default(),
-            uv_bounds: Vec::default(),
-            has_alpha: false,
-            has_uv_controller: false,
-            emissive: 0.0,
-            texture: SubsetTexture::default(),
-        }
-    }
 }
 
 /// Intermediate distant static with uncompressed geometry and per-subset metadata.
@@ -448,10 +431,6 @@ impl Subset {
 
     pub fn is_opaque(&self) -> bool {
         !self.has_alpha
-    }
-
-    pub fn has_alpha(&self) -> bool {
-        self.has_alpha
     }
 
     /// Returns true if merging the subsets would not exceed the vertex limit.
@@ -721,13 +700,6 @@ impl<'a> SubterrainCuller<'a> {
         self.remap.resize(subset.vertices.len(), Self::UNMAPPED);
     }
 }
-
-#[cfg(test)]
-use crate::Vfs;
-#[cfg(test)]
-use crate::extract::{inferred_static_type, resolve_static_type};
-#[cfg(test)]
-use crate::overrides::StaticOverrides;
 
 #[cfg(test)]
 mod tests;

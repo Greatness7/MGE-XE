@@ -137,11 +137,10 @@ pub fn build_terrain_occlusion<'a>(
 ///
 /// # Errors
 ///
-/// Returns an error if the base grid is internally inconsistent or the serialized size overflows
-/// `usize`.
+/// Returns an error if the base grid is internally inconsistent.
 pub fn serialize_terrain_occlusion_file(file: &TerrainOcclusionFile) -> io::Result<Vec<u8>> {
     validate_file(file)?;
-    let mut writer = Writer::new(Vec::with_capacity(serialized_file_size(file)?));
+    let mut writer = Writer::new(Vec::with_capacity(serialized_file_size(file)));
     writer.save_bytes(&TERRAIN_OCCLUSION_MAGIC)?;
     writer.save(&TERRAIN_OCCLUSION_VERSION)?;
     writer.save(&file.origin_cell)?;
@@ -185,15 +184,8 @@ fn validate_file(file: &TerrainOcclusionFile) -> io::Result<()> {
     Ok(())
 }
 
-fn serialized_file_size(file: &TerrainOcclusionFile) -> io::Result<usize> {
-    TERRAIN_OCCLUSION_HEADER_BYTES
-        .checked_add(
-            file.max_z
-                .len()
-                .checked_mul(size_of_f32())
-                .ok_or_else(payload_size_overflow)?,
-        )
-        .ok_or_else(payload_size_overflow)
+fn serialized_file_size(file: &TerrainOcclusionFile) -> usize {
+    TERRAIN_OCCLUSION_HEADER_BYTES + file.max_z.len() * size_of::<f32>()
 }
 
 fn grid_size_from_world_size(world_size: f32, spacing: f32) -> io::Result<u32> {
@@ -220,14 +212,6 @@ fn validate_spacing(spacing: f32) -> io::Result<()> {
         return Err(invalid_data("terrain_occlusion.bin spacing must be finite and positive"));
     }
     Ok(())
-}
-
-fn size_of_f32() -> usize {
-    std::mem::size_of::<f32>()
-}
-
-fn payload_size_overflow() -> io::Error {
-    invalid_input("terrain_occlusion.bin serialized size overflowed usize")
 }
 
 fn invalid_data(message: impl Into<String>) -> io::Error {

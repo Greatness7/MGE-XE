@@ -277,18 +277,7 @@ impl Subset {
         let target = source.absolute_simplification_target(config, absolute_error);
 
         if source.vertices.is_empty() || source.triangles.is_empty() {
-            return Subset {
-                bounding_sphere: source.bounding_sphere,
-                bounding_box: source.bounding_box,
-                vertices: source.vertices.clone(),
-                triangles: source.triangles.clone(),
-                components: source.components.clone(),
-                uv_bounds: source.uv_bounds.clone(),
-                has_alpha: source.has_alpha,
-                has_uv_controller: source.has_uv_controller,
-                emissive: source.emissive,
-                texture: source.texture,
-            };
+            return source.clone();
         }
 
         if target.should_simplify && source.allows_simplification() {
@@ -301,18 +290,7 @@ impl Subset {
         }
 
         if workspace.indices32.is_empty() {
-            return Subset {
-                bounding_sphere: source.bounding_sphere,
-                bounding_box: source.bounding_box,
-                vertices: source.vertices.clone(),
-                triangles: Vec::new(),
-                components: source.components.clone(),
-                uv_bounds: source.uv_bounds.clone(),
-                has_alpha: source.has_alpha,
-                has_uv_controller: source.has_uv_controller,
-                emissive: source.emissive,
-                texture: source.texture,
-            };
+            return source.with_geometry(source.vertices.clone(), Vec::new());
         }
 
         let (vertices, triangles) = optimize_geometry(
@@ -324,17 +302,22 @@ impl Subset {
             subset_index,
         );
 
+        source.with_geometry(vertices, triangles)
+    }
+
+    /// Copies this subset's metadata around new geometry.
+    fn with_geometry(&self, vertices: Vec<Vertex>, triangles: Vec<[u16; 3]>) -> Subset {
         Subset {
-            bounding_sphere: source.bounding_sphere,
-            bounding_box: source.bounding_box,
+            bounding_sphere: self.bounding_sphere,
+            bounding_box: self.bounding_box,
             vertices,
             triangles,
-            components: source.components.clone(),
-            uv_bounds: source.uv_bounds.clone(),
-            has_alpha: source.has_alpha,
-            has_uv_controller: source.has_uv_controller,
-            emissive: source.emissive,
-            texture: source.texture,
+            components: self.components.clone(),
+            uv_bounds: self.uv_bounds.clone(),
+            has_alpha: self.has_alpha,
+            has_uv_controller: self.has_uv_controller,
+            emissive: self.emissive,
+            texture: self.texture,
         }
     }
 

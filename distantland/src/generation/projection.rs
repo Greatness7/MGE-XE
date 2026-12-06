@@ -13,7 +13,7 @@ use uncased::AsUncased;
 
 use super::units::{CanonicalWrite, CanonicalWriter};
 use crate::mge_xe::distant_statics::StaticType;
-use crate::usage::ObjectKind;
+use crate::usage::{EXTERIOR_CELL, ObjectKind};
 use crate::vfs::normalize;
 use crate::{
     DistantReference, DynamicVisKind, GenerationSettings, InteriorMetadata, ObjectDefinition, StaticOverride,
@@ -48,7 +48,7 @@ impl Projections {
     /// Captures the main load order before reference remapping or interior filtering.
     pub(crate) fn capture(usage: &UsageInfo<'_>, settings: &GenerationSettings, overrides: &StaticOverrides) -> Self {
         let mut exterior_groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        if let Some(references) = usage.cells.get("\0") {
+        if let Some(references) = usage.cells.get(EXTERIOR_CELL) {
             for (&key, reference) in references {
                 exterior_groups
                     .entry(reference.cell_coords())
@@ -65,7 +65,7 @@ impl Projections {
 
         let mut interior_groups: BTreeMap<String, (Option<InteriorMetadataProjection>, Vec<_>)> = BTreeMap::new();
         for (name, references) in &usage.cells {
-            if name == "\0" {
+            if name == EXTERIOR_CELL {
                 continue;
             }
             let entry = interior_groups.entry(name.to_ascii_lowercase()).or_default();
@@ -148,7 +148,7 @@ impl Projections {
             .cells
             .iter()
             .flat_map(|(cell_name, references)| {
-                let interior_cell = (cell_name != "\0").then_some(cell_name);
+                let interior_cell = (cell_name != EXTERIOR_CELL).then_some(cell_name);
                 references
                     .iter()
                     .map(move |(&key, reference)| (interior_cell, key, reference))

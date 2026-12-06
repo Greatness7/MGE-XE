@@ -52,11 +52,7 @@ const MAX_LOOSE_SCAN_RECURSION_DEPTH: usize = 40;
 fn scan_loose_candidates(data_dirs: &[PathBuf], mut visit: impl FnMut(LooseCandidate)) -> Result<()> {
     let tasks = collect_loose_scan_tasks(data_dirs)?;
     let results: Vec<_> = tasks.into_par_iter().map(scan_asset_root_task).collect::<Result<_>>()?;
-    let mut candidates = Vec::new();
-
-    for result in results {
-        candidates.extend(result);
-    }
+    let mut candidates: Vec<_> = results.into_iter().flatten().collect();
 
     candidates.sort_by(|left, right| {
         left.data_dir_index

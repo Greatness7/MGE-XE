@@ -4,38 +4,27 @@
 
 use std::sync::OnceLock;
 
-pub(crate) const FAULT_EXIT_CODE: i32 = 42;
+const FAULT_EXIT_CODE: i32 = 42;
 const FAULT_EXIT_ENV: &str = "TES3_DL_FAULT_EXIT";
 
 const NAMED_POINTS: [&str; 2] = ["after_state_invalidation", "mid_terrain_dds"];
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct FaultConfig {
-    point: Option<String>,
+fn is_named_point(point: &str) -> bool {
+    NAMED_POINTS.contains(&point)
 }
 
-impl FaultConfig {
-    fn from_values(point: Option<String>) -> Self {
-        Self {
-            point: point.filter(|point| NAMED_POINTS.contains(&point.as_str())),
-        }
-    }
-}
-
-fn config() -> &'static FaultConfig {
-    static CONFIG: OnceLock<FaultConfig> = OnceLock::new();
-    CONFIG.get_or_init(|| FaultConfig::from_values(std::env::var(FAULT_EXIT_ENV).ok()))
-}
-
-/// Returns whether the named representative fault boundary is armed.
-pub fn arm(point: &str) -> bool {
-    debug_assert!(NAMED_POINTS.contains(&point), "unknown fault point {point}");
-    config().point.as_deref() == Some(point)
+/// The point named by the environment, ignoring any value that is not a retained point.
+fn armed_point() -> Option<&'static str> {
+    static ARMED: OnceLock<Option<String>> = OnceLock::new();
+    ARMED
+        .get_or_init(|| std::env::var(FAULT_EXIT_ENV).ok().filter(|point| is_named_point(point)))
+        .as_deref()
 }
 
 /// Exits with the stable injected-fault code when `point` is armed.
 pub fn exit_if_requested(point: &str) {
-    if arm(point) {
+    debug_assert!(is_named_point(point), "unknown fault point {point}");
+    if armed_point() == Some(point) {
         std::process::exit(FAULT_EXIT_CODE);
     }
 }
@@ -47,20 +36,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn configuration_accepts_only_retained_points() {
-        assert_eq!(
-            FaultConfig::from_values(Some("mid_terrain_dds".into())),
-            FaultConfig {
-                point: Some("mid_terrain_dds".into()),
-            }
-        );
-        assert_eq!(FaultConfig::from_values(Some("after_intent".into())), FaultConfig::default());
-        assert_eq!(
-            FaultConfig::from_values(Some("after_state_invalidation".into())),
-            FaultConfig {
-                point: Some("after_state_invalidation".into()),
-            }
-        );
+    fn only_retained_points_are_named() {
+        assert!(is_named_point("mid_terrain_dds"));
+        assert!(is_named_point("after_state_invalidation"));
+        assert!(!is_named_point("after_intent"));
     }
 
     #[test]

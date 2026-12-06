@@ -219,30 +219,30 @@ Archive 0=Tribunal.bsa
 }
 
 #[test]
-fn resolve_mesh_path_no_overrides() {
+fn resolve_mesh_no_overrides() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo.nif"));
     let vfs = make_vfs(dir.path());
     let asset = vfs.resolve_mesh("meshes\\foo.nif").unwrap();
     assert_eq!(asset.mesh_resolution_rule, Some(MeshResolutionRule::Original));
-    let result = vfs.resolve_mesh_path("meshes\\foo.nif").unwrap();
+    let result = asset.source.path().unwrap();
     assert!(result.ends_with("foo.nif"));
 }
 
 #[test]
-fn resolve_mesh_path_dist_wins() {
+fn resolve_mesh_dist_wins() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo.nif"));
     touch(&dir.path().join("meshes").join("foo_dist.nif"));
     let vfs = make_vfs(dir.path());
     let asset = vfs.resolve_mesh("meshes\\foo.nif").unwrap();
     assert_eq!(asset.mesh_resolution_rule, Some(MeshResolutionRule::Dist));
-    let result = vfs.resolve_mesh_path("meshes\\foo.nif").unwrap();
+    let result = asset.source.path().unwrap();
     assert!(result.ends_with("foo_dist.nif"));
 }
 
 #[test]
-fn resolve_mesh_path_xnif_applies() {
+fn resolve_mesh_xnif_applies() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo.nif"));
     touch(&dir.path().join("meshes").join("xfoo.nif")); // Deliberately no xfoo.kf.
@@ -250,12 +250,12 @@ fn resolve_mesh_path_xnif_applies() {
     let vfs = make_vfs(dir.path());
     let asset = vfs.resolve_mesh("meshes\\foo.nif").unwrap();
     assert_eq!(asset.mesh_resolution_rule, Some(MeshResolutionRule::XWithKf));
-    let result = vfs.resolve_mesh_path("meshes\\foo.nif").unwrap();
+    let result = asset.source.path().unwrap();
     assert!(result.ends_with("xfoo.nif"));
 }
 
 #[test]
-fn resolve_mesh_path_dist_beats_xnif() {
+fn resolve_mesh_dist_beats_xnif() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo.nif"));
     touch(&dir.path().join("meshes").join("foo_dist.nif"));
@@ -264,28 +264,28 @@ fn resolve_mesh_path_dist_beats_xnif() {
     let vfs = make_vfs(dir.path());
     let asset = vfs.resolve_mesh("meshes\\foo.nif").unwrap();
     assert_eq!(asset.mesh_resolution_rule, Some(MeshResolutionRule::Dist));
-    let result = vfs.resolve_mesh_path("meshes\\foo.nif").unwrap();
+    let result = asset.source.path().unwrap();
     assert!(result.ends_with("foo_dist.nif"));
 }
 
 #[test]
-fn resolve_mesh_path_xnif_needs_both() {
+fn resolve_mesh_xnif_needs_both() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo.nif"));
     touch(&dir.path().join("meshes").join("xfoo.nif"));
     let vfs = make_vfs(dir.path());
     let asset = vfs.resolve_mesh("meshes\\foo.nif").unwrap();
     assert_eq!(asset.mesh_resolution_rule, Some(MeshResolutionRule::Original));
-    let result = vfs.resolve_mesh_path("meshes\\foo.nif").unwrap();
+    let result = asset.source.path().unwrap();
     assert!(result.ends_with("foo.nif"));
 }
 
 #[test]
-fn resolve_mesh_path_accepts_unprefixed_and_normalizes_query() {
+fn resolve_mesh_accepts_unprefixed_and_normalizes_query() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("meshes").join("foo").join("bar.nif"));
     let vfs = make_vfs(dir.path());
-    let result = vfs.resolve_mesh_path("Foo/Bar.nif").unwrap();
+    let result = vfs.resolve_mesh("Foo/Bar.nif").unwrap().source.path().unwrap();
     assert!(result.ends_with(Path::new("foo").join("bar.nif")));
 }
 
@@ -319,39 +319,44 @@ fn resolve_model_mesh_key_accepts_prefixes_and_returns_base_key() {
 }
 
 #[test]
-fn resolve_texture_path_accepts_prefixed_and_unprefixed() {
+fn resolve_texture_accepts_prefixed_and_unprefixed() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("textures").join("foo.dds"));
     let vfs = make_vfs(dir.path());
 
-    let prefixed = vfs.resolve_texture_path("textures\\foo.dds").unwrap();
-    let unprefixed = vfs.resolve_texture_path("foo.dds").unwrap();
+    let prefixed = vfs.resolve_texture("textures\\foo.dds").unwrap().source.path().unwrap();
+    let unprefixed = vfs.resolve_texture("foo.dds").unwrap().source.path().unwrap();
 
     assert_eq!(prefixed, unprefixed);
     assert!(prefixed.ends_with("foo.dds"));
 }
 
 #[test]
-fn resolve_texture_path_prefers_dds_for_source_tga() {
+fn resolve_texture_prefers_dds_for_source_tga() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("textures").join("foo.tga"));
     touch(&dir.path().join("textures").join("foo.dds"));
     let vfs = make_vfs(dir.path());
 
     let key = vfs.resolve_texture_key("Data Files/textures/Foo.TGA").unwrap();
-    let path = vfs.resolve_texture_path("Data Files/textures/Foo.TGA").unwrap();
+    let path = vfs
+        .resolve_texture("Data Files/textures/Foo.TGA")
+        .unwrap()
+        .source
+        .path()
+        .unwrap();
 
     assert_eq!(key, "foo.dds");
     assert!(path.ends_with("foo.dds"));
 }
 
 #[test]
-fn resolve_texture_path_rejects_invalid_extension() {
+fn resolve_texture_rejects_invalid_extension() {
     let dir = tempfile::tempdir().unwrap();
     touch(&dir.path().join("textures").join("foo.png"));
     let vfs = make_vfs(dir.path());
 
-    assert!(vfs.resolve_texture_path("foo.png").is_none());
+    assert!(vfs.resolve_texture("foo.png").is_none());
 }
 
 #[test]

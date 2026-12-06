@@ -28,6 +28,10 @@ pub fn usable_texture_dim(atlas_max_size: u32) -> u32 {
 /// Version of the atlas evidence recipe embedded in `generation_state.bin`.
 pub(crate) const ATLAS_CACHE_VERSION: u32 = 5;
 
+/// Per-source-texture atlas bindings: texture key to `(page index, UV bound)`.
+pub(crate) type FrameMap = HashMap<String, (usize, UvBound)>;
+
+/// One value for each atlas family: the opaque (DXT1) pages and the alpha-tested (DXT5) pages.
 #[derive(Clone, Debug, Default)]
 pub struct AtlasTextureSet<T> {
     pub opaque: T,
@@ -51,33 +55,20 @@ impl AtlasTextureSet<IndexSet<String>> {
         );
         let _guard = span.enter();
         let mut opaque = IndexSet::default();
-        for key in distant_statics
+        let mut alpha = IndexSet::default();
+        for (subset, key) in distant_statics
             .values()
             .filter(|ds| ds.static_type != StaticType::StaticGrass)
             .flat_map(|ds| &ds.subsets)
             .filter(|subset| !subset.has_uv_controller)
-            .filter(|subset| subset.is_opaque())
-            .filter_map(|subset| vfs.texture_key_for_sym(subset.texture.source_sym()?))
+            .filter_map(|subset| Some((subset, vfs.texture_key_for_sym(subset.texture.source_sym()?)?)))
         {
-            if !opaque.contains(key) {
-                opaque.insert(key.to_owned());
+            let family = if subset.has_alpha { &mut alpha } else { &mut opaque };
+            if !family.contains(key) {
+                family.insert(key.to_owned());
             }
         }
         opaque.sort_unstable();
-
-        let mut alpha = IndexSet::default();
-        for key in distant_statics
-            .values()
-            .filter(|ds| ds.static_type != StaticType::StaticGrass)
-            .flat_map(|ds| &ds.subsets)
-            .filter(|subset| !subset.has_uv_controller)
-            .filter(|subset| subset.has_alpha())
-            .filter_map(|subset| vfs.texture_key_for_sym(subset.texture.source_sym()?))
-        {
-            if !alpha.contains(key) {
-                alpha.insert(key.to_owned());
-            }
-        }
         alpha.sort_unstable();
 
         span.record("opaque_texture_count", opaque.len() as u64);
@@ -151,6 +142,7 @@ impl AtlasFamilyConfig {
     }
 }
 
+/// One source texture's atlas binding as persisted in the atlas cache.
 #[derive(Clone, Debug, PartialEq, Archive, Serialize, Deserialize)]
 pub struct CachedUvBound {
     /// Normalized source texture key.
@@ -229,6 +221,7 @@ pub(crate) struct CachedAtlasFamily {
     pub(crate) texture_fingerprints: Vec<CachedTextureFingerprint>,
 }
 
+/// Atlas evidence persisted in `generation_state.bin`.
 #[derive(Clone, Debug, Archive, Serialize, Deserialize)]
 pub struct AtlasCache {
     pub(crate) version: u32,
@@ -237,6 +230,7 @@ pub struct AtlasCache {
     pub(crate) alpha: CachedAtlasFamily,
 }
 
+/// Prior atlas evidence plus the settings and source fingerprints needed to plan this run's atlases.
 pub struct AtlasManager {
     /// Independently reusable prior opaque/alpha family evidence from committed state.
     ///

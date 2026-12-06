@@ -32,7 +32,6 @@ fn owner_diff(
         &LoadedGenerationState::Loaded(state(prev_mesh, prev_merge)),
         false,
     )
-    .unwrap()
 }
 
 fn path_reverse(entries: &[(&str, &[&str])]) -> PathReverseIndex {
@@ -299,8 +298,7 @@ fn preconditions_fall_back_with_stable_reasons() {
         &GenerationState::default(),
         &LoadedGenerationState::Loaded(GenerationState::default()),
         true,
-    )
-    .unwrap();
+    );
     assert_eq!(
         plan_static_owners(
             &forced,

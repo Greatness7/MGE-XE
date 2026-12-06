@@ -15,6 +15,7 @@ use crate::mge_xe::distant_statics::{BoundingBox, BoundingSphere, float_to_u8, p
 use crate::mge_xe::distant_terrain::{TerrainMesh, TerrainVertex, pack_ubyte4n_bias_normal};
 use crate::mge_xe::world::LAND_CELL_SIZE;
 use crate::texture::TerrainCells;
+use distantland_foundation::units::TerrainMeshWorkKey;
 
 /// World-space distance between adjacent 65x65 LAND grid vertices.
 const LAND_GRID_STEP: f32 = 128.0;
@@ -63,7 +64,6 @@ mod config;
 pub use config::*;
 
 mod work;
-use distantland_foundation::units::TerrainMeshWorkKey;
 use work::WorkCellRect;
 pub use work::{TerrainMeshWorkItem, enumerate_terrain_mesh_work};
 
@@ -205,11 +205,10 @@ fn build_default_cells<'a>(
 /// `target_keys` names exactly the cells the rebuilt work items can sample (see
 /// [`smoothed_normal_target_keys`]), so computing only these bounds the per-partial-
 /// rebuild cost and peak memory to the touched neighborhood rather than the whole
-/// world. Each field is still derived from the target cell's full 3x3 raw-normal
-/// neighborhood with unchanged missing-neighbor clamping, so a computed field is
-/// byte-identical to the previous whole-world result. Target keys absent from
-/// `terrain_cells` are skipped, preserving the documented [`DEFAULT_FALLBACK_NORMAL`]
-/// fallback applied at sample time.
+/// world. Each field is derived from the target cell's full 3x3 raw-normal
+/// neighborhood with missing-neighbor clamping, so it does not depend on which other
+/// cells were requested. Target keys absent from `terrain_cells` are skipped, preserving
+/// the documented [`DEFAULT_FALLBACK_NORMAL`] fallback applied at sample time.
 fn build_smoothed_simplifier_normals<'a>(
     terrain_cells: &crate::texture::TerrainCells<'a>,
     target_keys: &HashSet<(i32, i32)>,
@@ -281,10 +280,9 @@ fn build_smoothed_simplifier_normals<'a>(
 /// Every dense vertex lands on an exact 65x65 LAND grid step, so its owning cell and
 /// in-cell grid index are derived directly with integer division/modulo by
 /// [`LAND_STEPS_PER_CELL`] rather than by re-flooring reconstructed world coordinates.
-/// Integer arithmetic gives the same **floor** ownership the previous world-space
-/// samplers used: a step landing on a cell boundary (a multiple of
-/// [`LAND_STEPS_PER_CELL`]) belongs to the north/east cell at local `0`, never local
-/// `64` of the south/west cell, and it stays correct for negative region minima and
+/// Integer arithmetic gives **floor** ownership: a step landing on a cell boundary (a
+/// multiple of [`LAND_STEPS_PER_CELL`]) belongs to the north/east cell at local `0`, never
+/// local `64` of the south/west cell, and it stays correct for negative region minima and
 /// for the final partial chunk whose grid extends past `region.max`. Because the
 /// coordinate is exact, the height, decoded normal, and color are read straight from
 /// the cell's grids (`colors` are still clamped with alpha forced to `1`), and the
@@ -449,7 +447,6 @@ pub struct TerrainMeshBuilder<'a, 'b> {
     default_cells: HashSet<(i32, i32)>,
     dense_indices: Vec<u32>,
     vertex_lock: Vec<bool>,
-    dense_vertex_count: usize,
 }
 
 impl<'a, 'b> TerrainMeshBuilder<'a, 'b> {
@@ -484,7 +481,6 @@ impl<'a, 'b> TerrainMeshBuilder<'a, 'b> {
             default_cells,
             dense_indices: build_dense_index_grid(),
             vertex_lock: vec![false; dense_vertex_count],
-            dense_vertex_count,
         }
     }
 
@@ -534,7 +530,7 @@ impl<'a, 'b> TerrainMeshBuilder<'a, 'b> {
             MESH_CHUNK_CELLS_PER_SIDE,
             &mut context.dense_verts,
         );
-        debug_assert_eq!(context.dense_verts.len(), self.dense_vertex_count);
+        debug_assert_eq!(context.dense_verts.len(), self.vertex_lock.len());
         let dense_build_ms = dense_started.elapsed().as_secs_f64() * 1000.0;
 
         let simplify_started = Instant::now();

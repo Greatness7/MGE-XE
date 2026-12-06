@@ -14,8 +14,7 @@ mod config_parsers;
 pub use config_parsers::{morrowind_data_dirs, parse_morrowind_game_files, parse_morrowind_game_files_with_data_dirs};
 
 mod loader;
-pub use loader::find_morrowind_ini;
-pub use loader::resolve_selected_plugins;
+pub use loader::{find_morrowind_ini, has_plugin_extension, resolve_selected_plugins};
 
 #[cfg(test)]
 use loader::{build_vfs_maps, load_bsa_archives};
@@ -78,11 +77,6 @@ pub struct ResolvedAsset<'a> {
 }
 
 impl Vfs {
-    #[inline]
-    pub fn ini_path(&self) -> &Path {
-        &self.ini_path
-    }
-
     /// Returns the canonical data directories in priority order.
     #[inline]
     pub fn data_dirs(&self) -> &[PathBuf] {
@@ -101,16 +95,6 @@ impl Vfs {
         &self.active_plugins
     }
 
-    /// Resolve a mesh path using the VFS, applying override conventions in priority order:
-    ///
-    /// 1. `{stem}_dist.nif`            -> always wins if present
-    /// 2. `x{name}.nif` + `x{name}.kf` -> requires both files to exist
-    /// 3. Original path                -> fallback if no overrides apply
-    ///
-    pub fn resolve_mesh_path<'a>(&'a self, path: &str) -> Option<&'a Path> {
-        self.resolve_mesh(path)?.source.path()
-    }
-
     /// Resolves the normalized base mesh key for a model path without applying override selection.
     pub fn resolve_model_mesh_key<'a>(&'a self, path: &str) -> Option<&'a str> {
         self.resolve_model_mesh_key_value(path).map(|(key, _)| key)
@@ -123,7 +107,11 @@ impl Vfs {
         self.maps.meshes.get_key_value(NormalizedStr::from_normalized(&path))
     }
 
-    /// Resolves a mesh path after applying MGE-XE override-selection rules.
+    /// Resolves a mesh path after applying MGE-XE override-selection rules, in priority order:
+    ///
+    /// 1. `{stem}_dist.nif`            -> always wins if present
+    /// 2. `x{name}.nif` + `x{name}.kf` -> requires both files to exist
+    /// 3. Original path                -> fallback if no overrides apply
     pub fn resolve_mesh<'a>(&'a self, path: &str) -> Option<ResolvedAsset<'a>> {
         let (key, source, resolution_rule) = self.resolve_mesh_key_value(path)?;
         Some(ResolvedAsset {
@@ -177,21 +165,15 @@ impl Vfs {
     }
 
     /// Resolve a texture path using the VFS.
-    ///
     pub fn resolve_texture<'a>(&'a self, path: &str) -> Option<ResolvedAsset<'a>> {
         let path = normalize_texture_key(path)?;
-        let path_str = path.as_ref();
 
-        let (key, source) = if path_str.ends_with(".dds") {
-            None
-        } else {
-            // For non-DDS paths, first try to find a same-name `.dds` counterpart.
-            // DDS takes priority to match the game engine's runtime texture loading behaviour.
-            let replace_start = path_str.len().checked_sub(3)?;
-            let (stem_with_dot, _) = path_str.split_at(replace_start);
-            self.maps.textures.get_key_value_parts_normalized(&[stem_with_dot, "dds"])
-        }
-        .or_else(|| self.maps.textures.get_key_value(NormalizedStr::from_normalized(path_str)))?;
+        // For non-DDS paths, first try to find a same-name `.dds` counterpart.
+        // DDS takes priority to match the game engine's runtime texture loading behaviour.
+        let stem = path.strip_suffix(".tga").or_else(|| path.strip_suffix(".bmp"));
+        let (key, source) = stem
+            .and_then(|stem| self.maps.textures.get_key_value_parts_normalized(&[stem, ".dds"]))
+            .or_else(|| self.maps.textures.get_key_value(NormalizedStr::from_normalized(&path)))?;
 
         Some(ResolvedAsset {
             key,
@@ -230,13 +212,6 @@ impl Vfs {
     pub fn texture_key_for_sym(&self, sym: TextureSym) -> Option<&str> {
         let index = sym.index_for_vfs(self)?;
         self.maps.textures.get_index(index).map(|(key, _)| key)
-    }
-
-    /// Resolves a texture to a loose-file path when one exists.
-    ///
-    /// BSA-backed textures have no filesystem path and therefore return `None`.
-    pub fn resolve_texture_path<'a>(&'a self, path: &str) -> Option<&'a Path> {
-        self.resolve_texture(path)?.source.path()
     }
 
     /// Reads bytes from a resolved loose file or BSA entry.

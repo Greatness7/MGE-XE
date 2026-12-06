@@ -67,7 +67,7 @@ pub(super) fn collect_terrain_texture_ids<'a>(
 
     // Tier 0 source-byte dedupe over `bytes_hash` (the BLAKE3 of the on-disk bytes). Terrain
     // Material identity is Tier-0 only: decoded mip/BC1 identity is deferred, so we never hash `levels`.
-    // Under `Off` every original is its own canonical, preserving pre-dedupe ID assignment.
+    // Under `Off` every original is its own canonical, so no textures merge.
     let (canonical_paths, alias): (Vec<&'a str>, HashMap<&'a str, &'a str>) = match mode {
         TextureDedupeMode::Off => (loaded.clone(), loaded.iter().map(|path| (*path, *path)).collect()),
         TextureDedupeMode::Exact => build_alias_map(loaded.iter().map(|path| (*path, cache.images[*path].bytes_hash))),
@@ -167,11 +167,11 @@ pub(super) fn build_terrain_material_plan<'a>(
     for (cell_x, cell_y) in cell_keys {
         let origin_x = u32::try_from(cell_x - region.origin_cell[0]).expect("cell X inside terrain region") * 16;
         let origin_y = u32::try_from(cell_y - region.origin_cell[1]).expect("cell Y inside terrain region") * 16;
-        let cell_plan = plan_landscape_cell_with_sampler((cell_x, cell_y), |grid, patch_x, patch_y| {
+        let patch_plans = plan_landscape_cell_with_sampler((cell_x, cell_y), |grid, patch_x, patch_y| {
             sample_patch_texture_identity(terrain_cells, texture_ids, default_key, grid, patch_x, patch_y)
         });
 
-        for patch in cell_plan.patches {
+        for patch in patch_plans {
             let material = build_unassigned_patch_material(&patch.texturing, texture_ids);
             let slot = match pattern_slots.get(&material.alpha_grid) {
                 Some(slot) => *slot,
@@ -197,8 +197,8 @@ pub(super) fn build_terrain_material_plan<'a>(
         }
     }
 
-    let patterns = collect_distinct_blend_patterns(pattern_slots.keys().copied())?;
-    let pattern_atlas = choose_blend_pattern_atlas(patterns.len())?;
+    let patterns = collect_distinct_blend_patterns(pattern_slots.keys().copied());
+    let pattern_atlas = choose_blend_pattern_atlas(patterns.len());
 
     // Slots are numbered first-seen; atlas IDs are the sorted pattern order.
     let mut atlas_id_for_slot = [0u8; 256];
@@ -285,34 +285,22 @@ pub(super) fn is_default_texture_name(texture: &str) -> bool {
         || texture.eq_ignore_ascii_case(crate::landscape_plan::DEFAULT_LAND_TEXTURE_DDS)
 }
 
-pub(super) fn collect_distinct_blend_patterns(
-    patterns: impl IntoIterator<Item = BlendAlphaGrid>,
-) -> Result<Vec<BlendAlphaGrid>> {
+pub(super) fn collect_distinct_blend_patterns(patterns: impl IntoIterator<Item = BlendAlphaGrid>) -> Vec<BlendAlphaGrid> {
     let mut patterns = patterns.into_iter().sorted_unstable().dedup().collect_vec();
     if patterns.is_empty() {
         patterns.push(EMPTY_BLEND_ALPHA_GRID);
     }
-    ensure!(
-        patterns.len() <= usize::from(u8::MAX) + 1,
-        "Too many distinct terrain blend patterns for u8 pattern IDs: {}",
-        patterns.len()
-    );
-    Ok(patterns)
+    patterns
 }
 
-pub(super) fn choose_blend_pattern_atlas(pattern_count: usize) -> Result<BlendPatternAtlasSpec> {
-    ensure!(
-        pattern_count <= usize::from(u8::MAX) + 1,
-        "Too many distinct terrain blend patterns for u8 pattern IDs: {}",
-        pattern_count
-    );
+pub(super) fn choose_blend_pattern_atlas(pattern_count: usize) -> BlendPatternAtlasSpec {
     let pattern_count = u32::try_from(pattern_count.max(1)).expect("pattern count fits in u32");
     let logical_tile_size = DEFAULT_PATTERN_TILE_SIZE;
     let gutter_size = DEFAULT_PATTERN_GUTTER_SIZE;
     let physical_tile_size = logical_tile_size + gutter_size * 2;
     let tiles_per_row = ceil_sqrt_u32(pattern_count);
     let rows = pattern_count.div_ceil(tiles_per_row);
-    Ok(BlendPatternAtlasSpec {
+    BlendPatternAtlasSpec {
         pattern_count,
         logical_tile_size,
         gutter_size,
@@ -320,7 +308,7 @@ pub(super) fn choose_blend_pattern_atlas(pattern_count: usize) -> Result<BlendPa
         tiles_per_row,
         atlas_width: tiles_per_row * physical_tile_size,
         atlas_height: rows * physical_tile_size,
-    })
+    }
 }
 
 pub(super) fn build_terrain_material_image(material_size_xy: [u32; 2], patch_materials: &[PatchMaterial]) -> RgbaImage {
@@ -464,7 +452,7 @@ pub(super) fn average_patch_material_albedo<'a>(
     let has_decal = (material.flags & FLAG_HAS_DECAL) != 0;
     let decal_slot =
         has_decal.then(|| prepare_texture_slot(texture_for_material_id(cache, texture_ids, material.decal_id), patch_grid));
-    let alpha_image = has_decal.then(|| pattern_images.get(material.pattern_id as usize).unwrap_or(&pattern_images[0]));
+    let alpha_image = has_decal.then(|| &pattern_images[material.pattern_id as usize]);
 
     let mut base_row: SmallVec<[Vec4; DEFAULT_PATTERN_TILE_SIZE as usize]> = smallvec![Vec4::ZERO; width];
     let mut base_scratch: SmallVec<[Vec4; DEFAULT_PATTERN_TILE_SIZE as usize]> = smallvec![Vec4::ZERO; width];
@@ -479,7 +467,7 @@ pub(super) fn average_patch_material_albedo<'a>(
         }
 
         for px in 0..width {
-            let sample = blend_patch_material_sample(&base_row, decal_slot.as_ref(), &decal_row, alpha_image, px, py);
+            let sample = blend_patch_material_sample(&base_row, &decal_row, alpha_image, px, py);
             rgb_sum[0] += srgb_sample_to_linear(sample.x);
             rgb_sum[1] += srgb_sample_to_linear(sample.y);
             rgb_sum[2] += srgb_sample_to_linear(sample.z);
@@ -497,19 +485,16 @@ pub(super) fn average_patch_material_albedo<'a>(
 
 fn blend_patch_material_sample(
     base_row: &[Vec4],
-    decal_slot: Option<&PreparedTextureSlot<'_>>,
     decal_row: &[Vec4],
     alpha_image: Option<&RgbaImage>,
     px: usize,
     py: usize,
 ) -> Vec4 {
     let base = base_row[px];
-    let Some(_decal_slot) = decal_slot else {
+    let Some(alpha_image) = alpha_image else {
         return base;
     };
-    let alpha = alpha_image
-        .map(|image| image.get_pixel(px as u32, py as u32)[0] as f32 / 255.0)
-        .unwrap_or(0.0);
+    let alpha = alpha_image.get_pixel(px as u32, py as u32)[0] as f32 / 255.0;
     lerp4(base, decal_row[px], alpha)
 }
 
@@ -518,12 +503,7 @@ fn texture_for_material_id<'a>(
     texture_ids: &TerrainTextureIds<'a>,
     texture_id: u16,
 ) -> &'a TerrainTexture {
-    let path = texture_ids
-        .ordered_paths
-        .get(texture_id as usize)
-        .copied()
-        .unwrap_or_else(|| texture_ids.ordered_paths[0]);
-    cache.get(path)
+    cache.get(texture_ids.ordered_paths[texture_id as usize])
 }
 
 pub(super) fn patch_sample_grid(logical_tile_size: u32) -> SampleGrid {

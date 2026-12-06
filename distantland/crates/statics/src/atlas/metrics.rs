@@ -92,8 +92,6 @@ pub struct AtlasPlanMetrics {
     pub dirty_page_count: usize,
     /// Conservative upper estimate for bytes written by atlas publication.
     pub publication_bytes_estimate: u64,
-    /// Conservative peak-memory estimate for the no-write planning phase.
-    pub planning_peak_bytes: u64,
     /// Conservative peak-memory estimate for streaming publication.
     pub publication_peak_bytes: u64,
 }

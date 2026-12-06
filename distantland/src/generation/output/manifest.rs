@@ -48,7 +48,6 @@ pub struct GenerationReportData {
     /// Fingerprint of the normalized generation request.
     pub request_fingerprint: String,
     /// Content identity of the resolved active load order.
-    #[serde(default)]
     pub load_order_identity: String,
     pub settings: GenerationSettings,
     /// Summary of reportable tracing spans captured during generation.
@@ -58,10 +57,9 @@ pub struct GenerationReportData {
     /// Aggregate runtime metrics for the run.
     pub metrics: GenerationMetrics,
     /// Non-authoritative unit dirty sets.
-    #[serde(default)]
     pub units: UnitsReport,
     /// Concise human-readable explanation derived from `units` for a rebuilding run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rebuild_cause: Option<String>,
     /// Non-fatal warnings emitted during generation.
     pub warnings: Vec<GenerationWarning>,
@@ -84,10 +82,6 @@ pub struct GenerationReport {
 }
 
 /// Builds the advisory generation report from generation inputs, metrics, and traced stages.
-///
-/// # Errors
-///
-/// Returns an error if output enumeration or request fingerprinting fails.
 pub(crate) fn build_generation_report_data(
     job: &GenerationJob,
     output_paths: &OutputPaths,
@@ -98,15 +92,15 @@ pub(crate) fn build_generation_report_data(
     load_order_identity: &str,
     units: &UnitsReport,
     rebuild_cause: Option<&str>,
-) -> Result<GenerationReportData> {
+) -> GenerationReportData {
     let contract = output_paths.validate_mge_xe_contract();
-    Ok(GenerationReportData {
+    GenerationReportData {
         report_version: GENERATION_REPORT_VERSION,
         generator_version: env!("CARGO_PKG_VERSION").to_string(),
         mge_xe_distant_land_version: MGE_DL_VERSION,
         morrowind_ini: job.morrowind_ini.clone(),
         output_root: output_paths.output_root.clone(),
-        request_fingerprint: fingerprint_generation_request(job).context("Failed to fingerprint generation request")?,
+        request_fingerprint: fingerprint_generation_request(job),
         load_order_identity: load_order_identity.to_string(),
         settings: job.settings.clone(),
         trace_summary,
@@ -117,7 +111,7 @@ pub(crate) fn build_generation_report_data(
         warnings,
         mge_xe_contract_complete: contract.complete,
         mge_xe_contract: contract,
-    })
+    }
 }
 
 /// Writes `distantland\generation_report.toml`.

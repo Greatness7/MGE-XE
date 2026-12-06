@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+use itertools::Itertools;
+
 use crate::IndexMap;
 use crate::units::CanonicalWriter;
-use itertools::Itertools;
 
 /// BLAKE3 identity of a consumed source byte buffer.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

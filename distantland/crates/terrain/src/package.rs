@@ -8,9 +8,9 @@ use crate::UsageInfo;
 use crate::mge_xe::distant_terrain::{TERRAIN_FILE_VERSION, TerrainFile, TerrainMesh};
 use crate::mge_xe::world::LAND_CELL_SIZE;
 use crate::texture::{
-    Bc1Mip, PreparedTextureSlot, SampleGrid, TerrainTexture, TerrainTextureCache, barycentric_weights, bc1_payload_size,
-    lerp4, linear_to_srgb_u8, prepare_texture_slot, raw_vtex_index_at_patch, resolve_raw_vtex,
-    sample_precomputed_texture_lod_row, srgb_sample_to_linear, terrain_triangle_at_cell_coord,
+    Bc1Mip, SampleGrid, TerrainTexture, TerrainTextureCache, barycentric_weights, bc1_payload_size, lerp4,
+    linear_to_srgb_u8, prepare_texture_slot, raw_vtex_index_at_patch, resolve_raw_vtex, sample_precomputed_texture_lod_row,
+    srgb_sample_to_linear, terrain_triangle_at_cell_coord,
 };
 use crate::texture_dedupe::{TextureDedupeDomainStats, TextureDedupeMode, build_alias_map};
 use crate::vfs::Vfs;
